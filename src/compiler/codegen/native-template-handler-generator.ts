@@ -104,7 +104,7 @@ export function generateComputedRuntimeMethods(computed: Record<string, { getter
         void computed.value;
       } else {
         const value = this['_computed_' + key]();
-        if (!Object.is(this.data?.[key], value)) patch[key] = value;
+        if ((value !== null && typeof value === 'object') || !Object.is(this.data?.[key], value)) patch[key] = value;
       }
     }
     if (Object.keys(patch).length) (this._setComputedData || this.setData).call(this, patch);

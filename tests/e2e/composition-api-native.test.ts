@@ -205,6 +205,80 @@ function touchOther() { other.value++ }
     }
   })
 
+  it('重新发布原地修改的 computed 集合，但不触发浅 watcher', async () => {
+    const { result, output } = await createTempProject({
+      'pages/collection/index.vue': `<template><view>{{ items }} {{ user }}</view></template>
+<script setup>
+import { reactive, ref, computed, watch } from 'vue'
+const state = reactive({ list: [1], user: { name: 'a' } })
+const changes = ref(0)
+const items = computed(() => state.list)
+const user = computed(() => state.user)
+watch([items, user], () => { changes.value++ })
+function push() { state.list.push(2) }
+function rename() { state.user.name = 'b' }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    const { options } = await loadWeChatRegistration(output, 'pages/collection/index', 'Page')
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    runWeChatLifecycle(instance, 'onLoad')
+    await flushWeChatWatchers()
+
+    setData.mockClear()
+    instance.push()
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledWith({ items: [1, 2] })
+
+    setData.mockClear()
+    instance.rename()
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledWith({ user: { name: 'b' } })
+    expect(instance.data.changes).toBe(0)
+  })
+
+  it('浅相等的新 computed 集合不触发 watcher 或发布 setData', async () => {
+    const { result, output } = await createTempProject({
+      'pages/fresh/index.vue': `<template><view>{{ evens }} {{ summary }}</view></template>
+<script setup>
+import { ref, computed, watch } from 'vue'
+const arr = ref([1, 2, 3])
+const log = ref([])
+const evens = computed(() => arr.value.filter(n => n % 2 === 0))
+const summary = computed(() => ({ count: evens.value.length }))
+watch(evens, v => { log.value = log.value.concat('evens:' + v.join()) })
+watch(summary, v => { log.value = log.value.concat('count:' + v.count) })
+function noop() { log.value = log.value.concat('noop') }
+function add() { arr.value = arr.value.concat(4) }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options } = await loadWeChatRegistration(output, 'pages/fresh/index', 'Page')
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      runWeChatLifecycle(instance, 'onLoad')
+      await flushWeChatWatchers()
+      setData.mockClear()
+      instance.noop()
+      await flushWeChatWatchers()
+      expect(instance.data.log).toEqual(['noop'])
+      expect(setData.mock.calls).toEqual([[{ log: ['noop'] }]])
+
+      instance.add()
+      await flushWeChatWatchers()
+      expect(instance.data.log).toEqual(['noop', 'evens:2,4', 'count:2'])
+      expect(setData).toHaveBeenCalledWith({ evens: [2, 4] })
+      expect(setData).toHaveBeenCalledWith({ summary: { count: 2 } })
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('16 轮'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('watchEffect 与组件 props watch 会映射到 setData/observers 并在 detached 自动清理', async () => {
     const { result, output } = await createTempProject({
       'components/PropWatcher.vue': `

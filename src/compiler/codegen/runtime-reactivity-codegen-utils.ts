@@ -179,6 +179,23 @@ function reactive(obj, context, name) {
  */
 export function generateComputedRuntimeCode(): string {
   return `
+function isFreshShallowEqualComputedValue(previous, next) {
+  if (previous === next || !previous || !next ||
+      typeof previous !== 'object' || typeof next !== 'object') return false;
+  if (Array.isArray(previous)) {
+    if (!Array.isArray(next) || previous.length !== next.length) return false;
+  } else {
+    const previousProto = Object.getPrototypeOf(previous);
+    const nextProto = Object.getPrototypeOf(next);
+    if ((previousProto !== null && previousProto !== Object.prototype) ||
+        (nextProto !== null && nextProto !== Object.prototype)) return false;
+  }
+  const keys = Object.keys(previous);
+  return keys.length === Object.keys(next).length && keys.every(key =>
+    Object.prototype.hasOwnProperty.call(next, key) && Object.is(previous[key], next[key])
+  );
+}
+
 // 创建 computed (基于 Proxy 的实现)
 function computed(getter, context, name) {
   const key = name || \`computed_\${Math.random().toString(36).substr(2, 9)}\`;
@@ -206,11 +223,15 @@ function computed(getter, context, name) {
         if (target._dirty) {
           target._computing = true;
           try {
-            const previous = _value;
-            _value = target._getter.call(target._context);
+            const next = target._getter.call(target._context);
             target._dirty = false;
+            if (isFreshShallowEqualComputedValue(_value, next)) return _value;
+
             const instance = target._context;
-            if (instance && !Object.is(previous, _value) && !Object.is(instance.data?.[target._key], _value)) {
+            const shouldPublish = next !== null && typeof next === 'object' ||
+              (!Object.is(_value, next) && !Object.is(instance?.data?.[target._key], next));
+            _value = next;
+            if (instance && shouldPublish) {
               if (typeof instance._setComputedData === 'function') {
                 instance._setComputedData({ [target._key]: _value });
               } else if (typeof instance.setData === 'function') {
