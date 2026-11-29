@@ -106,6 +106,7 @@ export class ScriptTransformer {
 
       // 初始化转换上下文
       const context = createScriptTransformContext(filename, isPage)
+      if (parseResult.setupInitializers) context.setupInitializers = parseResult.setupInitializers
 
       // 处理导入
       this.processImports(parseResult, context)
@@ -166,6 +167,14 @@ export class ScriptTransformer {
     }
 
     parseResult.variables.forEach((variable, name) => {
+      const initializer = context.setupInitializers?.get(name)
+      if (initializer?.kind === 'unsupported') {
+        (context.scriptWarnings ??= []).push({
+          message: `脚本降级: 已省略变量 ${name} 的初始化：${initializer.reason}`,
+          ...(initializer.line !== undefined && { line: initializer.line })
+        })
+        return
+      }
       if (variable.macroType === 'defineModel') {
         applyDefineModelVariable(variable, context)
       } else if (variable.macroType === 'defineProps') {
@@ -200,8 +209,10 @@ export class ScriptTransformer {
           })
         } else {
           // ref/reactive 变量 - 确保保持原始数据类型
-          const initialValue = variable.literalStringInitializer ?? parseScriptInitValue(variable.init)
-          context.data[name] = initialValue
+          const initialValue = initializer?.kind === 'static' ? initializer.value :
+            initializer?.kind === 'deferred' ? undefined :
+            variable.literalStringInitializer ?? parseScriptInitValue(variable.init)
+          if (initializer?.kind !== 'deferred') context.data[name] = initialValue
           // 保存响应式变量信息
           context.reactiveVariables!.set(name, {
             name,
@@ -214,7 +225,11 @@ export class ScriptTransformer {
         const initValue = variable.init
 
         // 检查是否为函数（包括箭头函数）
-        if (variable.literalStringInitializer !== undefined) {
+        if (initializer?.kind === 'static') {
+          context.data[name] = initializer.value
+        } else if (initializer?.kind === 'deferred') {
+          return
+        } else if (variable.literalStringInitializer !== undefined) {
           context.data[name] = variable.literalStringInitializer
         } else if (isFunctionInitializer(initValue)) {
           // 函数类型，直接使用原始字符串，运行时库会处理响应式变量

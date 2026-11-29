@@ -1,25 +1,30 @@
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { runInNewContext } from 'node:vm'
+import { dirname, join } from 'node:path'
+import { createContext, runInContext } from 'node:vm'
 import { parse } from 'node-html-parser'
 import { vi } from 'vitest'
 
-export async function loadWeChatRegistration(output: string, path: string, register: 'Component' | 'Page') {
-  const [js, wxml, runtime] = await Promise.all([
-    readFile(join(output, path + '.js'), 'utf8'),
-    readFile(join(output, path + '.wxml'), 'utf8'),
-    readFile(join(output, 'runtime-injection.js'), 'utf8')
+export async function loadWeChatRegistration(output: string, path: string, register: 'App' | 'Component' | 'Page') {
+  const jsPath = join(output, path + '.js')
+  const [js, wxml] = await Promise.all([
+    readFile(jsPath, 'utf8'),
+    register === 'App' ? '' : readFile(join(output, path + '.wxml'), 'utf8')
   ])
+  const runtimeRequest = js.match(/require\('([^']*\/runtime-injection\.js)'\)/)?.[1]
+  if (!runtimeRequest) throw new Error('Missing runtime dependency')
+  const runtime = await readFile(join(dirname(jsPath), runtimeRequest), 'utf8')
   const module = { exports: {} }
-  runInNewContext(runtime, { module })
   const registration = vi.fn()
-  runInNewContext(js, {
+  const context = createContext({
+    module,
     [register]: registration,
     require(id: string) {
-      if (!/^\.\.?\/.*runtime-injection\.js$/.test(id)) throw new Error(`Unexpected dependency: ${id}`)
+      if (id !== runtimeRequest) throw new Error(`Unexpected dependency: ${id}`)
       return module.exports
     }
   })
+  runInContext(`(function(module) {\n${runtime}\n})(module)`, context)
+  runInContext(js, context)
   if (registration.mock.calls.length !== 1) throw new Error(`Expected one ${register} registration`)
   const options = registration.mock.calls[0]![0]
   return { options, wxml, js, runtime }

@@ -11,8 +11,8 @@ describe('runtime reactivity codegen utils', () => {
     const code = generateRefRuntimeCode()
 
     expect(code).toContain('function ref(value, context, name)')
-    expect(code).toContain('context.setData({ [key]: value })')
-    expect(code).toContain("target._context.setData({ [target._key]: newValue })")
+    expect(code).toContain('context.setData({ [key]: toNativeSetupData(value) })')
+    expect(code).toContain("target._context.setData({ [target._key]: toNativeSetupData(newValue) })")
     expect(code).toContain('尝试修改 ref 的只读属性')
   })
 

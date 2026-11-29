@@ -164,6 +164,7 @@ export interface TransformContext {
   templateWxsModules?: ReadonlySet<string>
   /** 响应式数据 */
   data: Record<string, any>
+  setupInitializers?: Map<string, SetupInitializer>
   /** 方法定义 */
   methods: Record<string, any>
   /** 计算属性 */
@@ -200,6 +201,13 @@ export interface TransformContext {
     [key: string]: any
   }
 }
+
+export type SetupStaticValue = null | string | number | boolean | SetupStaticValue[] | { [key: string]: SetupStaticValue }
+
+export type SetupInitializer =
+  | { kind: 'static'; value: SetupStaticValue | undefined }
+  | { kind: 'deferred'; expression: string }
+  | { kind: 'unsupported'; reason: string; line?: number }
 
 /**
  * 生成结果

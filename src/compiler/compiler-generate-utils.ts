@@ -1,34 +1,31 @@
-import type { TransformContext } from '@/types/index.js'
+import type { ComponentGenerator, PageGenerator } from '@/generator/index.js'
+import type { StyleTransformResult, TemplateTransformResult } from '@/transformer/index.js'
+import type { GenerateResult, TransformContext } from '@/types/index.js'
 
 export interface GenerateTargetDeps {
-  pageGenerator: {
-    generatePage(script: any, template: any, styles: any[], context: TransformContext): Promise<any>
-  }
-  componentGenerator: {
-    generateComponent(script: any, template: any, styles: any[], context: TransformContext): Promise<any>
-  }
+  pageGenerator: Pick<PageGenerator, 'generatePage'>
+  componentGenerator: Pick<ComponentGenerator, 'generateComponent'>
 }
 
 /**
  * 按当前转换上下文路由到页面或组件生成器。
  */
 export async function generateTargetCode(
-  results: any,
+  results: { template?: TemplateTransformResult; styles?: StyleTransformResult[] },
   context: TransformContext,
   deps: GenerateTargetDeps
-): Promise<any> {
+): Promise<Omit<GenerateResult, 'js'>> {
+  const template = results.template ?? { wxml: '', components: new Set(), eventHandlers: new Map() }
   if (context.isPage) {
     return await deps.pageGenerator.generatePage(
-      results.script,
-      results.template,
+      template,
       results.styles || [],
       context
     )
   }
 
   return await deps.componentGenerator.generateComponent(
-    results.script,
-    results.template,
+    template,
     results.styles || [],
     context
   )

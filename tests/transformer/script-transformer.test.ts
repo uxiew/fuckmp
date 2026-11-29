@@ -152,12 +152,14 @@ describe('ScriptTransformer', () => {
       const result = await transformScript(vueContent, true) // 作为页面处理
 
       // 检查响应式数据
-      expect(result.context.data).toHaveProperty('userInfo')
-      const userInfo = result.context.data.userInfo
-      expect(userInfo).toHaveProperty('id', 1001)
-      expect(userInfo).toHaveProperty('name', '张三')
-      expect(userInfo).toHaveProperty('email', 'zhangsan@example.com')
-      expect(userInfo).toHaveProperty('avatar', '../assets/images/avatar.png')
+      expect(result.context.data).not.toHaveProperty('userInfo')
+      const userInfo = result.context.setupInitializers?.get('userInfo')
+      expect(userInfo?.kind).toBe('deferred')
+      if (userInfo?.kind !== 'deferred') throw new Error('Expected deferred userInfo')
+      expect(userInfo.expression).toContain('id: 1001')
+      expect(userInfo.expression).toContain("name: '张三'")
+      expect(userInfo.expression).toContain("email: 'zhangsan@example.com'")
+      expect(userInfo.expression).toContain("avatar: '../assets/images/avatar.png'")
 
       // 检查方法
       expect(result.context.methods).toHaveProperty('formatDate')

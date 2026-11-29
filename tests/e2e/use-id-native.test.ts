@@ -64,7 +64,7 @@ const fieldId = useId()
     expect(jsContent).toContain('let __vue3wxUseIdCounter = 0')
     expect(jsContent).toContain('fieldId: `vue3wx-')
     expect(jsContent).toContain('${++__vue3wxUseIdCounter}`')
-    expect(jsContent).toMatch(/"fieldId": "vue3wx-[a-z0-9]+-fieldId"/)
+    expect(jsContent).toMatch(/fieldId: "vue3wx-[a-z0-9]+-fieldId"/)
 
     expect(wxmlContent).toContain('for="{{fieldId}}"')
     expect(wxmlContent).toContain('id="{{fieldId}}"')
@@ -100,7 +100,7 @@ const fieldId = useId()
     expect(() => parse(jsContent, { sourceType: 'script' })).not.toThrow()
 
     expect(jsContent).toContain('useId 原生映射')
-    expect(jsContent).toMatch(/"fieldId": "vue3wx-[a-z0-9]+-fieldId"/)
+    expect(jsContent).toMatch(/fieldId: "vue3wx-[a-z0-9]+-fieldId"/)
     expect(jsContent).not.toContain('__vue3wxUseIdCounter')
     expect(jsContent).not.toContain('attached')
 

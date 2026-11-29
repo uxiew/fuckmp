@@ -89,7 +89,6 @@ describe('compiler output utils', () => {
       inputRoot,
       outputRoot,
       generateResult: {
-        js: 'Page({})',
         json: { navigationBarTitleText: '默认标题' },
         wxml: '<view />',
         wxss: '.page{}',
@@ -105,7 +104,7 @@ describe('compiler output utils', () => {
       pathResolver: createPathResolver(inputRoot)
     })
 
-    expect(await fs.readFile(join(outputRoot, 'pages/home/index.js'), 'utf8')).toBe('Page({})')
+    await expect(fs.readFile(join(outputRoot, 'pages/home/index.js'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     expect(JSON.parse(await fs.readFile(join(outputRoot, 'pages/home/index.json'), 'utf8')))
       .toEqual({ navigationBarTitleText: '首页' })
     expect(await fs.readFile(join(outputRoot, 'pages/home/index.wxml'), 'utf8')).toBe('<view />')

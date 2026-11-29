@@ -184,7 +184,8 @@ export class RuntimeInjector {
     outputDir: string,
     appConfig: any,
     pages: Map<string, any>,
-    components: Map<string, any>
+    components: Map<string, any>,
+    runtimeDirectory?: string
   ): Promise<void> {
     logger.info('开始执行运行时注入流程...')
 
@@ -212,7 +213,8 @@ export class RuntimeInjector {
       const generator = new CodeGenerator(this.config, {
         target: 'wechat',
         sourceMap: this.config.runtimeConfig.debug,
-        strict: true
+        strict: true,
+        ...(runtimeDirectory && { runtimeDirectory })
       })
 
       // 5. 生成所有文件

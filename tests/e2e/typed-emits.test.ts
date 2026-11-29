@@ -74,9 +74,9 @@ const cancel = () => {
 
     expect(jsContent).toContain("this.triggerEvent('save', 7)")
     expect(jsContent).toContain("this.triggerEvent('cancel')")
-    expect(jsContent).toContain("_emitSave(detail)")
+    expect(jsContent).toContain("_emitSave: function(detail)")
     expect(jsContent).toContain("this.triggerEvent('save', detail)")
-    expect(jsContent).toContain("_emitCancel(detail)")
+    expect(jsContent).toContain("_emitCancel: function(detail)")
     expect(jsContent).toContain("this.triggerEvent('cancel', detail)")
     expect(jsContent).not.toContain('unknownEvent')
   })
@@ -116,8 +116,8 @@ const cancel = () => {
 
     expect(jsContent).toContain("this.triggerEvent('save', 7)")
     expect(jsContent).toContain("this.triggerEvent('cancel')")
-    expect(jsContent).toContain('_emitSave(detail)')
-    expect(jsContent).toContain('_emitCancel(detail)')
+    expect(jsContent).toContain('_emitSave: function(detail)')
+    expect(jsContent).toContain('_emitCancel: function(detail)')
     expect(jsContent).not.toContain('_emitClick')
     expect(jsContent).not.toContain('_emitChange')
   })
@@ -161,8 +161,8 @@ const archive = () => {
 
     expect(jsContent).toContain("this.triggerEvent('publish', 9)")
     expect(jsContent).toContain("this.triggerEvent('archive')")
-    expect(jsContent).toContain('_emitPublish(detail)')
-    expect(jsContent).toContain('_emitArchive(detail)')
+    expect(jsContent).toContain('_emitPublish: function(detail)')
+    expect(jsContent).toContain('_emitArchive: function(detail)')
     expect(jsContent).not.toContain('_emitClick')
     expect(jsContent).not.toContain('_emitChange')
   })

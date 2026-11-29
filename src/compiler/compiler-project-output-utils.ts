@@ -6,7 +6,7 @@ import { generateAppStyles } from './app-styles.js'
 import { buildCompiledFileList, buildPageRoutesFromFiles } from './compiler-output-utils.js'
 import { buildRuntimeInjectionEntries, type CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import { copyStaticAssetDirectories } from './compiler-static-assets-utils.js'
-import { logger, writeFile } from '@/utils/index.js'
+import { getRelativePath, isAppComponent, logger, writeFile } from '@/utils/index.js'
 import { generateWxsHelpersContent } from '@/generator/shared-generator-utils.js'
 
 /**
@@ -28,7 +28,8 @@ export interface RuntimeInjectorLike {
     outputDir: string,
     appConfig: any,
     pages: Map<string, CompiledRuntimeRecord>,
-    components: Map<string, CompiledRuntimeRecord>
+    components: Map<string, CompiledRuntimeRecord>,
+    runtimeDirectory?: string
   ): Promise<void>
 }
 
@@ -101,7 +102,7 @@ async function generateAppConfigFromCompiledFiles(
 /**
  * 注入运行时并生成最终 JS。
  */
-async function performRuntimeInjection(options: {
+export async function performRuntimeInjection(options: {
   inputRoot: string
   outputRoot: string
   sourceFiles: Map<string, string>
@@ -109,6 +110,7 @@ async function performRuntimeInjection(options: {
   compiledPages: Map<string, CompiledRuntimeRecord>
   compiledComponents: Map<string, CompiledRuntimeRecord>
   runtimeInjector: RuntimeInjectorLike
+  singleFile?: string
 }): Promise<void> {
   try {
     logger.info('开始执行运行时注入...')
@@ -116,13 +118,23 @@ async function performRuntimeInjection(options: {
     const pages = buildRuntimeInjectionEntries(options.compiledPages, options.inputRoot)
     const components = buildRuntimeInjectionEntries(options.compiledComponents, options.inputRoot)
 
-    await options.runtimeInjector.injectRuntime(
-      options.sourceFiles,
-      options.outputRoot,
-      options.appConfig,
-      pages,
-      components
-    )
+    if (options.singleFile) {
+      const relativePath = getRelativePath(options.inputRoot, options.singleFile).replace(/\.vue$/, '')
+      const select = (records: Map<string, CompiledRuntimeRecord>) => {
+        const record = records.get(relativePath)
+        return new Map(record ? [[relativePath, record]] : [])
+      }
+      await options.runtimeInjector.injectRuntime(
+        options.sourceFiles,
+        options.outputRoot,
+        isAppComponent(options.singleFile) ? options.appConfig : undefined,
+        select(pages),
+        select(components),
+        `fmp-file-runtime/${relativePath}`
+      )
+    } else {
+      await options.runtimeInjector.injectRuntime(options.sourceFiles, options.outputRoot, options.appConfig, pages, components)
+    }
 
     logger.success('运行时注入完成')
   } catch (error) {

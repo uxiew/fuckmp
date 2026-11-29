@@ -59,7 +59,7 @@ function noop() {
     const pageJs = await readTestFile('output/pages/StaticPage.js')
 
     expect(() => parse(pageJs, { sourceType: 'script' })).not.toThrow()
-    expect(pageJs).toContain('Page({')
+    expect(pageJs).toContain('Page(createPage(pageOptions))')
 
     expect(pageJs).not.toContain('Vue3 微信小程序响应式运行时库')
     expect(pageJs).not.toContain('const { ref, reactive, computed, watch')

@@ -19,8 +19,8 @@ import {
   createMissingInputMessage,
   createMissingInputResult
 } from './compiler-result-utils.js'
-import { parseAndTransformSfcSections } from './compiler-transform-pipeline.js'
-import { refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
+import { parseAndTransformSfcSections, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
+import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import {
@@ -98,6 +98,21 @@ export class Vue3MiniprogramCompiler {
    * 编译单个文件
    */
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
+    await this.compileSourceFile(filePath, warnings)
+    const { input, output } = this.configManager.getOptions()
+    await performRuntimeInjection({
+      inputRoot: input,
+      outputRoot: output,
+      sourceFiles: this.sourceFiles,
+      appConfig: this.appConfig,
+      compiledPages: this.compiledPages,
+      compiledComponents: this.compiledComponents,
+      runtimeInjector: this.runtimeInjector,
+      singleFile: filePath
+    })
+  }
+
+  private async compileSourceFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     try {
       logger.info(`编译文件: ${filePath}`)
 
@@ -154,7 +169,7 @@ export class Vue3MiniprogramCompiler {
       })
 
       // 写入文件（应用入口文件由运行时注入器处理）
-      if (!isApp) {
+      if ('wxml' in generateResult) {
         const options = this.configManager.getOptions()
         await writeGeneratedOutputFiles({
           inputPath: filePath,
@@ -204,7 +219,7 @@ export class Vue3MiniprogramCompiler {
       await ensureDir(options.output)
 
       // 编译每个文件
-      await compileFilesWithResult(vueFiles, result, filePath => this.compileFile(filePath, result.warnings))
+      await compileFilesWithResult(vueFiles, result, filePath => this.compileSourceFile(filePath, result.warnings))
 
       try {
         await this.refreshProjectOutputs()
@@ -289,7 +304,7 @@ export class Vue3MiniprogramCompiler {
   /**
    * 生成代码
    */
-  private async generateCode(results: any, context: TransformContext) {
+  private async generateCode(results: CompilerTransformPipelineResult, context: TransformContext) {
     return await generateTargetCode(results, context, {
       pageGenerator: this.pageGenerator,
       componentGenerator: this.componentGenerator
@@ -309,7 +324,11 @@ export class Vue3MiniprogramCompiler {
       createVueFileWatchPattern(options.input),
       createVueFileWatchOptions()
     )
-    const handlers = createCompilerWatchHandlers(this)
+    const handlers = createCompilerWatchHandlers({
+      compileFile: filePath => this.compileSourceFile(filePath),
+      refreshProjectOutputs: () => this.refreshProjectOutputs(),
+      removeSourceFile: filePath => this.removeSourceFile(filePath)
+    })
 
     watcher.on('change', handlers.change)
     watcher.on('add', handlers.add)

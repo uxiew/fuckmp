@@ -1,6 +1,6 @@
 import * as t from '@babel/types'
 
-type StaticValue = null | string | number | boolean | StaticValue[] | { [key: string]: StaticValue }
+import type { SetupStaticValue as StaticValue } from '@/types/compiler.js'
 
 export function readStaticScriptValue(node: t.Node | null | undefined): StaticValue | undefined {
   if (t.isNullLiteral(node)) return null

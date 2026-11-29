@@ -45,7 +45,7 @@ function ref(value, context, name) {
         if (newValue !== oldValue) {
           target._value = newValue;
           if (target._context && typeof target._context.setData === 'function') {
-            target._context.setData({ [target._key]: newValue });
+            target._context.setData({ [target._key]: toNativeSetupData(newValue) });
             // 自动触发 computed 属性重新计算
             if (typeof target._context._updateComputed === 'function') {
               target._context._updateComputed();
@@ -87,7 +87,7 @@ function ref(value, context, name) {
   });
 
   if (context && typeof context.setData === 'function') {
-    context.setData({ [key]: value });
+    context.setData({ [key]: toNativeSetupData(value) });
   }
 
   return refProxy;
@@ -115,7 +115,7 @@ function reactive(obj, context, name) {
     const proxy = new Proxy(target, {
       get(target, prop) {
         const value = target[prop];
-        if (value && typeof value === 'object' && typeof prop === 'string') {
+        if (value && typeof value === 'object' && !(value instanceof Date) && typeof prop === 'string') {
           return createProxy(value, [...path, prop]);
         }
         return value;
@@ -166,7 +166,7 @@ function reactive(obj, context, name) {
   const result = createProxy(obj);
 
   if (context && typeof context.setData === 'function') {
-    context.setData({ [key]: obj });
+    context.setData({ [key]: toNativeSetupData(obj) });
   }
 
   return result;

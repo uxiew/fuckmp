@@ -90,6 +90,42 @@ function getRuntime() {
   return runtimeInstance;
 }
 
+function toNativeSetupData(value) {
+  if (value instanceof Date) return value.toJSON();
+  if (Array.isArray(value)) return value.map(toNativeSetupData);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, toNativeSetupData(entry)]));
+  }
+  return value;
+}
+
+function initializeSetupVariables(instance, variables) {
+  for (const variable of variables || []) {
+    const { name, type, initialize } = variable;
+    const value = initialize ? initialize.call(instance) : variable.initialValue;
+    if (type === 'computed') {
+      instance[name] = computed(value, instance, name);
+      continue;
+    }
+
+    if (initialize) {
+      const dataValue = toNativeSetupData(value);
+      if (dataValue !== undefined) {
+        if (typeof instance.setData !== 'function') (instance.data || (instance.data = {}))[name] = dataValue;
+        else if (type === 'data') instance.setData({ [name]: dataValue });
+      }
+    }
+
+    if (type === 'ref') {
+      instance[name] = ref(initialize ? value : instance.data?.[name] ?? value, instance, name);
+    } else if (type === 'reactive') {
+      instance[name] = reactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
+    } else {
+      instance[name] = value;
+    }
+  }
+}
+
 /**
  * 创建页面
  */
@@ -99,18 +135,7 @@ function createPage(pageConfig) {
     const originalOnLoad = pageConfig.onLoad || function() {};
 
     pageConfig.onLoad = function() {
-      // 创建响应式变量
-      if (pageConfig._reactiveVariables) {
-        pageConfig._reactiveVariables.forEach(varInfo => {
-          if (varInfo.type === 'ref') {
-            this[varInfo.name] = ref(varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'reactive') {
-            this[varInfo.name] = reactive(this.data?.[varInfo.name] ?? varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'computed') {
-            this[varInfo.name] = computed(varInfo.initialValue, this, varInfo.name);
-          }
-        });
-      }
+      initializeSetupVariables(this, pageConfig._reactiveVariables);
 
       // 调用原始的 onLoad 方法
       originalOnLoad.call(this, ...arguments);
@@ -135,18 +160,7 @@ function createComponent(componentConfig) {
     const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
 
     lifetimes.attached = function() {
-      // 创建响应式变量
-      if (componentConfig._reactiveVariables) {
-        componentConfig._reactiveVariables.forEach(varInfo => {
-          if (varInfo.type === 'ref') {
-            this[varInfo.name] = ref(varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'reactive') {
-            this[varInfo.name] = reactive(this.data?.[varInfo.name] ?? varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'computed') {
-            this[varInfo.name] = computed(varInfo.initialValue, this, varInfo.name);
-          }
-        });
-      }
+      initializeSetupVariables(this, componentConfig._reactiveVariables);
 
       // 调用原始的 attached 方法
       originalAttached.call(this, ...arguments);
@@ -177,6 +191,7 @@ module.exports = {
   getRuntime,
   createPage,
   createComponent,
+  initializeSetupVariables,
   createApp
 };
 

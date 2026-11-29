@@ -4,7 +4,6 @@
 import type { TransformContext } from '@/types/index.js'
 import type { StyleTransformResult } from '@/transformer/index.js'
 
-export { generatePageMethodsCode } from './page-method-generator-utils.js'
 
 /**
  * 页面 WXSS 生成选项。
@@ -77,190 +76,11 @@ export function generatePageWXSS(
 }
 
 /**
- * 生成页面生命周期函数字符串，并保证 onLoad 中初始化响应式系统。
- */
-export function generatePageLifecycleCode(lifecycle: Record<string, string>): string {
-  const pageLifecycles = ['onLoad', 'onShow', 'onReady', 'onHide', 'onUnload', 'onPullDownRefresh', 'onReachBottom']
-  const entries: string[] = []
-
-  pageLifecycles.forEach(lifecycleName => {
-    const code = lifecycle[lifecycleName]
-    if (code && code.trim()) {
-      const params = lifecycleName === 'onLoad' ? 'options' : ''
-      const setupCall = lifecycleName === 'onLoad' ? 'this._setupReactivity()' : ''
-      entries.push(`  ${lifecycleName}(${params}) {
-    ${setupCall}
-    ${code.trim()}
-  }`)
-    } else if (lifecycleName === 'onLoad') {
-      entries.push(`  onLoad(options) {
-    this._setupReactivity()
-    // 页面加载完成
-  }`)
-    }
-  })
-
-  return entries.join(',\n\n')
-}
-
-/**
- * 生成页面计算属性方法。
- */
-export function generatePageComputedMethods(computed: Record<string, any>): string {
-  const entries = Object.entries(computed).map(([name, config]) => {
-    return `  _computed_${name}() {
-    ${config.getter || 'return null'}
-  }`
-  })
-
-  if (entries.length === 0) {
-    return ''
-  }
-
-  return entries.join(',\n\n')
-}
-
-/**
- * 生成模板必须的事件处理器。
- */
-export function generatePageTemplateEventHandlers(templateResult: { eventHandlers: Map<string, string> }): string {
-  const handlers: string[] = []
-
-  templateResult.eventHandlers.forEach((_handlerCode, handlerName) => {
-    if (handlerName.startsWith('_handleUpdate_')) {
-      const fieldName = handlerName.replace('_handleUpdate_', '')
-      handlers.push(`  ${handlerName}(event) {
-    this.setData({
-      ${fieldName}: event.detail
-    })
-    this._updateComputed()
-  }`)
-    }
-  })
-
-  return handlers.join(',\n\n')
-}
-
-/**
- * 生成页面响应式初始化代码。
- */
-export function generatePageReactivitySetup(options: {
-  hasComputed: boolean
-  includeLoadingState: boolean
-}): string {
-  const setup: string[] = []
-
-  if (options.hasComputed) {
-    setup.push('    this._updateComputed()')
-  }
-
-  if (options.includeLoadingState) {
-    setup.push(`    // 初始化页面状态
-    this.setData({
-      loading: false,
-      hasMore: true
-    })`)
-  }
-
-  return setup.join('\n')
-}
-
-/**
- * 生成页面计算属性更新代码。
- */
-export function generatePageComputedUpdate(computed: Record<string, any>): string {
-  const computedKeys = Object.keys(computed)
-
-  if (computedKeys.length === 0) {
-    return '    // 没有计算属性需要更新'
-  }
-
-  const updates = computedKeys.map(key => `      ${key}: this._computed_${key}()`)
-
-  return `    this.setData({
-${updates.join(',\n')}
-    })`
-}
-
-/**
- * 生成页面内置事件处理器。
- */
-export function generatePageEventHandlers(
-  context: Pick<TransformContext, 'data' | 'lifecycle' | 'methods'>
-): string {
-  const handlers: string[] = []
-
-  handlers.push(`  // 通用点击事件处理
-  handleTap(event) {
-    const { dataset } = event.currentTarget
-    const { action, data } = dataset
-
-    if (action && this[action]) {
-      this[action](data)
-    }
-  }`)
-
-  Object.keys(context.data).forEach(key => {
-    handlers.push(`  _handleInput_${key.replace(/\./g, '_')}(event) {
-    const value = event.detail.value
-    this.setData({
-      ${key}: value
-    })
-    this._updateComputed()
-  }`)
-  })
-
-  if (hasPageRefreshHandler(context)) {
-    handlers.push(`  onPullDownRefresh() {
-    // 下拉刷新逻辑
-    this.refreshData().then(() => {
-      wx.stopPullDownRefresh()
-    })
-  }`)
-
-    handlers.push(`  refreshData() {
-    return new Promise((resolve) => {
-      // 刷新数据的具体实现
-      setTimeout(resolve, 1000)
-    })
-  }`)
-  }
-
-  handlers.push(`  onReachBottom() {
-    // 上拉加载更多逻辑
-    if (this.data.hasMore && !this.data.loading) {
-      this.loadMoreData()
-    }
-  }`)
-
-  handlers.push(`  loadMoreData() {
-    this.setData({ loading: true })
-
-    // 加载更多数据的具体实现
-    setTimeout(() => {
-      this.setData({
-        loading: false,
-        hasMore: false // 根据实际情况设置
-      })
-    }, 1000)
-  }`)
-
-  return handlers.join(',\n\n')
-}
-
-/**
  * 从页面源文件路径推断页面标题。
  */
 export function getPageTitle(filename: string): string {
   const pageName = filename.split('/').pop()?.replace(/\.vue$/, '') || 'Page'
   return pageName.charAt(0).toUpperCase() + pageName.slice(1)
-}
-
-/**
- * 从页面源文件路径推断小程序页面路径。
- */
-export function getPagePath(filename: string): string {
-  return filename.replace(/\.vue$/, '').replace(/^src\//, '')
 }
 
 /**
@@ -277,18 +97,6 @@ export function hasPageRefreshHandler(
  */
 export function hasPageLoadingState(context: Pick<TransformContext, 'data'>): boolean {
   return 'loading' in context.data
-}
-
-/**
- * 为页面 JS 追加稳定文件头。
- */
-export function addPageHeader(code: string, filename: string): string {
-  return `// 由 Vue3 微信小程序编译器自动生成
-// 源文件: ${filename}
-// 页面类型: Page
-// 生成时间: ${new Date().toISOString()}
-
-${code}`
 }
 
 function joinStyles(baseStyles: string, styles: string): string {

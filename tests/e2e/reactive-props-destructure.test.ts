@@ -83,7 +83,7 @@ const {
 
     expect(jsContent).toContain('labels: {')
     expect(jsContent).toContain('type: Array')
-    expect(jsContent).toContain('value: ["one","two"]')
+    expect(jsContent).toContain('value: ["one", "two"]')
 
     expect(jsContent).not.toContain('"displayTitle"')
     expect(jsContent).not.toContain('"count": 7')
@@ -163,7 +163,7 @@ onMounted(() => {
 
     expect(jsContent).toContain('title: {')
     expect(jsContent).toContain('value: "Hello Native"')
-    expect(jsContent).toContain('attached()')
+    expect(jsContent).toContain('attached: function()')
     expect(jsContent).toContain('console.log(this.data.title)')
     expect(jsContent).not.toContain('console.log(displayTitle)')
   })
@@ -197,7 +197,7 @@ const handleTap = () => {
     expect(() => parse(jsContent, { sourceType: 'script' })).not.toThrow()
 
     expect(wxmlContent).toContain('bind:tap="handleTap"')
-    expect(jsContent).toContain('handleTap()')
+    expect(jsContent).toContain('handleTap: function()')
     expect(jsContent).toContain('console.log(this.data.title)')
     expect(jsContent).not.toContain('console.log(displayTitle)')
   })

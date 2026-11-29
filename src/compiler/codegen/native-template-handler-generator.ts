@@ -69,10 +69,18 @@ export function generateComponentTemplateHandlers(
   return handlers
 }
 
+export function generateComponentEmitMethods(emits: string[]): Record<string, string> {
+  return Object.fromEntries(emits.map(event => {
+    const suffix = event.split(/[^a-zA-Z0-9]+/).filter(Boolean)
+      .map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('')
+    return [`_emit${suffix}`, `function(detail) { this.triggerEvent('${event.replace(/['\\]/g, '\\$&')}', detail) }`]
+  }))
+}
+
 /**
  * 生成 computed 运行时方法和更新入口。
  */
-export function generateComputedRuntimeMethods(computed: Record<string, any> = {}): Record<string, string> {
+export function generateComputedRuntimeMethods(computed: Record<string, { getter?: string }> = {}): Record<string, string> {
   const methods: Record<string, string> = {}
   const computedKeys = Object.keys(computed)
 

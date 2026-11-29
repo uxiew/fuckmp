@@ -142,13 +142,13 @@ describe('运行时 Proxy 响应式系统验证', () => {
 
   it('应该正确处理 setData 集成', () => {
     // 验证所有响应式方法都正确集成了 setData
-    expect(runtimeCode).toContain('target._context.setData({ [target._key]: newValue });')
+    expect(runtimeCode).toContain('target._context.setData({ [target._key]: toNativeSetupData(newValue) });')
     expect(runtimeCode).toContain('context.setData({ [fullPath]: newValue });')
     expect(runtimeCode).toContain('target._context.setData({ [target._key]: _value });')
 
     // 验证初始化时也调用 setData
-    expect(runtimeCode).toContain('context.setData({ [key]: value });')
-    expect(runtimeCode).toContain('context.setData({ [key]: obj });')
+    expect(runtimeCode).toContain('context.setData({ [key]: toNativeSetupData(value) });')
+    expect(runtimeCode).toContain('context.setData({ [key]: toNativeSetupData(obj) });')
 
     // 验证删除属性时的 setData 处理
     expect(runtimeCode).toContain('context.setData({ [fullPath]: undefined });')

@@ -98,8 +98,8 @@ const title = ref('initial title')
     expect(pageWxml).toContain('bind:update:title="_handleUpdate_title"')
 
     // 父页面 update handler 应从 event.detail 回写 setData。
-    expect(pageJs).toContain('_handleUpdate_content(event)')
-    expect(pageJs).toContain('_handleUpdate_title(event)')
+    expect(pageJs).toContain('_handleUpdate_content: function(event)')
+    expect(pageJs).toContain('_handleUpdate_title: function(event)')
     expect(pageJs).toContain('content: event.detail')
     expect(pageJs).toContain('title: event.detail')
   })

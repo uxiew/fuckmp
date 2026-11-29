@@ -14,6 +14,7 @@ export function mergeScriptTransformContext(
   scriptContext: TransformContext
 ): void {
   Object.assign(target.data, scriptContext.data)
+  if (scriptContext.setupInitializers) target.setupInitializers = scriptContext.setupInitializers
   Object.assign(target.methods, scriptContext.methods)
   Object.assign(target.computed, scriptContext.computed)
   Object.assign(target.lifecycle, scriptContext.lifecycle)

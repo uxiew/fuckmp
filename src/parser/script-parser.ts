@@ -11,6 +11,8 @@ import { isCallExpression } from '@babel/types'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerMacroReferences } from './script-native-macro-utils.js'
+import { collectSetupInitializers } from './script-setup-initializers.js'
+import type { SetupInitializer } from '@/types/compiler.js'
 import {
   createExportInfo,
   createFunctionInfo,
@@ -36,6 +38,7 @@ export interface ScriptParseResult {
   /** 导出信息 */
   exports: ExportInfo[]
   nativeMacroReferencesLowered?: true
+  setupInitializers?: Map<string, SetupInitializer>
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
 }
 
@@ -121,7 +124,8 @@ export class ScriptParser {
         variables: new Map(),
         functions: new Map(),
         exports: [],
-        nativeMacroReferencesLowered: true
+        nativeMacroReferencesLowered: true,
+        setupInitializers: collectSetupInitializers(ast)
       }
       const setupStatements: NonNullable<ScriptParseResult['setupStatements']> = []
 

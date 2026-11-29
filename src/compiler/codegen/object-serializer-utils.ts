@@ -8,6 +8,10 @@ export class LiteralOptionValue {
   constructor(readonly value: unknown) {}
 }
 
+export class ExecutableOptionValue {
+  constructor(readonly code: string) {}
+}
+
 /**
  * 对象序列化占位符递增状态。
  */
@@ -27,10 +31,10 @@ export function createSerializerPlaceholder(kind: string, placeholderState: Seri
  * 深度克隆对象并把函数、表达式和类型构造函数替换为占位符。
  */
 export function deepCloneWithSerializerPlaceholders(
-  obj: any,
+  obj: unknown,
   placeholders: Map<string, string>,
   placeholderState: SerializerPlaceholderState
-): any {
+): unknown {
   if (obj === null || typeof obj !== 'object') {
     return obj
   }
@@ -39,11 +43,15 @@ export function deepCloneWithSerializerPlaceholders(
     return obj.map(item => deepCloneWithSerializerPlaceholders(item, placeholders, placeholderState))
   }
 
-  const cloned: any = {}
+  const cloned: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(obj)) {
     if (value instanceof LiteralOptionValue) {
       const placeholder = createSerializerPlaceholder('DATA', placeholderState)
       placeholders.set(placeholder, stringifyObjectLiteral(value.value, 2, true))
+      cloned[key] = placeholder
+    } else if (value instanceof ExecutableOptionValue) {
+      const placeholder = createSerializerPlaceholder('EXECUTABLE', placeholderState)
+      placeholders.set(placeholder, value.code)
       cloned[key] = placeholder
     } else if (typeof value === 'function') {
       const placeholder = createSerializerPlaceholder('FUNCTION', placeholderState)
@@ -91,7 +99,7 @@ export function isSerializerFunctionString(str: string): boolean {
 /**
  * 将对象序列化为 JavaScript 对象字面量格式（不给属性名加引号）。
  */
-export function stringifyObjectLiteral(obj: any, indent: number = 0, literal = false): string {
+export function stringifyObjectLiteral(obj: unknown, indent: number = 0, literal = false): string {
   if (obj === null) return 'null'
   if (obj === undefined) return 'undefined'
   if (typeof obj === 'boolean') return obj.toString()
