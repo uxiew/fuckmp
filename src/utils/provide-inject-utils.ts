@@ -2,6 +2,16 @@
  * provide/inject 原生目标降级工具。
  */
 
+export type ProvideInjectDegradeRecord = {
+  unsupported: true
+  strategy: 'explicit-degrade'
+  target: 'miniprogram-native'
+  apis: string[]
+  keys: string[]
+  variables: string[]
+  reason: string
+}
+
 const PROVIDE_INJECT_DEGRADE_REASON =
   'Vue dependency injection resolves values through the Vue component/app instance tree; native output does not expose an equivalent DI context bridge.'
 
@@ -12,8 +22,8 @@ export function createProvideInjectDegradeRecord(
   apiName: string,
   key: string,
   variableName = '',
-  previous: Record<string, any> = {}
-): Record<string, any> {
+  previous: Record<string, unknown> = {}
+): ProvideInjectDegradeRecord {
   const previousApis = Array.isArray(previous.apis) ? previous.apis : []
   const previousKeys = Array.isArray(previous.keys) ? previous.keys : []
   const previousVariables = Array.isArray(previous.variables) ? previous.variables : []
@@ -32,7 +42,7 @@ export function createProvideInjectDegradeRecord(
 /**
  * 生成 provide/inject 在原生目标下的降级注释。
  */
-export function generateProvideInjectDegradeComment(record: Record<string, any>, targetLabel: string): string {
+export function generateProvideInjectDegradeComment(record: Record<string, unknown>, targetLabel: string): string {
   if (!record?.unsupported) {
     return ''
   }

@@ -2,6 +2,14 @@
  * Vue 模板能力原生目标边界降级工具。
  */
 
+export type UnsupportedTemplateDegradeRecord = {
+  unsupported: true
+  strategy: 'explicit-degrade'
+  target: 'miniprogram-native'
+  capabilities: string[]
+  reason: string
+}
+
 const UNSUPPORTED_TEMPLATE_REASON =
   'Some Vue template constructs have no equivalent in native WXML.'
 
@@ -10,7 +18,7 @@ const UNSUPPORTED_TEMPLATE_REASON =
  */
 export function recordUnsupportedTemplateCapabilities(
   source: string,
-  context: { filename?: string; templateUnsupported?: Record<string, any> }
+  context: { filename?: string; templateUnsupported?: Record<string, unknown> }
 ): void {
   const capabilities = detectUnsupportedTemplateCapabilities(source)
 
@@ -22,7 +30,7 @@ export function recordUnsupportedTemplateCapabilities(
 }
 
 export function recordUnsupportedTemplateFeatures(
-  context: { templateUnsupported?: Record<string, any> },
+  context: { templateUnsupported?: Record<string, unknown> },
   ...capabilities: string[]
 ): void {
   context.templateUnsupported = createUnsupportedTemplateDegradeRecord(capabilities, context.templateUnsupported)
@@ -58,8 +66,8 @@ export function detectUnsupportedTemplateCapabilities(source: string): string[] 
  */
 export function createUnsupportedTemplateDegradeRecord(
   capabilities: string[],
-  previous: Record<string, any> = {}
-): Record<string, any> {
+  previous: Record<string, unknown> = {}
+): UnsupportedTemplateDegradeRecord {
   const previousCapabilities = Array.isArray(previous.capabilities) ? previous.capabilities : []
 
   return {
@@ -75,16 +83,16 @@ export function createUnsupportedTemplateDegradeRecord(
  * 合并仍不宣称支持的模板能力降级记录。
  */
 export function mergeUnsupportedTemplateDegradeRecord(
-  previous: Record<string, any> | undefined,
-  next: Record<string, any>
-): Record<string, any> {
-  return createUnsupportedTemplateDegradeRecord(next.capabilities || [], previous || {})
+  previous: Record<string, unknown> | undefined,
+  next: Record<string, unknown>
+): UnsupportedTemplateDegradeRecord {
+  return createUnsupportedTemplateDegradeRecord(Array.isArray(next.capabilities) ? next.capabilities : [], previous || {})
 }
 
 /**
  * 生成仍不宣称支持的模板能力在原生目标下的降级注释。
  */
-export function generateUnsupportedTemplateDegradeComment(record: Record<string, any>, targetLabel: string): string {
+export function generateUnsupportedTemplateDegradeComment(record: Record<string, unknown>, targetLabel: string): string {
   if (!record?.unsupported) {
     return ''
   }

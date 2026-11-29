@@ -4,18 +4,24 @@
  */
 
 import type { ScriptParseResult } from '@/parser/script-parser'
+import type { ScriptArgumentValue } from '@/parser/script-codegen-node-utils'
 import type { TransformContext } from '@/types/compiler'
 import type { CompilerOptions } from '@/types/compiler'
 import { logger } from '@/utils/logger'
 import { createDefaultPluginRegistry, PluginRegistry } from '@/plugins/registry'
 import { PluginManager } from '@/plugins/manager/plugin-manager'
 
+type EnhancedScriptContext = Omit<TransformContext, 'props' | 'emits'> & {
+  props: TransformContext['props'] | ScriptArgumentValue
+  emits: ScriptArgumentValue
+}
+
 /**
  * 脚本转换结果
  */
 export interface EnhancedScriptTransformResult {
   /** 转换上下文 */
-  context: TransformContext
+  context: EnhancedScriptContext
   /** 生成的代码 */
   code: string
   /** 转换统计信息 */
@@ -208,18 +214,16 @@ export class EnhancedScriptTransformer {
    */
   private async processMacros(
     parseResult: ScriptParseResult,
-    context: TransformContext,
+    context: EnhancedScriptContext,
     stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
-    for (const [name, macros] of parseResult.macros) {
+    for (const macros of parseResult.macros.values()) {
       for (const macro of macros) {
         // 简化处理，根据宏类型添加到相应的上下文
         if (macro.name === 'defineProps') {
-          const props: any = macro.arguments[0]
-          context.props = props || {}
+          context.props = macro.arguments[0] || {}
         } else if (macro.name === 'defineEmits') {
-          const emits: any = macro.arguments[0]
-          context.emits = emits || []
+          context.emits = macro.arguments[0] || []
         }
         stats.processedNodes++
       }
@@ -249,7 +253,7 @@ export class EnhancedScriptTransformer {
   /**
    * 生成最终代码
    */
-  private generateCode(context: TransformContext): string {
+  private generateCode(context: EnhancedScriptContext): string {
     // 这里可以根据上下文生成最终的小程序代码
     // 暂时返回一个简单的JSON表示
     return JSON.stringify({

@@ -7,6 +7,7 @@ import { join } from 'path'
 import { parse } from '@babel/parser'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import type { CompileResult } from '@/types/index.js'
+import { VueTemplateTransformer } from '@/transformer/vue-template-transformer.js'
 import * as vueTemplate from '@/transformer/vue-template-transformer-utils.js'
 import { createTestFile, getTestDir, readTestFile, removeTestFile } from '../setup.js'
 
@@ -54,6 +55,27 @@ describe('unsupported Vue template capabilities 原生目标边界', () => {
       expect(warnings).toContainEqual({
         file: page,
         message: '模板降级: Vue AST 转换异常，已回退到模板字符串转换'
+      })
+    } finally {
+      render.mockRestore()
+    }
+  })
+
+  it('Vue AST 转换器拒绝时保留旧模板转换器产物并公开编译警告', async () => {
+    const file = 'pages/LegacyTemplateFallback.vue'
+    const page = await createTestFile(file, '<template><view>legacy fallback</view></template>')
+    testFiles.push(file)
+    const render = vi.spyOn(VueTemplateTransformer.prototype, 'transformTemplate')
+      .mockRejectedValueOnce(new Error('test AST transformer rejection'))
+    const warnings: CompileResult['warnings'] = []
+    try {
+      await compiler.compileFile(page, warnings)
+      expect(render).toHaveBeenCalledOnce()
+      const wxml = await readTestFile('output/pages/LegacyTemplateFallback.wxml')
+      expect(wxml).toContain('<view>legacy fallback</view>')
+      expect(warnings).toContainEqual({
+        file: page,
+        message: '模板降级: Vue AST 转换异常，已回退到旧模板转换器'
       })
     } finally {
       render.mockRestore()

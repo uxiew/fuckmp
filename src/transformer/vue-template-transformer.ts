@@ -62,7 +62,6 @@ export class VueTemplateTransformer {
       } else {
         // 如果没有 AST，回退到字符串处理
         logger.warn(`无法获取 AST，使用字符串处理: ${context.filename}`)
-        recordUnsupportedTemplateFeatures(context, 'Vue AST 不可用，已回退到模板字符串转换')
         result.wxml = transformVueTemplateFallbackString(parseResult.source)
       }
 

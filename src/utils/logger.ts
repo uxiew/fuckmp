@@ -73,7 +73,7 @@ export class Logger {
   /**
    * Debug 日志
    */
-  debug(message: string, ...args: any[]) {
+  debug(message: string, ...args: unknown[]) {
     if (!this.shouldLog('debug')) return
     console.log(
       this.formatTimestamp(),
@@ -87,7 +87,7 @@ export class Logger {
   /**
    * Info 日志
    */
-  info(message: string, ...args: any[]) {
+  info(message: string, ...args: unknown[]) {
     if (!this.shouldLog('info')) return
     console.log(
       this.formatTimestamp(),
@@ -101,7 +101,7 @@ export class Logger {
   /**
    * Warning 日志
    */
-  warn(message: string, ...args: any[]) {
+  warn(message: string, ...args: unknown[]) {
     if (!this.shouldLog('warn')) return
     console.warn(
       this.formatTimestamp(),
@@ -115,7 +115,7 @@ export class Logger {
   /**
    * Error 日志
    */
-  error(message: string, error?: Error, ...args: any[]) {
+  error(message: string, error?: Error, ...args: unknown[]) {
     if (!this.shouldLog('error')) return
     console.error(
       this.formatTimestamp(),
@@ -132,7 +132,7 @@ export class Logger {
   /**
    * Success 日志
    */
-  success(message: string, ...args: any[]) {
+  success(message: string, ...args: unknown[]) {
     if (!this.shouldLog('info')) return
     console.log(
       this.formatTimestamp(),

@@ -2,13 +2,21 @@
  * defineSlots 原生目标降级工具。
  */
 
+export type DefineSlotsDegradeRecord = {
+  unsupported: true
+  strategy: 'type-only-erased'
+  target: 'miniprogram-native'
+  variables: string[]
+  reason: string
+}
+
 const DEFINE_SLOTS_DEGRADE_REASON =
   'defineSlots is primarily a type-only macro and returns Vue slots; native output does not expose a Vue slots object bridge.'
 
 /**
  * 创建 defineSlots 降级记录。
  */
-export function createDefineSlotsDegradeRecord(variableName: string): Record<string, any> {
+export function createDefineSlotsDegradeRecord(variableName: string): DefineSlotsDegradeRecord {
   return {
     unsupported: true,
     strategy: 'type-only-erased',
@@ -21,7 +29,7 @@ export function createDefineSlotsDegradeRecord(variableName: string): Record<str
 /**
  * 生成 defineSlots 在原生目标下的降级注释。
  */
-export function generateDefineSlotsDegradeComment(slots: Record<string, any>, targetLabel: string): string {
+export function generateDefineSlotsDegradeComment(slots: Record<string, unknown>, targetLabel: string): string {
   if (!slots?.unsupported) {
     return ''
   }

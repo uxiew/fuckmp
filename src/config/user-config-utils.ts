@@ -17,7 +17,7 @@ export function normalizeJavaScriptConfigSource(content: string): string {
 export function normalizeUserConfigExport(exported: unknown): UserConfig {
   const defaultExport = (
     exported && typeof exported === 'object' && 'default' in exported
-      ? (exported as { default?: unknown }).default
+      ? exported.default
       : undefined
   )
   const config = defaultExport ?? exported

@@ -2,6 +2,15 @@
  * useTemplateRef 原生目标降级工具。
  */
 
+export type TemplateRefDegradeRecord = {
+  unsupported: true
+  strategy: 'degraded'
+  target: 'miniprogram-native'
+  refs: string[]
+  variables: string[]
+  reason: string
+}
+
 const USE_TEMPLATE_REF_DEGRADE_REASON =
   'useTemplateRef relies on Vue template refs and component/DOM instances; native WeChat Mini Program output has no reliable Vue-equivalent ref bridge.'
 
@@ -12,7 +21,7 @@ export function createUseTemplateRefDegradeRecord(
   refName: string | undefined,
   variableName: string,
   previousRefs: string[] = []
-): Record<string, any> {
+): TemplateRefDegradeRecord {
   const refs = Array.from(new Set([...previousRefs, refName].filter((ref): ref is string => Boolean(ref))))
 
   return {
@@ -29,9 +38,9 @@ export function createUseTemplateRefDegradeRecord(
  * 合并 useTemplateRef 降级记录。
  */
 export function mergeUseTemplateRefDegradeRecord(
-  current: Record<string, any> | undefined,
-  next: Record<string, any>
-): Record<string, any> {
+  current: Record<string, string[] | undefined> | undefined,
+  next: TemplateRefDegradeRecord
+): TemplateRefDegradeRecord {
   return {
     ...next,
     refs: Array.from(new Set([...(current?.refs || []), ...(next.refs || [])])),
@@ -42,7 +51,7 @@ export function mergeUseTemplateRefDegradeRecord(
 /**
  * 生成 useTemplateRef 在原生目标下的降级注释。
  */
-export function generateUseTemplateRefDegradeComment(templateRefs: Record<string, any>, targetLabel: string): string {
+export function generateUseTemplateRefDegradeComment(templateRefs: Record<string, unknown>, targetLabel: string): string {
   if (!templateRefs?.unsupported) {
     return ''
   }
