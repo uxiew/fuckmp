@@ -66,8 +66,8 @@ const LATEST_MATRIX_ROWS = [
   },
   {
     label: '`provide` / `inject`',
-    status: '明确降级',
-    refs: ['tests/e2e/slots-provide-inject-boundary.test.ts']
+    status: '静态父子原生映射 / 动态形态明确降级',
+    refs: ['tests/e2e/slots-provide-inject-boundary.test.ts', 'tests/e2e/composition-api-native.test.ts']
   },
   {
     label: '`Transition` / `KeepAlive`',
@@ -76,8 +76,18 @@ const LATEST_MATRIX_ROWS = [
   },
   {
     label: '`watch` / `watchEffect` / `onWatcherCleanup`',
-    status: '明确降级',
-    refs: ['tests/e2e/watcher-degrade.test.ts']
+    status: '原生映射 / 不可追踪形态明确降级',
+    refs: ['tests/e2e/composition-api-native.test.ts', 'tests/e2e/watcher-degrade.test.ts']
+  },
+  {
+    label: '响应式工具 API',
+    status: '原生映射 / 不支持 API 明确降级',
+    refs: ['tests/e2e/composition-api-native.test.ts']
+  },
+  {
+    label: '本地 composable 模块',
+    status: '静态展开',
+    refs: ['tests/e2e/composition-api-native.test.ts', 'tests/e2e/native-script-contract.test.ts']
   },
   {
     label: '`useId`',
@@ -103,6 +113,7 @@ const README_NATIVE_FIRST_REFS = [
   'tests/e2e/define-options-degrade.test.ts',
   'tests/e2e/define-slots-degrade.test.ts',
   'tests/e2e/watcher-degrade.test.ts',
+  'tests/e2e/composition-api-native.test.ts',
   'tests/e2e/use-id-native.test.ts',
   'tests/e2e/use-template-ref-degrade.test.ts'
 ]

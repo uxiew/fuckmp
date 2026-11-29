@@ -57,6 +57,14 @@ export function mergeScriptTransformContext(
     target.provideInject = scriptContext.provideInject
   }
 
+  if (scriptContext.providedValues) {
+    target.providedValues = scriptContext.providedValues
+  }
+
+  if (scriptContext.injectedValues) {
+    target.injectedValues = scriptContext.injectedValues
+  }
+
   if (scriptContext.styleImports) {
     target.styleImports = scriptContext.styleImports
   }

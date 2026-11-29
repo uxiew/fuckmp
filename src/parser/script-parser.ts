@@ -11,9 +11,12 @@ import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
+import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { lowerMacroReferences } from './script-native-macro-utils.js'
 import { collectSetupInitializers } from './script-setup-initializers.js'
 import type { SetupInitializer } from '@/types/compiler.js'
+import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
+import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
 import {
   createExportInfo,
   createFunctionInfo,
@@ -41,6 +44,10 @@ export interface ScriptParseResult {
   nativeMacroReferencesLowered?: true
   setupInitializers?: Map<string, SetupInitializer>
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
+  compositionWarnings?: CompositionApiWarning[]
+  nativeWatchers?: NativeWatcherSpec[]
+  nativeProvides?: NativeProvideSpec[]
+  nativeInjects?: NativeInjectSpec[]
 }
 
 /**
@@ -117,7 +124,10 @@ export class ScriptParser {
       // 解析为 AST
       const ast = parseScript(content)
       lowerLocalComposables(ast, filename)
+      const compositionWarnings = lowerCompositionApiHelpers(ast, filename)
       lowerMacroReferences(ast, filename)
+      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename)
+      const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果
       const result: ScriptParseResult = {
@@ -128,7 +138,11 @@ export class ScriptParser {
         functions: new Map(),
         exports: [],
         nativeMacroReferencesLowered: true,
-        setupInitializers: collectSetupInitializers(ast)
+        setupInitializers: collectSetupInitializers(ast),
+        ...(compositionWarnings.length > 0 && { compositionWarnings }),
+        ...(nativeWatchers.length > 0 && { nativeWatchers }),
+        ...(nativeProvides.length > 0 && { nativeProvides }),
+        ...(nativeInjects.length > 0 && { nativeInjects })
       }
       const setupStatements: NonNullable<ScriptParseResult['setupStatements']> = []
 

@@ -1,0 +1,443 @@
+/**
+ * Vue 3.5 watch / watchEffect / watchPostEffect / watchSyncEffect / onWatcherCleanup
+ * 静态分析与原生映射提取工具（在 lowerMacroReferences 之后运行）。
+ */
+
+import type { Binding, NodePath } from '@babel/traverse'
+import * as t from '@babel/types'
+import { generateCode, traverseAST } from '@/utils/index.js'
+import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import { readStaticScriptValue } from './script-static-value.js'
+
+export interface NativeWatcherSpec {
+  kind: 'watch' | 'watchEffect'
+  apiName: 'watch' | 'watchEffect' | 'watchPostEffect' | 'watchSyncEffect'
+  sourceGetterCode: string
+  callbackCode: string
+  immediate: boolean
+  deep: boolean
+  once: boolean
+  isMultiSource: boolean
+  observedProps: string[]
+  stopHandle?: string
+}
+
+const WATCH_APIS = new Set(['watch', 'watchEffect', 'watchPostEffect', 'watchSyncEffect'])
+
+export function extractNativeWatchers(ast: t.File, _filename: string): NativeWatcherSpec[] {
+  const refLikeNames = new Set<string>()
+  const reactiveNames = new Set<string>()
+  const specs: NativeWatcherSpec[] = []
+  const stopHandleBindings = new Map<Binding, string>()
+
+  traverseAST(ast, {
+    VariableDeclarator(path) {
+      if (!isSetupDeclaration(path.parentPath)) return
+      const { id, init } = path.node
+      if (!t.isIdentifier(id) || !t.isCallExpression(init)) return
+      const api = getVueCallName(init, path.scope)
+      if (api === 'ref' || api === 'computed') {
+        refLikeNames.add(id.name)
+      } else if (api === 'reactive') {
+        reactiveNames.add(id.name)
+      }
+    }
+  })
+
+  traverseAST(ast, {
+    Program(program) {
+      const toRemove: NodePath[] = []
+
+      for (const stmt of program.get('body')) {
+        let callPath: NodePath<t.CallExpression> | null = null
+        let stopHandle: string | undefined
+        let stopBinding: Binding | undefined
+
+        if (stmt.isExpressionStatement() && stmt.get('expression').isCallExpression()) {
+          callPath = stmt.get('expression') as NodePath<t.CallExpression>
+        } else if (stmt.isVariableDeclaration() && stmt.node.declarations.length === 1) {
+          const declPath = stmt.get('declarations')[0]
+          if (declPath) {
+            const id = declPath.node.id
+            const initPath = declPath.get('init')
+            if (t.isIdentifier(id) && initPath.isCallExpression()) {
+              callPath = initPath
+              stopHandle = id.name
+              stopBinding = program.scope.getBinding(id.name)
+            }
+          }
+        }
+
+        if (!callPath) continue
+        const apiName = getVueCallName(callPath.node, callPath.scope)
+        if (!apiName || !WATCH_APIS.has(apiName)) continue
+
+        const spec = apiName === 'watch'
+          ? parseWatchCall(callPath, refLikeNames, reactiveNames, stopHandle)
+          : parseWatchEffectCall(callPath, apiName as 'watchEffect' | 'watchPostEffect' | 'watchSyncEffect', refLikeNames, reactiveNames, stopHandle)
+
+        if (!spec) {
+          // 无法安全静态映射的形态留在 AST 中，交由既有显式降级路径处理
+          continue
+        }
+
+        specs.push(spec)
+        if (stopHandle && stopBinding) {
+          stopHandleBindings.set(stopBinding, stopHandle)
+        }
+        toRemove.push(stmt)
+      }
+
+      for (const stmt of toRemove) {
+        stmt.remove()
+      }
+
+      if (toRemove.length > 0) {
+        program.scope.crawl()
+      }
+      program.skip()
+    }
+  })
+
+  // 将函数体内对 stop handle 的调用重写为 this.<stopHandle>
+  if (stopHandleBindings.size > 0) {
+    const stopNames = new Set(stopHandleBindings.values())
+    traverseAST(ast, {
+      ReferencedIdentifier(path) {
+        if (!path.getFunctionParent()) return
+        if (!stopNames.has(path.node.name)) return
+        if (path.scope.getBinding(path.node.name)) return
+        if (path.parentPath.isMemberExpression() && path.parentPath.node.property === path.node && !path.parentPath.node.computed) {
+          return
+        }
+        path.replaceWith(t.memberExpression(t.thisExpression(), t.identifier(path.node.name)))
+      }
+    })
+  }
+
+  return specs
+}
+
+function parseWatchCall(
+  callPath: NodePath<t.CallExpression>,
+  refLikeNames: Set<string>,
+  reactiveNames: Set<string>,
+  stopHandle?: string
+): NativeWatcherSpec | null {
+  const args = callPath.node.arguments
+  if (args.length < 2) return null
+
+  const [sourceNode, callbackNode, optionsNode] = args
+  if (!sourceNode || (!t.isArrowFunctionExpression(callbackNode) && !t.isFunctionExpression(callbackNode))) {
+    return null
+  }
+
+  const opts = parseWatchOptions(optionsNode)
+  if (!opts) return null
+
+  const observedProps = new Set<string>()
+  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, observedProps)
+  if (!parsedSource) return null
+
+  const clonedCallback = cloneAndRewriteCleanup(callbackNode, callPath.scope, refLikeNames)
+  const printedCallback = generateCode(clonedCallback).code
+  const callbackCode = `function(__newVal, __oldVal, __onCleanup) { return (${printedCallback}).call(this, __newVal, __oldVal, __onCleanup); }`
+
+  return {
+    kind: 'watch',
+    apiName: 'watch',
+    sourceGetterCode: parsedSource.getterCode,
+    callbackCode,
+    immediate: opts.immediate,
+    deep: opts.deep || parsedSource.implicitDeep,
+    once: opts.once,
+    isMultiSource: parsedSource.isMultiSource,
+    observedProps: Array.from(observedProps),
+    ...(stopHandle && { stopHandle })
+  }
+}
+
+function parseWatchEffectCall(
+  callPath: NodePath<t.CallExpression>,
+  apiName: 'watchEffect' | 'watchPostEffect' | 'watchSyncEffect',
+  refLikeNames: Set<string>,
+  reactiveNames: Set<string>,
+  stopHandle?: string
+): NativeWatcherSpec | null {
+  const args = callPath.node.arguments
+  if (args.length < 1) return null
+
+  const [effectNode, optionsNode] = args
+  if (!t.isArrowFunctionExpression(effectNode) && !t.isFunctionExpression(effectNode)) {
+    return null
+  }
+
+  const opts = parseWatchOptions(optionsNode)
+  if (!opts) return null
+
+  const deps: string[] = []
+  const depSet = new Set<string>()
+  const observedProps = new Set<string>()
+  let implicitDeep = false
+
+  // 先将 effectNode 中裸 ref.value 规范为 this.<ref>.value 再扫描依赖
+  const normalizedEffect = cloneAndRewriteCleanup(effectNode, callPath.scope, refLikeNames)
+  const cleanupParamName = t.isIdentifier(normalizedEffect.params[0]) ? normalizedEffect.params[0].name : null
+  const isolated = t.file(t.program([t.expressionStatement(t.cloneNode(normalizedEffect, true))]))
+  traverseAST(isolated, {
+    CallExpression(path) {
+      // cleanup 回调内读取/写入的状态不属于 watchEffect 同步追踪依赖
+      if (
+        t.isIdentifier(path.node.callee) &&
+        (path.node.callee.name === '__onCleanup' ||
+          (cleanupParamName && path.node.callee.name === cleanupParamName))
+      ) {
+        path.skip()
+      }
+    },
+    MemberExpression(path) {
+      const { object, property, computed } = path.node
+      if (computed || !t.isIdentifier(property)) return
+      // 写入目标（如 summary.value = ...）不作为读依赖追踪
+      const parent = path.parentPath
+      if (
+        (parent.isAssignmentExpression() && parent.node.left === path.node) ||
+        (parent.isUpdateExpression() && parent.node.argument === path.node)
+      ) {
+        return
+      }
+
+      // this.properties.<prop>
+      if (
+        t.isMemberExpression(object) &&
+        !object.computed &&
+        t.isThisExpression(object.object) &&
+        t.isIdentifier(object.property, { name: 'properties' })
+      ) {
+        const expr = `this.properties.${property.name}`
+        observedProps.add(property.name)
+        if (!depSet.has(expr)) {
+          depSet.add(expr)
+          deps.push(expr)
+        }
+        return
+      }
+
+      // this.data.<key>
+      if (
+        t.isMemberExpression(object) &&
+        !object.computed &&
+        t.isThisExpression(object.object) &&
+        t.isIdentifier(object.property, { name: 'data' })
+      ) {
+        const expr = `this.data.${property.name}`
+        if (!depSet.has(expr)) {
+          depSet.add(expr)
+          deps.push(expr)
+        }
+        return
+      }
+
+      // this.<ref>.value
+      if (
+        property.name === 'value' &&
+        t.isMemberExpression(object) &&
+        !object.computed &&
+        t.isThisExpression(object.object) &&
+        t.isIdentifier(object.property) &&
+        refLikeNames.has(object.property.name)
+      ) {
+        const expr = `this.${object.property.name}.value`
+        if (!depSet.has(expr)) {
+          depSet.add(expr)
+          deps.push(expr)
+        }
+        return
+      }
+
+      // this.<reactive>
+      if (t.isThisExpression(object) && reactiveNames.has(property.name)) {
+        const expr = `this.${property.name}`
+        implicitDeep = true
+        if (!depSet.has(expr)) {
+          depSet.add(expr)
+          deps.push(expr)
+        }
+      }
+    }
+  })
+
+  if (deps.length === 0) {
+    // 无法静态确定依赖的 watchEffect 保持显式降级
+    return null
+  }
+
+  const clonedEffect = cloneAndRewriteCleanup(effectNode, callPath.scope, refLikeNames)
+  const printedEffect = generateCode(clonedEffect).code
+  const callbackCode = `function(__onCleanup) { return (${printedEffect}).call(this, __onCleanup); }`
+  const sourceGetterCode = `function() { return [${deps.join(', ')}]; }`
+
+  return {
+    kind: 'watchEffect',
+    apiName,
+    sourceGetterCode,
+    callbackCode,
+    immediate: true,
+    deep: opts.deep || implicitDeep,
+    once: opts.once,
+    isMultiSource: true,
+    observedProps: Array.from(observedProps),
+    ...(stopHandle && { stopHandle })
+  }
+}
+
+function buildWatchSourceGetter(
+  sourceNode: t.Node,
+  refLikeNames: Set<string>,
+  reactiveNames: Set<string>,
+  observedProps: Set<string>
+): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean } | null {
+  if (t.isIdentifier(sourceNode)) {
+    if (refLikeNames.has(sourceNode.name)) {
+      return {
+        getterCode: `function() { return this.${sourceNode.name}.value; }`,
+        implicitDeep: false,
+        isMultiSource: false
+      }
+    }
+    if (reactiveNames.has(sourceNode.name)) {
+      return {
+        getterCode: `function() { return this.${sourceNode.name}; }`,
+        implicitDeep: true,
+        isMultiSource: false
+      }
+    }
+    return null
+  }
+
+  if (t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode)) {
+    const normalized = rewriteRefValueAccesses(t.cloneNode(sourceNode, true), refLikeNames)
+    collectObservedPropsFromNode(normalized, observedProps)
+    const printed = generateCode(normalized).code
+    return {
+      getterCode: `function() { return (${printed}).call(this); }`,
+      implicitDeep: false,
+      isMultiSource: false
+    }
+  }
+
+  if (t.isArrayExpression(sourceNode) && sourceNode.elements.length > 0) {
+    const elementExprs: string[] = []
+    let implicitDeep = false
+    for (const el of sourceNode.elements) {
+      if (!el || t.isSpreadElement(el)) return null
+      const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, observedProps)
+      if (!single || single.isMultiSource) return null
+      if (single.implicitDeep) implicitDeep = true
+      elementExprs.push(`(${single.getterCode}).call(this)`)
+    }
+    return {
+      getterCode: `function() { return [${elementExprs.join(', ')}]; }`,
+      implicitDeep,
+      isMultiSource: true
+    }
+  }
+
+  return null
+}
+
+function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>): void {
+  const isolated = t.file(t.program([t.expressionStatement(t.cloneNode(node as t.Expression, true))]))
+  traverseAST(isolated, {
+    MemberExpression(path) {
+      const { object, property, computed } = path.node
+      if (
+        !computed &&
+        t.isIdentifier(property) &&
+        t.isMemberExpression(object) &&
+        !object.computed &&
+        t.isThisExpression(object.object) &&
+        t.isIdentifier(object.property, { name: 'properties' })
+      ) {
+        observedProps.add(property.name)
+      }
+    }
+  })
+}
+
+function parseWatchOptions(
+  optionsNode?: t.Node
+): { immediate: boolean; deep: boolean; once: boolean } | null {
+  if (!optionsNode) {
+    return { immediate: false, deep: false, once: false }
+  }
+  const value = readStaticScriptValue(optionsNode)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+  const record = value as Record<string, unknown>
+  if ('onTrack' in record || 'onTrigger' in record) {
+    return null
+  }
+  return {
+    immediate: Boolean(record.immediate),
+    deep: Boolean(record.deep),
+    once: Boolean(record.once)
+  }
+}
+
+function cloneAndRewriteCleanup(
+  fnNode: t.ArrowFunctionExpression | t.FunctionExpression,
+  outerScope: NodePath['scope'],
+  refLikeNames: Set<string>
+): t.ArrowFunctionExpression | t.FunctionExpression {
+  const cloned = t.cloneNode(fnNode, true)
+  const isolated = t.file(t.program([t.expressionStatement(cloned)]))
+  traverseAST(isolated, {
+    CallExpression(path) {
+      const callee = path.node.callee
+      if (!t.isIdentifier(callee)) return
+      const localName = callee.name
+      const isCleanup = localName === 'onWatcherCleanup' ||
+        getVueCallName(t.callExpression(t.identifier(localName), []), outerScope) === 'onWatcherCleanup'
+      if (isCleanup) {
+        path.node.callee = t.identifier('__onCleanup')
+      }
+    },
+    MemberExpression(path) {
+      const { object, property, computed } = path.node
+      if (
+        !computed &&
+        t.isIdentifier(object) &&
+        refLikeNames.has(object.name) &&
+        t.isIdentifier(property, { name: 'value' }) &&
+        !path.scope.getBinding(object.name)
+      ) {
+        path.node.object = t.memberExpression(t.thisExpression(), t.identifier(object.name))
+      }
+    }
+  })
+  return (isolated.program.body[0] as t.ExpressionStatement).expression as t.ArrowFunctionExpression | t.FunctionExpression
+}
+
+function rewriteRefValueAccesses(
+  fnNode: t.ArrowFunctionExpression | t.FunctionExpression,
+  refLikeNames: Set<string>
+): t.ArrowFunctionExpression | t.FunctionExpression {
+  const isolated = t.file(t.program([t.expressionStatement(fnNode)]))
+  traverseAST(isolated, {
+    MemberExpression(path) {
+      const { object, property, computed } = path.node
+      if (
+        !computed &&
+        t.isIdentifier(object) &&
+        refLikeNames.has(object.name) &&
+        t.isIdentifier(property, { name: 'value' }) &&
+        !path.scope.getBinding(object.name)
+      ) {
+        path.node.object = t.memberExpression(t.thisExpression(), t.identifier(object.name))
+      }
+    }
+  })
+  return (isolated.program.body[0] as t.ExpressionStatement).expression as t.ArrowFunctionExpression | t.FunctionExpression
+}

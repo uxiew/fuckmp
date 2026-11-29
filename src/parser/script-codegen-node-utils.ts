@@ -176,7 +176,8 @@ export function generateUnaryExpressionCode(
 ): string {
   const argument = renderNode(node.argument, variables)
   if (node.prefix) {
-    return `${node.operator}${argument}`
+    const spacer = /^[a-zA-Z]/.test(node.operator) ? ' ' : ''
+    return `${node.operator}${spacer}${argument}`
   }
   return `${argument}${node.operator}`
 }

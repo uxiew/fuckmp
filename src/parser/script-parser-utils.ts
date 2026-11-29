@@ -236,6 +236,26 @@ function createMacroVariableInit(
     }
   }
 
+  if (calleeName && [
+    'shallowReactive',
+    'shallowReadonly',
+    'customRef',
+    'effectScope',
+    'getCurrentScope',
+    'getCurrentInstance',
+    'useSlots',
+    'useAttrs',
+    'toRefs',
+    'toRef',
+    'readonly'
+  ].includes(calleeName)) {
+    return {
+      initValue: { api: calleeName, variable: name },
+      isReactive: false,
+      macroType: 'unsupportedCompositionApi'
+    }
+  }
+
   return {
     initValue: extractArgumentValue(init, result.variables),
     isReactive: false

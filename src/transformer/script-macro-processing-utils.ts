@@ -94,7 +94,7 @@ function processNativeBoundaryMacro(
     return true
   }
 
-  if (['watch', 'watchEffect', 'onWatcherCleanup'].includes(macroName)) {
+  if (['watch', 'watchEffect', 'watchPostEffect', 'watchSyncEffect', 'onWatcherCleanup'].includes(macroName)) {
     macroCalls.forEach(macroCall => applyWatcherMacro(macroCall, context))
     return true
   }

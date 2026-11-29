@@ -211,9 +211,10 @@ describe('阶段一：脚本原生输出契约', () => {
       <button id="direct" @click="submit($event)">direct</button>
       <button id="explicit" @click="submit('done')">explicit</button>
     `, `
-      import { reactive, ref, computed, watch } from 'vue'
+      import { reactive, ref, computed, watch, watchEffect } from 'vue'
       const state = reactive({ items: [{ id: 1 }] })
       const n = ref(0)
+      const watched = ref(-1)
       const total = computed(() => n.value + state.items.length)
       function push() { state.items.push({ id: 2 }) }
       const add = (k: number) => { n.value += k }
@@ -221,27 +222,33 @@ describe('阶段一：脚本原生输出契约', () => {
         if (enabled === true && s === '2') n.value = a + b.length
       }
       function submit(payload: any) { n.value = payload.type === 'tap' ? 9 : payload === 'done' ? 10 : -1 }
-      watch(n, () => {})
+      watch(n, (next) => { watched.value = next })
+      watchEffect(() => {})
     `)
     expect(result.errors).toEqual([])
-    expect(result.warnings).toContainEqual({ file: join(root, 'src', path + '.vue'), message: 'watch/watchEffect 降级: watch' })
+    expect(result.warnings).toContainEqual({ file: join(root, 'src', path + '.vue'), message: 'watch/watchEffect 降级: watchEffect' })
     const { options, wxml, js } = await readRegistration(output, path, 'Page')
     expect(js).toContain('watch/watchEffect 降级')
     expect(js).not.toContain('watch(n')
     const instance = createInstance(options)
     runWeChatLifecycle(instance, 'onLoad')
     expect(instance.data.total).toBe(1)
+    expect(instance.data.watched).toBe(-1)
     dispatchWeChatEvent(instance, wxml, '#push', 'tap')
     expect(instance.data.state.items).toEqual([{ id: 1 }, { id: 2 }])
     expect(instance.data.total).toBe(2)
     dispatchWeChatEvent(instance, wxml, '#add', 'tap')
     expect(instance.data.n).toBe(2)
+    expect(instance.data.watched).toBe(2)
     dispatchWeChatEvent(instance, wxml, '#two', 'tap')
     expect(instance.data.total).toBe(5)
+    expect(instance.data.watched).toBe(3)
     dispatchWeChatEvent(instance, wxml, '#direct', 'tap')
     expect(instance.data.n).toBe(9)
+    expect(instance.data.watched).toBe(9)
     dispatchWeChatEvent(instance, wxml, '#explicit', 'tap')
     expect(instance.data.n).toBe(10)
+    expect(instance.data.watched).toBe(10)
   })
 
   it('omits unsafe destructuring and reports native template degradations', async () => {

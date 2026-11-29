@@ -26,6 +26,8 @@ import {
   applyUseIdVariable,
   applyUseTemplateRefVariable,
 } from './script-native-boundary-utils.js'
+import { applyNativeProvideInject } from './script-provide-inject-transformer.js'
+import { applyNativeWatchers } from './script-watcher-transformer.js'
 import { processScriptMacros, type ScriptMacroHandler } from './script-macro-processing-utils.js'
 import {
   applyDefineModelVariable,
@@ -123,6 +125,16 @@ export class ScriptTransformer {
       this.processFunctions(parseResult, context)
       if (!parseResult.nativeMacroReferencesLowered) this.processMethodPropAliases(context)
 
+      // 处理静态父子组件范围的 provide / inject 原生映射
+      if (parseResult.nativeProvides?.length || parseResult.nativeInjects?.length) {
+        applyNativeProvideInject(parseResult.nativeProvides, parseResult.nativeInjects, context)
+      }
+
+      // 处理原生映射的 watch / watchEffect / onWatcherCleanup
+      if (parseResult.nativeWatchers?.length) {
+        applyNativeWatchers(parseResult.nativeWatchers, context)
+      }
+
       // 生成代码
       const result = this.generateCode(context)
 
@@ -149,13 +161,27 @@ export class ScriptTransformer {
     const handledMacros = processScriptMacros(parseResult, context, this.macroHandlers, (macroName, error) => {
       logger.error(`宏处理失败: ${macroName}`, error as Error)
     })
+    const warnings: Array<{ message: string; line?: number }> = []
     if (parseResult.setupStatements?.length) {
-      context.scriptWarnings = parseResult.setupStatements.flatMap(({ description, macroName, line }) =>
-        macroName && handledMacros.has(macroName) ? [] : [{
-          message: `脚本降级: 已省略不支持的顶层语句 ${description}`,
-          ...(line !== undefined && { line })
-        }]
+      warnings.push(
+        ...parseResult.setupStatements.flatMap(({ description, macroName, line }) =>
+          macroName && handledMacros.has(macroName) ? [] : [{
+            message: `脚本降级: 已省略不支持的顶层语句 ${description}`,
+            ...(line !== undefined && { line })
+          }]
+        )
       )
+    }
+    if (parseResult.compositionWarnings?.length) {
+      warnings.push(
+        ...parseResult.compositionWarnings.map(({ api, message, line }) => ({
+          message: `Composition API 降级 (${api}): ${message}`,
+          ...(line !== undefined && { line })
+        }))
+      )
+    }
+    if (warnings.length > 0) {
+      context.scriptWarnings = [...(context.scriptWarnings || []), ...warnings]
     }
   }
 
@@ -194,6 +220,8 @@ export class ScriptTransformer {
         applyUseIdVariable(variable, context)
       } else if (variable.macroType === 'inject') {
         applyInjectVariable(variable, context)
+      } else if (variable.macroType === 'unsupportedCompositionApi') {
+        // 已在 compositionWarnings 中输出显式降级提示，不进入原生 data。
       } else if (variable.isReactive) {
         // 响应式变量
         if (variable.macroType === 'computed') {

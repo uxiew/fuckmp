@@ -4,6 +4,7 @@
 
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
+import { injectProvidedAttrsToWxml } from '@/transformer/script-provide-inject-transformer.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
@@ -139,10 +140,18 @@ export class Vue3MiniprogramCompiler {
 
       // 解析和转换各个部分
       const results = await this.parseAndTransform(parseResult, context)
+      if (results.template?.wxml && context.providedValues && context.components.size > 0) {
+        results.template.wxml = injectProvidedAttrsToWxml(
+          results.template.wxml,
+          context.providedValues,
+          context.components
+        )
+      }
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
         ...(context.templateUnsupported?.capabilities ?? []).map((capability: string) => ({ message: `模板降级: ${capability}` })),
         ...(context.watcherEffects?.apis ?? []).map((api: string) => ({ message: `watch/watchEffect 降级: ${api}` })),
+        ...(context.provideInject?.apis ?? []).map((api: string) => ({ message: `provide/inject 降级: ${api}` })),
         ...(context.scriptWarnings ?? []).map(({ message, line }) =>
           line === undefined ? { message } : { message, line: scriptStart + line - 1 })
       ]

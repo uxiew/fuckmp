@@ -493,10 +493,11 @@ await compiler.watch()
 | 基础 slots / named slots | 已原生映射 | `tests/e2e/slots-provide-inject-boundary.test.ts` |
 | scoped slots / dynamic slots | 明确降级 / 不宣称支持 | `tests/e2e/unsupported-template-boundary.test.ts` |
 | `defineExpose` / `defineOptions` / `defineSlots` | 明确降级 | `tests/e2e/define-expose-degrade.test.ts`、`tests/e2e/define-options-degrade.test.ts`、`tests/e2e/define-slots-degrade.test.ts` |
-| `watch` / `watchEffect` / `onWatcherCleanup` | 明确降级 | `tests/e2e/watcher-degrade.test.ts` |
+| `watch` / `watchEffect` / `onWatcherCleanup` | 原生映射 / 不可追踪形态明确降级 | `tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts` |
 | `useId` | 已原生映射 | `tests/e2e/use-id-native.test.ts` |
 | `useTemplateRef` | 明确降级 | `tests/e2e/use-template-ref-degrade.test.ts` |
-| `provide` / `inject` | 明确降级 | `tests/e2e/slots-provide-inject-boundary.test.ts` |
+| `provide` / `inject` | 静态父子原生映射 / 动态形态明确降级 | `tests/e2e/slots-provide-inject-boundary.test.ts`、`tests/e2e/composition-api-native.test.ts` |
+| 响应式工具 API & 本地 composable 模块 | 原生映射 / 静态展开 | `tests/e2e/composition-api-native.test.ts` |
 | `Transition` / `KeepAlive` | 明确降级 / 不宣称支持 | `tests/e2e/unsupported-template-boundary.test.ts` |
 
 完整能力矩阵见 `docs/latest-platform-baseline.md`，runtime 边界见 `docs/native-first-runtime-boundary.md`。

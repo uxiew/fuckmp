@@ -160,7 +160,21 @@ export interface TransformContext {
   /** 原生目标下编译为稳定 data id 的 useId 调用 */
   useIds?: Record<string, unknown>
   /** 原生目标下降级的 provide/inject 调用 */
-  provideInject?: Record<string, unknown>
+  provideInject?: Record<string, unknown> & { apis?: string[] }
+  /** 静态父子组件范围映射的 provide 声明 */
+  providedValues?: Record<string, {
+    key: string
+    valueKind: 'reactive' | 'static'
+    expression: string
+    staticValue?: unknown
+  }>
+  /** 静态父子组件范围映射的 inject 声明 */
+  injectedValues?: Record<string, {
+    key: string
+    variable: string
+    propName: string
+    defaultValue?: unknown
+  }>
   /** 原生目标下降级的模板能力 */
   templateUnsupported?: Record<string, unknown> & { capabilities?: string[] }
   templateWxsModules?: ReadonlySet<string>

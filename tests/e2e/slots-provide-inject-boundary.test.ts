@@ -78,7 +78,65 @@ ${script}`
     expect(json.options).toBeUndefined()
   })
 
-  it('应该擦除 provide/inject 调用并输出可解释降级记录', async () => {
+  it('应该在静态父子组件范围内把 provide/inject 映射为原生 properties 与 WXML 属性透传', async () => {
+    const childContent = `<template>
+  <view class="badge">{{ theme }}:{{ accent }}</view>
+</template>
+
+<script setup lang="ts">
+import { inject } from 'vue'
+
+const theme = inject('theme', 'light')
+const accent = inject('accent', 'blue')
+</script>`
+
+    const parentContent = `<template>
+  <view class="page">
+    <ThemeBadge />
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref, provide } from 'vue'
+import ThemeBadge from '../components/ThemeBadge.vue'
+
+const currentTheme = ref('dark')
+provide('theme', currentTheme)
+provide('accent', 'emerald')
+</script>`
+
+    const childPath = await createTestFile('components/ThemeBadge.vue', childContent)
+    const parentPath = await createTestFile('pages/provide-demo/index.vue', parentContent)
+    testFiles.push('components/ThemeBadge.vue', 'pages/provide-demo/index.vue')
+
+    await compiler.compileFile(childPath)
+    await compiler.compileFile(parentPath)
+    await compiler.refreshProjectOutputs()
+
+    const parentWxml = await readTestFile('output/pages/provide-demo/index.wxml')
+    const childJs = await readTestFile('output/components/ThemeBadge.js')
+    const runtime = await readTestFile('output/runtime-injection.js')
+
+    expect(() => parse(childJs, { sourceType: 'script' })).not.toThrow()
+    expect(parentWxml).toContain('__inject_theme="{{currentTheme}}"')
+    expect(parentWxml).toContain('__inject_accent="emerald"')
+
+    const runtimeModule = { exports: {} }
+    let childOptions: any
+    runInNewContext(runtime, { module: runtimeModule })
+    runInNewContext(childJs, {
+      require: () => runtimeModule.exports,
+      Component: (config: any) => { childOptions = config }
+    })
+
+    expect(childOptions.properties.__inject_theme.type.name).toBe('String')
+    expect(childOptions.properties.__inject_theme.value).toBe('light')
+    expect(childOptions.properties.__inject_accent.type.name).toBe('String')
+    expect(childOptions.properties.__inject_accent.value).toBe('blue')
+    expect(typeof childOptions.observers?.__inject_theme).toBe('function')
+  })
+
+  it('应该对动态/Symbol key 及页面级 inject 保持显式 provide/inject 降级记录', async () => {
     const componentContent = `<template>
   <view>{{ theme }}</view>
 </template>
@@ -86,8 +144,9 @@ ${script}`
 <script setup lang="ts">
 import { provide, inject } from 'vue'
 
-provide('theme', 'dark')
-const theme = inject('theme', 'light')
+const THEME_KEY = Symbol('theme')
+provide(THEME_KEY, 'dark')
+const theme = inject(THEME_KEY, 'light')
 </script>`
 
     const componentPath = await createTestFile('components/ProvideInjectCard.vue', componentContent)
@@ -101,7 +160,6 @@ const theme = inject('theme', 'light')
 
     expect(jsContent).toContain('provide/inject 降级')
     expect(jsContent).toContain('Vue dependency injection')
-    expect(jsContent).toContain('provide/inject keys: theme')
 
     expect(jsContent).not.toContain('provide(')
     expect(jsContent).not.toContain('inject(')

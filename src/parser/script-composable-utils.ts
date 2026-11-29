@@ -1,19 +1,31 @@
-import type { NodePath } from '@babel/traverse'
+import type { NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName } from './script-binding-utils.js'
+import { loadExternalComposable, toFunctionDeclaration } from './script-composable-resolver.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
-type ComposableFunction = NodePath<t.FunctionDeclaration>
-type ComposableKind = 'ref' | 'computed' | 'method'
+type ComposableKind = 'ref' | 'reactive' | 'computed' | 'method'
+
+interface ComposableTarget {
+  fnNode: t.FunctionDeclaration
+  vueAliases?: Map<string, string>
+  localPath?: NodePath
+  importSpecifierPath?: NodePath<t.ImportSpecifier | t.ImportDefaultSpecifier>
+  bindingName: string
+}
 
 export function lowerLocalComposables(ast: t.File, filename: string): void {
   traverseAST(ast, {
     Program(program) {
-      const lowered = new Map<ComposableFunction, Set<t.Node>>()
+      const loweredLocal = new Map<NodePath, Set<t.Node>>()
+      const loweredImports = new Map<NodePath<t.ImportSpecifier | t.ImportDefaultSpecifier>, Set<t.Node>>()
+
       for (const statement of program.get('body')) {
         if (!statement.isVariableDeclaration()) continue
         const declarations: t.VariableDeclaration[] = []
+        let modified = false
+
         for (const { node } of statement.get('declarations')) {
           const { id, init } = node
           if (!t.isCallExpression(init) || !t.isIdentifier(init.callee) || !/^use[A-Z]/.test(init.callee.name)) {
@@ -21,11 +33,15 @@ export function lowerLocalComposables(ast: t.File, filename: string): void {
             continue
           }
 
-          const binding = program.scope.getBinding(init.callee.name)
-          const fn = binding?.path
-          if (!fn?.isFunctionDeclaration() || !fn.parentPath?.isProgram()) {
-            if (t.isObjectPattern(id) && fn && getVueCallName(init, program.scope) === null) {
-              throw composableError(filename, init, '只支持同一 SFC 中的顶层函数声明，不支持导入或动态实现')
+          if (getVueCallName(init, program.scope) !== null) {
+            declarations.push(t.variableDeclaration(statement.node.kind, [node]))
+            continue
+          }
+
+          const target = resolveComposableTarget(init.callee.name, init, program, filename)
+          if (!target) {
+            if (t.isObjectPattern(id) && program.scope.getBinding(init.callee.name)) {
+              throw composableError(filename, init, '只支持同 SFC 或相对路径本地模块导出的静态 composable，不支持第三方包或动态实现')
             }
             declarations.push(t.variableDeclaration(statement.node.kind, [node]))
             continue
@@ -35,33 +51,131 @@ export function lowerLocalComposables(ast: t.File, filename: string): void {
             throw composableError(filename, init, '必须用 const 对返回对象进行静态解构')
           }
 
-          declarations.push(...expandComposable(fn, id, init, program, filename))
-          const calls = lowered.get(fn) ?? new Set<t.Node>()
-          calls.add(init.callee)
-          lowered.set(fn, calls)
+          declarations.push(...expandComposable(target, id, init, program, filename))
+          modified = true
+
+          if (target.localPath) {
+            const calls = loweredLocal.get(target.localPath) ?? new Set<t.Node>()
+            calls.add(init.callee)
+            loweredLocal.set(target.localPath, calls)
+          }
+          if (target.importSpecifierPath) {
+            const calls = loweredImports.get(target.importSpecifierPath) ?? new Set<t.Node>()
+            calls.add(init.callee)
+            loweredImports.set(target.importSpecifierPath, calls)
+          }
         }
-        if (declarations.some(decl => !statement.node.declarations.includes(decl.declarations[0]!))) {
+
+        if (modified) {
           statement.replaceWithMultiple(declarations)
         }
       }
 
-      for (const [fn, calls] of lowered) {
-        const binding = program.scope.getBinding(fn.node.id!.name)
+      for (const [fnPath, calls] of loweredLocal) {
+        const name = fnPath.isFunctionDeclaration()
+          ? fnPath.node.id?.name
+          : fnPath.isVariableDeclarator() && t.isIdentifier(fnPath.node.id)
+            ? fnPath.node.id.name
+            : undefined
+        const binding = name ? program.scope.getBinding(name) : undefined
         if (binding?.referencePaths.some(path => !calls.has(path.node))) {
-          throw composableError(filename, fn.node, '函数只可在顶层静态调用，不可作为值传递或在运行时调用')
+          throw composableError(filename, fnPath.node, '函数只可在顶层静态调用，不可作为值传递或在运行时调用')
         }
-        fn.remove()
+        fnPath.remove()
       }
-      if (lowered.size) program.scope.crawl()
+
+      for (const [specPath, calls] of loweredImports) {
+        const name = specPath.node.local.name
+        const binding = program.scope.getBinding(name)
+        if (binding?.referencePaths.some(path => !calls.has(path.node))) {
+          throw composableError(filename, specPath.node, '导入的 composable 只可在顶层静态调用，不可作为值传递或在运行时调用')
+        }
+        const importDecl = specPath.parentPath
+        specPath.remove()
+        if (importDecl?.isImportDeclaration() && importDecl.node.specifiers.length === 0) {
+          importDecl.remove()
+        }
+      }
+
+      if (loweredLocal.size || loweredImports.size) program.scope.crawl()
       program.skip()
     }
   })
 }
 
-function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call: t.CallExpression,
-  program: NodePath<t.Program>, filename: string): t.VariableDeclaration[] {
+function resolveComposableTarget(
+  calleeName: string,
+  call: t.CallExpression,
+  program: NodePath<t.Program>,
+  filename: string
+): ComposableTarget | null {
+  const binding = program.scope.getBinding(calleeName)
+  const bindingPath = binding?.path
+  if (!bindingPath) return null
+
+  if (bindingPath.isFunctionDeclaration() && bindingPath.parentPath?.isProgram()) {
+    return { fnNode: bindingPath.node, localPath: bindingPath, bindingName: calleeName }
+  }
+
+  if (bindingPath.isVariableDeclarator() && bindingPath.parentPath?.isVariableDeclaration({ kind: 'const' }) &&
+    bindingPath.parentPath.parentPath?.isProgram() && bindingPath.node.init) {
+    const converted = toFunctionDeclaration(calleeName, bindingPath.node.init)
+    if (converted) {
+      return { fnNode: converted, localPath: bindingPath, bindingName: calleeName }
+    }
+  }
+
+  if ((bindingPath.isImportSpecifier() || bindingPath.isImportDefaultSpecifier()) &&
+    bindingPath.parentPath?.isImportDeclaration()) {
+    const source = bindingPath.parentPath.node.source.value
+    if (!source.startsWith('.')) {
+      return null
+    }
+    const exportName = bindingPath.isImportDefaultSpecifier()
+      ? 'default'
+      : t.isIdentifier(bindingPath.node.imported)
+        ? bindingPath.node.imported.name
+        : bindingPath.node.imported.value
+    const resolved = loadExternalComposable(filename, source, exportName)
+    if (!resolved) {
+      throw composableError(filename, call, `无法从本地模块 ${source} 解析静态 composable ${exportName}`)
+    }
+    return {
+      fnNode: resolved.fnNode,
+      vueAliases: resolved.vueAliases,
+      importSpecifierPath: bindingPath,
+      bindingName: calleeName
+    }
+  }
+
+  return null
+}
+
+function getComposableVueCallKind(
+  call: t.CallExpression,
+  scope: Scope,
+  vueAliases?: Map<string, string>
+): 'ref' | 'reactive' | 'computed' | null {
+  if (!t.isIdentifier(call.callee)) return null
+  const name = vueAliases
+    ? (vueAliases.get(call.callee.name) ?? (['ref', 'shallowRef', 'reactive', 'computed'].includes(call.callee.name) ? call.callee.name : null))
+    : getVueCallName(call, scope)
+
+  if (name === 'ref' || name === 'shallowRef') return 'ref'
+  if (name === 'reactive') return 'reactive'
+  if (name === 'computed') return 'computed'
+  return null
+}
+
+function expandComposable(
+  target: ComposableTarget,
+  pattern: t.ObjectPattern,
+  call: t.CallExpression,
+  program: NodePath<t.Program>,
+  filename: string
+): t.VariableDeclaration[] {
   const fail = (reason: string): never => { throw composableError(filename, call, reason) }
-  const { params, body, generator, async } = fn.node
+  const { params, body, generator, async } = target.fnNode
   if (generator || async || params.length !== call.arguments.length ||
     !params.every(param => t.isIdentifier(param)) ||
     !call.arguments.every(arg => {
@@ -81,17 +195,19 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
     if (!t.isVariableDeclaration(statement, { kind: 'const' })) return fail('函数体只允许 const 声明和最终 return')
     for (const { id, init } of statement.declarations) {
       if (!t.isIdentifier(id) || !init) return fail('局部声明必须是简单标识符')
-      const kind = t.isCallExpression(init) ? getVueCallName(init, fn.scope) : null
-      if (kind === 'ref' || kind === 'computed') {
-        if (init.type !== 'CallExpression' || init.arguments.length !== 1 ||
+      const kind = t.isCallExpression(init)
+        ? getComposableVueCallKind(init, program.scope, target.vueAliases)
+        : null
+      if (kind === 'ref' || kind === 'reactive' || kind === 'computed') {
+        if (!t.isCallExpression(init) || init.arguments.length !== 1 ||
           (kind === 'computed' && !t.isArrowFunctionExpression(init.arguments[0]))) {
           return fail('响应式调用只接受一个初始值或无参 getter')
         }
         locals.set(id.name, kind)
-      } else if (t.isArrowFunctionExpression(init) && !init.async && init.params.length === 0) {
+      } else if (t.isArrowFunctionExpression(init) && !init.async) {
         locals.set(id.name, 'method')
       } else {
-        return fail('局部值只支持 ref、computed 或同步无参箭头函数')
+        return fail('局部值只支持 ref、shallowRef、reactive、computed 或同步箭头函数')
       }
     }
   }
@@ -115,7 +231,7 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
     outputs.set(source, prop.value.name)
   }
 
-  const isolated = t.file(t.program([t.cloneNode(fn.node, true)]))
+  const isolated = t.file(t.program([t.cloneNode(target.fnNode, true)]))
   let result: t.VariableDeclaration[] = []
   traverseAST(isolated, {
     FunctionDeclaration(copy) {
@@ -144,17 +260,18 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
       }
 
       const argumentValues = new Map(params.map((param, index) => [
-        param.name, t.valueToNode(readStaticScriptValue(call.arguments[index]))
+        (param as t.Identifier).name, t.valueToNode(readStaticScriptValue(call.arguments[index]))
       ]))
-      if (params.some(param => !copy.scope.getBinding(param.name)?.constant)) {
+      if (params.some(param => !copy.scope.getBinding((param as t.Identifier).name)?.constant)) {
         return fail('不支持修改 composable 参数')
       }
+
       copy.traverse({
         ReferencedIdentifier(path) {
           const { name } = path.node
           const binding = path.scope.getBinding(name)
           if (!binding) {
-            if (!vueCallees.has(path.node) && !['Math', 'Number', 'String', 'Boolean'].includes(name)) {
+            if (!vueCallees.has(path.node) && !['Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'JSON'].includes(name)) {
               fail(`不能捕获外部绑定：${name}`)
             }
             return
@@ -166,12 +283,18 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
             return
           }
           const id = ids.get(name)
+          const localKind = locals.get(name)
           const parent = path.parentPath
-          if (id && locals.get(name) === 'ref' && parent.isMemberExpression() && parent.node.object === path.node &&
+          if (id && localKind === 'ref' && parent.isMemberExpression() && parent.node.object === path.node &&
+            !parent.node.computed && t.isIdentifier(parent.node.property, { name: 'value' })) {
+            path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
+          } else if (id && localKind === 'reactive') {
+            path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
+          } else if (id && localKind === 'computed' && parent.isMemberExpression() && parent.node.object === path.node &&
             !parent.node.computed && t.isIdentifier(parent.node.property, { name: 'value' })) {
             path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
           } else {
-            fail(`只支持通过 .value 访问 composable 的局部 ref：${name}`)
+            fail(`只支持通过 .value 访问 composable 的局部 ref/computed，或直接访问局部 reactive：${name}`)
           }
         }
       })
@@ -186,13 +309,22 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
           if (kind === 'ref') {
             if (!t.isCallExpression(init)) return fail('响应式调用只接受一个初始值或无参 getter')
             const value = readStaticScriptValue(init.arguments[0])
-            if (value !== null && typeof value !== 'number' && typeof value !== 'boolean') {
-              fail('composable 的 ref 初始值必须是静态数字、布尔值或 null')
+            if (value === undefined) {
+              fail('composable 的 ref 初始值必须是静态字面量')
             }
-            declaration.init = t.callExpression(t.cloneNode(init.callee), [t.valueToNode(value)])
-          } else if (kind === 'computed' && t.isCallExpression(init) &&
-            t.isArrowFunctionExpression(init.arguments[0]) && init.arguments[0].params.length !== 0) {
-            fail('computed getter 必须是无参箭头函数')
+            declaration.init = t.callExpression(t.identifier('ref'), [t.valueToNode(value)])
+          } else if (kind === 'reactive') {
+            const value = t.isCallExpression(init) ? readStaticScriptValue(init.arguments[0]) : undefined
+            if (value === undefined || value === null || typeof value !== 'object') {
+              fail('composable 的 reactive 初始值必须是静态对象或数组')
+            }
+            declaration.init = t.callExpression(t.identifier('reactive'), [t.valueToNode(value)])
+          } else if (kind === 'computed' && t.isCallExpression(init)) {
+            const getterArg = init.arguments[0]
+            if (!getterArg || !t.isArrowFunctionExpression(getterArg) || getterArg.params.length !== 0) {
+              return fail('computed getter 必须是无参箭头函数')
+            }
+            declaration.init = t.callExpression(t.identifier('computed'), [getterArg])
           }
           const id = ids.get(name)
           if (!id) return fail('局部声明必须是简单标识符')
