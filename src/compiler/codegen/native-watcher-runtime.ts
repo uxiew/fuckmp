@@ -34,6 +34,9 @@ const nativeWatcherMethods = {
     }
     return !Object.is(nextVal, entry.prev);
   },
+  _watcherTriggerVersions(entry) {
+    return (entry.triggerRefs || []).map(name => __fmpComposition.triggerVersion(this[name]));
+  },
   _flushWatcherCleanups(entry) {
     if (!entry || !entry.cleanups || !entry.cleanups.length) return;
     var list = entry.cleanups.splice(0);
@@ -58,6 +61,7 @@ const nativeWatcherMethods = {
         var initialVal = entry.getter.call(this);
         entry.prevKey = this._watcherKey(initialVal, entry);
         entry.prev = entry.deep ? nativeStructuralSnapshot(entry.prevKey) : initialVal;
+        entry.triggerVersions = this._watcherTriggerVersions(entry);
         if (entry.kind === 'watchEffect' && entry.flush === 'post') {
           entry.pendingInitial = true;
           this._queueWatchers();
@@ -119,12 +123,15 @@ const nativeWatcherMethods = {
           if (!entry.active || entry.flush !== phase) continue;
           var nextVal = entry.getter.call(this);
           var nextKey = this._watcherKey(nextVal, entry);
-          if (entry.pendingInitial || this._watcherChanged(entry, nextVal, nextKey)) {
+          var triggerVersions = this._watcherTriggerVersions(entry);
+          if (entry.pendingInitial || triggerVersions.some((version, i) => version !== entry.triggerVersions[i]) ||
+              this._watcherChanged(entry, nextVal, nextKey)) {
             entry.pendingInitial = false;
             this._flushWatcherCleanups(entry);
             var oldVal = entry.prev;
             entry.prevKey = nextKey;
             entry.prev = entry.deep ? nativeStructuralSnapshot(nextKey) : nextVal;
+            entry.triggerVersions = triggerVersions;
             var registerCleanup = (function(targetEntry) {
               return function(fn) {
                 if (typeof fn === 'function') targetEntry.cleanups.push(fn);

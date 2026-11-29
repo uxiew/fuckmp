@@ -4,7 +4,10 @@ import { createContext, runInContext } from 'node:vm'
 import { parse } from 'node-html-parser'
 import { vi } from 'vitest'
 
-export async function loadWeChatRegistration(output: string, path: string, register: 'App' | 'Component' | 'Page') {
+export async function loadWeChatRegistration(
+  output: string, path: string, register: 'App' | 'Component' | 'Page',
+  runtimeModules = new Map<string, { exports: unknown }>()
+) {
   const jsPath = join(output, path + '.js')
   const [js, wxml] = await Promise.all([
     readFile(jsPath, 'utf8'),
@@ -12,8 +15,10 @@ export async function loadWeChatRegistration(output: string, path: string, regis
   ])
   const runtimeRequest = js.match(/require\('([^']*\/runtime-injection\.js)'\)/)?.[1]
   if (!runtimeRequest) throw new Error('Missing runtime dependency')
-  const runtime = await readFile(join(dirname(jsPath), runtimeRequest), 'utf8')
-  const module = { exports: {} }
+  const runtimePath = join(dirname(jsPath), runtimeRequest)
+  const runtime = await readFile(runtimePath, 'utf8')
+  const cached = runtimeModules.get(runtimePath)
+  const module = cached ?? { exports: {} }
   const registration = vi.fn()
   const context = createContext({
     console,
@@ -24,7 +29,10 @@ export async function loadWeChatRegistration(output: string, path: string, regis
       return module.exports
     }
   })
-  runInContext(`(function(module) {\n${runtime}\n})(module)`, context)
+  if (!cached) {
+    runInContext(`(function(module) {\n${runtime}\n})(module)`, context)
+    runtimeModules.set(runtimePath, module)
+  }
   runInContext(js, context)
   if (registration.mock.calls.length !== 1) throw new Error(`Expected one ${register} registration`)
   const options = registration.mock.calls[0]![0]

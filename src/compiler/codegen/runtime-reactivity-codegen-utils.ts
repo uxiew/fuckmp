@@ -32,7 +32,7 @@ function shallowRef(value, context, name) {
 }
 
 function isRefProxyTarget(value) {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || rawObjects.has(value)) return false;
   if (Array.isArray(value)) return true;
   const proto = Object.getPrototypeOf(value);
   return proto === null || (Object.getPrototypeOf(proto) === null && proto.constructor?.name === 'Object');
@@ -131,7 +131,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
   const rawValues = new WeakMap();
 
   function createProxy(target, getPath = () => []) {
-    if (!canProxy(target)) return target;
+    if (!canProxy(target) || rawObjects.has(target)) return target;
 
     if (proxyCache.has(target)) {
       return proxyCache.get(target);
@@ -219,6 +219,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
 
     proxyCache.set(target, proxy);
     rawValues.set(proxy, target);
+    proxyTargets.set(proxy, target);
     return proxy;
   }
 

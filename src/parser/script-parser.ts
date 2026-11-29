@@ -123,7 +123,7 @@ export class ScriptParser {
   /**
    * 解析脚本内容
    */
-  async parseScript(content: string, filename: string): Promise<ScriptParseResult> {
+  async parseScript(content: string, filename: string, inputRoot = process.cwd()): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
@@ -134,7 +134,7 @@ export class ScriptParser {
       const compositionWarnings = lowerCompositionApiHelpers(ast, shallowRefs)
       compositionWarnings.push(...omitNestedWatchers(ast))
       lowerMacroReferences(ast, filename)
-      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename)
+      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果

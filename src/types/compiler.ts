@@ -167,7 +167,7 @@ export interface TransformContext {
   providedValues?: Record<string, {
     key: string
     packetKey: string
-    valueKind: 'reactive' | 'static'
+    valueKind: 'reactive' | 'static' | 'function'
     expression: string
     staticValue?: unknown
   }>
@@ -176,7 +176,9 @@ export interface TransformContext {
     key: string
     variable: string
     packetKey: string
+    isPage: boolean
     defaultValue?: SetupStaticValue
+    defaultGetter?: string
   }>
   /** 原生目标下降级的模板能力 */
   templateUnsupported?: Record<string, unknown> & { capabilities?: string[] }

@@ -5,7 +5,7 @@ import { getVueCallName } from './script-binding-utils.js'
 import { loadExternalComposable, toFunctionDeclaration } from './script-composable-resolver.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
-type ComposableKind = 'ref' | 'shallowRef' | 'reactive' | 'computed' | 'method'
+type ComposableKind = 'ref' | 'shallowRef' | 'reactive' | 'computed' | 'method' | 'watcher'
 
 interface ComposableTarget {
   fnNode: t.FunctionDeclaration
@@ -23,7 +23,7 @@ export function lowerLocalComposables(ast: t.File, filename: string): void {
 
       for (const statement of program.get('body')) {
         if (!statement.isVariableDeclaration()) continue
-        const declarations: t.VariableDeclaration[] = []
+        const declarations: t.Statement[] = []
         let modified = false
 
         for (const { node } of statement.get('declarations')) {
@@ -155,16 +155,21 @@ function getComposableVueCallKind(
   call: t.CallExpression,
   scope: Scope,
   vueAliases?: Map<string, string>
-): Exclude<ComposableKind, 'method'> | null {
+): Exclude<ComposableKind, 'method' | 'watcher'> | null {
   if (!t.isIdentifier(call.callee)) return null
-  const name = vueAliases
-    ? (vueAliases.get(call.callee.name) ?? (['ref', 'shallowRef', 'reactive', 'computed'].includes(call.callee.name) ? call.callee.name : null))
-    : getVueCallName(call, scope)
+  const name = getComposableVueApi(call, scope, vueAliases)
 
   if (name === 'ref' || name === 'shallowRef') return name
   if (name === 'reactive') return 'reactive'
   if (name === 'computed') return 'computed'
   return null
+}
+
+const watcherNames = new Set(['watch', 'watchEffect', 'watchPostEffect', 'watchSyncEffect'])
+
+function getComposableVueApi(call: t.CallExpression, scope: Scope, aliases?: Map<string, string>): string | null {
+  if (!t.isIdentifier(call.callee)) return null
+  return aliases ? aliases.get(call.callee.name) ?? getVueCallName(call, scope) : getVueCallName(call, scope)
 }
 
 function expandComposable(
@@ -173,7 +178,7 @@ function expandComposable(
   call: t.CallExpression,
   program: NodePath<t.Program>,
   filename: string
-): t.VariableDeclaration[] {
+): t.Statement[] {
   const fail = (reason: string): never => { throw composableError(filename, call, reason) }
   const { params, body, generator, async } = target.fnNode
   if (generator || async || params.length !== call.arguments.length ||
@@ -192,7 +197,9 @@ function expandComposable(
 
   const locals = new Map<string, ComposableKind>()
   for (const statement of body.body.slice(0, -1)) {
-    if (!t.isVariableDeclaration(statement, { kind: 'const' })) return fail('函数体只允许 const 声明和最终 return')
+    if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression) &&
+      watcherNames.has(getComposableVueApi(statement.expression, program.scope, target.vueAliases) ?? '')) continue
+    if (!t.isVariableDeclaration(statement, { kind: 'const' })) return fail('函数体只允许 const 声明、顶层 watcher 注册和最终 return')
     for (const { id, init } of statement.declarations) {
       if (!t.isIdentifier(id) || !init) return fail('局部声明必须是简单标识符')
       const kind = t.isCallExpression(init)
@@ -206,8 +213,10 @@ function expandComposable(
         locals.set(id.name, kind)
       } else if (t.isArrowFunctionExpression(init) && !init.async) {
         locals.set(id.name, 'method')
+      } else if (t.isCallExpression(init) && watcherNames.has(getComposableVueApi(init, program.scope, target.vueAliases) ?? '')) {
+        locals.set(id.name, 'watcher')
       } else {
-        return fail('局部值只支持 ref、shallowRef、reactive、computed 或同步箭头函数')
+        return fail('局部值只支持响应式状态、同步箭头函数或 watcher 停止句柄')
       }
     }
   }
@@ -232,19 +241,36 @@ function expandComposable(
   }
 
   const isolated = t.file(t.program([t.cloneNode(target.fnNode, true)]))
-  let result: t.VariableDeclaration[] = []
+  const result: t.Statement[] = []
   traverseAST(isolated, {
     FunctionDeclaration(copy) {
       const lastStatement = copy.get('body').get('body').at(-1)
       if (!lastStatement) return fail('必须以返回静态对象的 return 语句结束')
       const vueCallees = new Set<t.Node>()
+      const watcherCalls = new Set<t.CallExpression>()
       const initializers = new Map<string, t.Expression>()
+      const registerWatcher = (watcher: t.CallExpression) => {
+        const api = getComposableVueApi(watcher, program.scope, target.vueAliases)
+        if (!api || !t.isIdentifier(watcher.callee) || copy.scope.getBinding(watcher.callee.name)) {
+          return fail('watcher 必须是来自 Vue 的静态调用')
+        }
+        watcher.callee = t.identifier(api)
+        vueCallees.add(watcher.callee)
+        watcherCalls.add(watcher)
+      }
       for (const statement of copy.node.body.body.slice(0, -1)) {
+        if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression)) {
+          registerWatcher(statement.expression)
+          continue
+        }
         if (!t.isVariableDeclaration(statement)) return fail('函数体只允许 const 声明和最终 return')
         for (const { id, init } of statement.declarations) {
           if (!t.isIdentifier(id) || !init) return fail('局部声明必须是简单标识符')
           initializers.set(id.name, init)
-          if (t.isCallExpression(init)) vueCallees.add(init.callee)
+          if (t.isCallExpression(init)) {
+            if (locals.get(id.name) === 'watcher') registerWatcher(init)
+            else vueCallees.add(init.callee)
+          }
         }
       }
       lastStatement.remove()
@@ -267,6 +293,13 @@ function expandComposable(
       }
 
       copy.traverse({
+        CallExpression(path) {
+          if (!t.isIdentifier(path.node.callee) || path.scope.getBinding(path.node.callee.name)) return
+          if (getComposableVueApi(path.node, program.scope, target.vueAliases) === 'onWatcherCleanup') {
+            path.node.callee = t.identifier('onWatcherCleanup')
+            vueCallees.add(path.node.callee)
+          }
+        },
         ReferencedIdentifier(path) {
           const { name } = path.node
           const binding = path.scope.getBinding(name)
@@ -285,7 +318,16 @@ function expandComposable(
           const id = ids.get(name)
           const localKind = locals.get(name)
           const parent = path.parentPath
-          if (id && (localKind === 'ref' || localKind === 'shallowRef') && parent.isMemberExpression() && parent.node.object === path.node &&
+          const source = parent.isArrayExpression() ? parent : path
+          const watchCall = source.parentPath
+          if (id && watchCall?.isCallExpression() && watcherCalls.has(watchCall.node) &&
+            watchCall.node.arguments[0] === source.node && localKind !== 'method' && localKind !== 'watcher') {
+            if (id.name !== name) path.replaceWith(t.cloneNode(id))
+            path.skip()
+          } else if (id && (localKind === 'method' || localKind === 'watcher') &&
+            parent.isCallExpression() && parent.node.callee === path.node) {
+            path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
+          } else if (id && (localKind === 'ref' || localKind === 'shallowRef') && parent.isMemberExpression() && parent.node.object === path.node &&
             !parent.node.computed && t.isIdentifier(parent.node.property, { name: 'value' })) {
             path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
           } else if (id && localKind === 'reactive') {
@@ -300,6 +342,10 @@ function expandComposable(
       })
 
       for (const statement of copy.node.body.body) {
+        if (t.isExpressionStatement(statement)) {
+          result.push(statement)
+          continue
+        }
         if (!t.isVariableDeclaration(statement)) return fail('函数体只允许 const 声明和最终 return')
         for (const declaration of statement.declarations) {
           if (!t.isIdentifier(declaration.id)) return fail('局部声明必须是简单标识符')
@@ -329,8 +375,8 @@ function expandComposable(
           const id = ids.get(name)
           if (!id) return fail('局部声明必须是简单标识符')
           declaration.id = id
+          result.push(t.variableDeclaration('const', [declaration]))
         }
-        result.push(statement)
       }
       copy.skip()
     }

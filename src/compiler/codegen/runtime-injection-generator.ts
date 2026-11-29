@@ -11,6 +11,7 @@ import { buildRuntimeConfig, buildSelfContainedRuntimeCode } from './runtime-inj
 import { nativeWatcherRuntime } from './native-watcher-runtime.js'
 import { nativeDataRuntime } from './native-data-runtime.js'
 import { nativeStructuralRuntime } from './native-structural-runtime.js'
+import { nativeCompositionRuntime } from './native-composition-runtime.js'
 
 /**
  * 生成 runtime 注入文件内容。
@@ -37,6 +38,7 @@ export class RuntimeInjectionGenerator {
     return `${fileHeader}
 
 // ===== 自包含运行时库 =====
+${nativeCompositionRuntime}
 ${this.generateSelfContainedRuntime(featureUsage)}
 
 // ===== 运行时注入层 =====
@@ -157,6 +159,7 @@ function createPage(pageConfig) {
   pageConfig.onLoad = function() {
     initializeNativeData(this);
     initializeSetupVariables(this, pageConfig._reactiveVariables);
+    this._fmpPrimeInject?.();
     this.__computedReady = !!pageConfig._reactiveVariables?.some(variable => variable.type === 'computed');
     originalOnLoad.apply(this, arguments);
     if (this.__computedReady) this._updateComputed();
@@ -176,6 +179,7 @@ function createComponent(componentConfig) {
   lifetimes.attached = function() {
     initializeNativeData(this);
     initializeSetupVariables(this, componentConfig._reactiveVariables);
+    this._fmpPrimeInject?.();
     this.__computedReady = !!componentConfig._reactiveVariables?.some(variable => variable.type === 'computed');
     originalAttached.apply(this, arguments);
     if (this.__computedReady) this._updateComputed();
@@ -195,6 +199,7 @@ function createApp(appConfig) {
 
 // 导出API
 module.exports = {
+  __fmpComposition,
   initVue3Runtime,
   getRuntime,
   createPage,

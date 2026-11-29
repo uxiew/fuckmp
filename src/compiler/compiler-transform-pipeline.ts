@@ -47,7 +47,7 @@ export interface CompilerTransformPipelineDependencies {
 }
 
 /** SFC 分段转换选项。 */
-export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions
+export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & { inputRoot?: string }
 
 /** SFC 分段转换结果。 */
 export interface CompilerTransformPipelineResult {
@@ -73,7 +73,8 @@ export async function parseAndTransformSfcSections(
   if (parseResult.script) {
     const scriptParseResult = await dependencies.scriptParser.parseScript(
       parseResult.script.content,
-      context.filename
+      context.filename,
+      ...(options.inputRoot === undefined ? [] : [options.inputRoot])
     ).catch(error => {
       if (!(error instanceof NativeFunctionCodegenError) || error.line === undefined) throw error
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1

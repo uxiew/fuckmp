@@ -1084,7 +1084,7 @@ function inc() { n.value++ }
           score.value = 25
           name.value = 'bob'
           count.value = unref(count) + toValue(() => 2)
-          const rawVal = toRaw(count)
+          const rawVal = toRaw(count.value)
           const flag = isRef(count) && !isRef(state)
           nextTick(() => {
             checks.value = String(flag) + ':' + String(rawVal) + ':' + String(doubleScore.value) + ':' + rawConfig.tag
@@ -1359,6 +1359,187 @@ function unsupported() {
     expect(result.errors.map(error => error.message).join('\n')).toMatch(/pages\/unsupported\/index\.vue:4: .*TSEnumDeclaration/)
   })
 
+  it('手动触发浅 ref，区分深浅只读写入和原始对象', async () => {
+    const { result, output } = await createTempProject({
+      'pages/shallow/index.vue': `<template><button id="go" @click="go" /></template>
+<script setup>
+import { ref, shallowRef, triggerRef, readonly, shallowReadonly, markRaw, toRaw, isRef, watch, watchEffect } from 'vue'
+const box = shallowRef({ count: 0 })
+const deep = readonly(box)
+const raw = markRaw({ value: 1 })
+const tree = ref({ raw, nested: { value: 1 } })
+const shallow = shallowReadonly(tree)
+const log = ref('')
+const seen = ref(0)
+watch(box, value => { log.value += value.count }, { flush: 'sync' })
+watchEffect(() => { seen.value = box.value.count }, { flush: 'sync' })
+function go() {
+  deep.value.count++
+  shallow.value = { nested: { value: 99 } }
+  shallow.value.nested.value++
+  tree.value.raw.value++
+  box.value.count++
+  triggerRef(box)
+  triggerRef(box)
+  log.value += ':' + String(isRef(toRaw(box))) + ':' + String(toRaw(tree.value).raw === raw)
+}
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ line: 14, message: expect.stringContaining('readonly') }),
+      expect.objectContaining({ line: 15, message: expect.stringContaining('shallowReadonly') })
+    ])
+    const { options, wxml } = await loadWeChatRegistration(output, 'pages/shallow/index', 'Page')
+    const instance = createWeChatInstance(options)
+    const nativeSetData = instance.setData
+    runWeChatLifecycle(instance, 'onLoad')
+    await flushWeChatWatchers()
+    nativeSetData.mockClear()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      dispatchWeChatEvent(instance, wxml, '#go', 'tap')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('只读属性'))
+      expect(instance.data).toMatchObject({ box: { count: 1 }, log: '11:true:true', seen: 1 })
+      expect(instance.tree.value.nested.value).toBe(2)
+      expect(instance.tree.value.raw.value).toBe(2)
+      expect(instance.data.tree.raw.value).toBe(1)
+      expect(nativeSetData).not.toHaveBeenCalled()
+      await flushWeChatWatchers()
+      expect(nativeSetData).toHaveBeenCalledTimes(1)
+      expect(nativeSetData.mock.calls[0]?.[0]).toMatchObject({ box: { count: 1 }, 'tree.nested.value': 2 })
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('将跨文件和同文件 composable 中的 watcher 提升到各自实例的原生生命周期', async () => {
+    const { result, output } = await createTempProject({
+      'composables/useCounter.ts': `import { ref as state, watch as observe, watchEffect as effect, onWatcherCleanup as cleanup } from 'vue'
+export function useCounter(seed) {
+  const n = state(seed)
+  const log = state('')
+  const effectValue = state(-1)
+  const phases = state('')
+  const increment = () => { n.value++ }
+  observe(n, (next, old) => {
+    log.value += old + '>' + next
+    cleanup(() => { log.value += '!' })
+  })
+  effect(() => { effectValue.value = n.value * 2 })
+  observe(n, () => { phases.value += 'sync;' }, { flush: 'sync' })
+  observe(n, () => { phases.value += 'post;' }, { flush: 'post' })
+  return { n, log, effectValue, increment, phases }
+}`,
+      'pages/watches/index.vue': `<template><button id="inc" @click="increment" /><button id="local" @click="localIncrement" /><button id="stop" @click="stop" /></template>
+<script setup>
+import { ref, watch } from 'vue'
+import { useCounter } from '../../composables/useCounter'
+const { n, log, effectValue, increment, phases } = useCounter(2)
+const { n: other, effectValue: otherEffect } = useCounter(5)
+function useLocal() {
+  const value = ref(0)
+  const output = ref(0)
+  const localIncrement = () => { value.value++ }
+  const stop = watch(() => value.value, next => { output.value = next + 7 })
+  return { output, localIncrement, stop }
+}
+const { output, localIncrement, stop } = useLocal()
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, wxml } = await loadWeChatRegistration(output, 'pages/watches/index', 'Page')
+    const renderedPhases: unknown[] = []
+    const instance = createWeChatInstance(options, {}, () => { renderedPhases.push(instance.data.phases) })
+    runWeChatLifecycle(instance, 'onLoad')
+    expect(instance.data).toMatchObject({ n: 2, log: '', effectValue: 4, other: 5, otherEffect: 10, output: 0 })
+    await flushWeChatWatchers()
+    renderedPhases.length = 0
+    dispatchWeChatEvent(instance, wxml, '#inc', 'tap')
+    dispatchWeChatEvent(instance, wxml, '#local', 'tap')
+    expect(instance.data).toMatchObject({ phases: 'sync;', log: '' })
+    await flushWeChatWatchers()
+    expect(instance.data).toMatchObject({ n: 3, log: '2>3', effectValue: 6, other: 5, otherEffect: 10, output: 8 })
+    expect(renderedPhases).toEqual(['sync;', 'sync;post;'])
+    dispatchWeChatEvent(instance, wxml, '#stop', 'tap')
+    dispatchWeChatEvent(instance, wxml, '#local', 'tap')
+    await flushWeChatWatchers()
+    expect(instance.data.output).toBe(8)
+    runWeChatLifecycle(instance, 'onUnload')
+    expect(instance.data.log).toBe('2>3!')
+  })
+
+  it('通过选择性原生透传注入函数和 Symbol，未提供时只执行一次工厂', async () => {
+    const { result, output } = await createTempProject({
+      'keys.ts': `export const ACTION = Symbol('action')
+export const OTHER = Symbol('action')`,
+      'pages/providers/index.vue': `<template><Bridge /><Clean /></template>
+<script setup>
+import { ref, provide } from 'vue'
+import Bridge from '../../components/Bridge.vue'
+import Clean from '../../components/Clean.vue'
+import { ACTION as key } from '../../keys'
+const count = ref(0)
+function report(value) { count.value += value; return count.value }
+provide(key, report)
+provide('inline', value => value * 2)
+provide('value', false)
+</script>`,
+      'components/Bridge.vue': `<template><Consumer /><Clean /></template>
+<script setup>
+import Consumer from './Consumer.vue'
+import Clean from './Clean.vue'
+</script>`,
+      'components/Clean.vue': '<template><view /></template>',
+      'components/Consumer.vue': `<template><button id="run" @click="run">{{ label }}</button></template>
+<script setup>
+import { inject, ref } from 'vue'
+import { ACTION, OTHER } from '../keys.ts'
+const runAction = inject(ACTION, () => -1)
+const double = inject('inline', () => -2)
+const distinct = inject(OTHER, 'different')
+const calls = ref(0)
+const flag = inject('value', () => { calls.value++; return 123 }, true)
+const fallback = inject('absent', () => { calls.value++; return { tag: 'default' } }, true)
+const label = ref('')
+function run() {
+  label.value = [runAction(3), double(4), distinct, flag, fallback.tag, fallback === fallback].join(':')
+}
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const modules = new Map<string, { exports: unknown }>()
+    const [page, bridge, leaf, clean] = await Promise.all([
+      loadWeChatRegistration(output, 'pages/providers/index', 'Page', modules),
+      loadWeChatRegistration(output, 'components/Bridge', 'Component', modules),
+      loadWeChatRegistration(output, 'components/Consumer', 'Component', modules),
+      loadWeChatRegistration(output, 'components/Clean', 'Component', modules)
+    ])
+    expect(page.wxml).not.toMatch(/<clean[^>]*fmp-inject/)
+    expect(bridge.wxml).not.toMatch(/<clean[^>]*fmp-inject/)
+    expect(clean.options.properties?.fmpInject).toBeUndefined()
+    expect(bridge.options.properties.fmpInject).toBeDefined()
+    const wxs = page.wxml.match(/<wxs module="fmpInjection">([^]*?)<\/wxs>/)?.[1]
+    expectWxsSyntax(wxs!)
+    const host = createWeChatInstance(page.options)
+    runWeChatLifecycle(host, 'onLoad')
+    const middle = createWeChatInstance(bridge.options, { fmpInject: readInjectionPacket(page.wxml, host.data) })
+    const withProvider = createWeChatInstance(leaf.options, { fmpInject: readInjectionPacket(bridge.wxml, middle.data) })
+    const withoutProvider = createWeChatInstance(leaf.options)
+    for (const instance of [withProvider, withoutProvider]) {
+      runWeChatLifecycle(instance, 'attached')
+      dispatchWeChatEvent(instance, leaf.wxml, '#run', 'tap')
+      dispatchWeChatEvent(instance, leaf.wxml, '#run', 'tap')
+    }
+    expect(host.data.count).toBe(6)
+    expect(withProvider.data).toMatchObject({ label: '6:8:different:false:default:true', calls: 1 })
+    expect(withoutProvider.data).toMatchObject({ label: '-1:-2:different:123:default:true', calls: 2 })
+    expect(withProvider.data.runAction).toBeNull()
+    runWeChatLifecycle(host, 'onUnload')
+  })
+
   it('对不支持的 Composition API 输出显式 warning 而不污染原生 data', async () => {
     const { result, output } = await createTempProject({
       'pages/unsupported/index.vue': `
@@ -1400,13 +1581,14 @@ function unsupported() {
     expect(warningMessages.some(m => m.includes('useSlots'))).toBe(true)
     expect(warningMessages.some(m => m.includes('useAttrs'))).toBe(true)
     expect(warningMessages.some(m => m.includes('onErrorCaptured'))).toBe(true)
-    expect(warningMessages.some(m => m.includes('provide/inject 降级'))).toBe(true)
     for (const warning of result.warnings.filter(w => /Composition API 降级|provide\/inject 降级/.test(w.message))) {
       expect(warning.file).toContain('pages/unsupported/index.vue')
       expect(warning.line).toBeGreaterThan(0)
     }
 
     const { options } = await loadWeChatRegistration(output, 'pages/unsupported/index', 'Page')
-    expect(options.data).toEqual({ ok: 'yes' })
+    const instance = createWeChatInstance(options)
+    runWeChatLifecycle(instance, 'onLoad')
+    expect(instance.data).toEqual({ ok: 'yes', pageInjected: 'light' })
   })
 })

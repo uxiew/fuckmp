@@ -22,6 +22,7 @@ export interface NativeWatcherSpec {
   shallowResult: boolean
   flush: 'pre' | 'post' | 'sync'
   observedProps: string[]
+  triggerRefs: string[]
   stopHandle?: string
 }
 
@@ -156,7 +157,8 @@ function parseWatchCall(
   if (!opts) return null
 
   const observedProps = new Set<string>()
-  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, observedProps, filename)
+  const triggerRefs = new Set<string>()
+  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, observedProps, filename, triggerRefs)
   if (!parsedSource) return null
 
   const clonedCallback = cloneAndRewriteCleanup(callbackNode, callPath.scope, refLikeNames)
@@ -175,6 +177,7 @@ function parseWatchCall(
     shallowResult: t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode),
     flush: opts.flush,
     observedProps: Array.from(observedProps),
+    triggerRefs: [...triggerRefs],
     ...(stopHandle && { stopHandle })
   }
 }
@@ -201,6 +204,7 @@ function parseWatchEffectCall(
   const deps: string[] = []
   const depSet = new Set<string>()
   const observedProps = new Set<string>()
+  const triggerRefs = new Set<string>()
   let implicitDeep = false
 
   // 先将 effectNode 中裸 ref.value 规范为 this.<ref>.value 再扫描依赖
@@ -270,6 +274,7 @@ function parseWatchEffectCall(
         t.isIdentifier(object.property) &&
         refLikeNames.has(object.property.name)
       ) {
+        triggerRefs.add(object.property.name)
         const expr = `this.${object.property.name}.value`
         if (!depSet.has(expr)) {
           depSet.add(expr)
@@ -312,6 +317,7 @@ function parseWatchEffectCall(
     shallowResult: false,
     flush: apiName === 'watchSyncEffect' ? 'sync' : apiName === 'watchPostEffect' ? 'post' : opts.flush,
     observedProps: Array.from(observedProps),
+    triggerRefs: [...triggerRefs],
     ...(stopHandle && { stopHandle })
   }
 }
@@ -321,10 +327,12 @@ function buildWatchSourceGetter(
   refLikeNames: Set<string>,
   reactiveNames: Set<string>,
   observedProps: Set<string>,
-  filename: string
+  filename: string,
+  triggerRefs: Set<string>
 ): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean } | null {
   if (t.isIdentifier(sourceNode)) {
     if (refLikeNames.has(sourceNode.name)) {
+      triggerRefs.add(sourceNode.name)
       return {
         getterCode: `function() { return this.${sourceNode.name}.value; }`,
         implicitDeep: false,
@@ -357,7 +365,7 @@ function buildWatchSourceGetter(
     let implicitDeep = false
     for (const el of sourceNode.elements) {
       if (!el || t.isSpreadElement(el)) return null
-      const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, observedProps, filename)
+      const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, observedProps, filename, triggerRefs)
       if (!single || single.isMultiSource) return null
       if (single.implicitDeep) implicitDeep = true
       elementExprs.push(`(${single.getterCode}).call(this)`)
