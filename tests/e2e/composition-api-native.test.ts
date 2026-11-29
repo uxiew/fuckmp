@@ -16,6 +16,7 @@ import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import {
   createWeChatInstance,
   dispatchWeChatEvent,
+  flushWeChatWatchers,
   loadWeChatRegistration,
   runWeChatLifecycle
 } from '../helpers/native-wechat.js'
@@ -149,6 +150,59 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     dispatchWeChatEvent(instance, wxml, '#inc', 'tap')
     await Promise.resolve()
     expect(instance.data.log.length).toBe(logLenAfterUnload)
+  })
+
+  it.each(['pre', 'sync'])('computed watcher (%s) 仅发布变化的值，不误报更新上限', async (flush) => {
+    const { result, output } = await createTempProject({
+      'pages/computed-watch/index.vue': `<template><view>{{ dbl }}</view></template>
+<script setup>
+import { ref, computed, watch } from 'vue'
+const n = ref(0)
+const other = ref(0)
+const seen = ref(0)
+const log = ref([])
+const dbl = computed(() => n.value * 2)
+watch(dbl, v => { seen.value = v }, { flush: '${flush}' })
+watch([dbl, n], ([next, count]) => { log.value = [...log.value, next + ':' + count] })
+function inc() { n.value++ }
+function touchOther() { other.value++ }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options } = await loadWeChatRegistration(output, 'pages/computed-watch/index', 'Page')
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    const computedWrites = () => setData.mock.calls.map(([patch]) => patch).filter(patch => Object.hasOwn(patch, 'dbl'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      runWeChatLifecycle(instance, 'onLoad')
+      await flushWeChatWatchers()
+      expect(computedWrites()).toEqual([{ dbl: 0 }])
+      expect(setData).toHaveBeenCalledTimes(5)
+      expect(instance.data.log).toEqual([])
+      for (const count of [1, 2]) {
+        setData.mockClear()
+        instance.inc()
+        if (flush === 'sync') expect(instance.data.seen).toBe(count * 2)
+        await flushWeChatWatchers()
+        expect(computedWrites()).toEqual([{ dbl: count * 2 }])
+        expect(setData).toHaveBeenCalledTimes(4)
+        expect(instance.data).toMatchObject({ n: count, dbl: count * 2, seen: count * 2 })
+      }
+      expect(instance.data.log).toEqual(['2:1', '4:2'])
+      setData.mockClear()
+      instance.touchOther()
+      await flushWeChatWatchers()
+      expect(computedWrites()).toEqual([])
+      expect(setData.mock.calls).toEqual([[{ other: 1 }]])
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('16 轮'))
+      expect(error).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+      error.mockRestore()
+    }
   })
 
   it('watchEffect 与组件 props watch 会映射到 setData/observers 并在 detached 自动清理', async () => {

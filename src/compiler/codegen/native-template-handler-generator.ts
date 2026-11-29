@@ -93,12 +93,21 @@ export function generateComputedRuntimeMethods(computed: Record<string, { getter
 
   methods._updateComputed = computedKeys.length > 0
     ? `function() {
-    for (const key of ${JSON.stringify(computedKeys)}) {
+    const keys = ${JSON.stringify(computedKeys)};
+    for (const key of keys) {
       if (this[key]?._isComputed) this[key]._dirty = true;
     }
-    this.setData({
-${computedKeys.map(key => `      ${key}: this._computed_${key}()`).join(',\n')}
-    })
+    const patch = {};
+    for (const key of keys) {
+      const computed = this[key];
+      if (computed?._isComputed) {
+        void computed.value;
+      } else {
+        const value = this['_computed_' + key]();
+        if (!Object.is(this.data?.[key], value)) patch[key] = value;
+      }
+    }
+    if (Object.keys(patch).length) (this._setComputedData || this.setData).call(this, patch);
   }`
     : `function() {
     // 没有计算属性需要更新

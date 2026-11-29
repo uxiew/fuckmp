@@ -66,6 +66,7 @@ const nativeWatcherMethods = {
     if (typeof this.setData === 'function' && !this.__watcherSetDataWrapped) {
       this.__watcherSetDataWrapped = true;
       var origSetData = this.setData;
+      this._setComputedData = origSetData;
       this.setData = function() {
         var res = origSetData.apply(this, arguments);
         this._queueWatchers();

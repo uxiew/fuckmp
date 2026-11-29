@@ -57,6 +57,10 @@ export function runWeChatLifecycle(instance: any, name: string, ...args: unknown
   return (instance.lifetimes?.[name] ?? instance[name])?.apply(instance, args)
 }
 
+export function flushWeChatWatchers(): Promise<void> {
+  return new Promise(resolve => setImmediate(resolve))
+}
+
 export function dispatchWeChatEvent(instance: any, wxml: string, selector: string, type: string, detail?: unknown) {
   const element = parse(wxml).querySelector(selector)
   if (!element) throw new Error(`Missing event target: ${selector}`)

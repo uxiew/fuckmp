@@ -206,10 +206,16 @@ function computed(getter, context, name) {
         if (target._dirty) {
           target._computing = true;
           try {
+            const previous = _value;
             _value = target._getter.call(target._context);
             target._dirty = false;
-            if (target._context && typeof target._context.setData === 'function') {
-              target._context.setData({ [target._key]: _value });
+            const instance = target._context;
+            if (instance && !Object.is(previous, _value) && !Object.is(instance.data?.[target._key], _value)) {
+              if (typeof instance._setComputedData === 'function') {
+                instance._setComputedData({ [target._key]: _value });
+              } else if (typeof instance.setData === 'function') {
+                target._context.setData({ [target._key]: _value });
+              }
             }
           } catch (error) {
             console.error(\`计算属性 \${target._key} 计算失败:\`, error);
