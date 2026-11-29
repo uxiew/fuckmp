@@ -7,7 +7,7 @@ import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/tran
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
-import { collectCompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import { collectCompiledRuntimeRecord, type AppRuntimeRecord, type CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import {
   removeGeneratedOutputFiles,
   writeGeneratedOutputFiles
@@ -56,9 +56,9 @@ export class Vue3MiniprogramCompiler {
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
-  private compiledPages: Map<string, any> = new Map()
-  private compiledComponents: Map<string, any> = new Map()
-  private appConfig: any = {}
+  private compiledPages: Map<string, CompiledRuntimeRecord> = new Map()
+  private compiledComponents: Map<string, CompiledRuntimeRecord> = new Map()
+  private appConfig: AppRuntimeRecord = {}
 
   constructor(options: Partial<CompilerOptions> = {}) {
     this.configManager = new ConfigManager(options)
@@ -159,7 +159,7 @@ export class Vue3MiniprogramCompiler {
         filePath,
         context,
         generateResult,
-        template: results.template,
+        ...(results.template && { template: results.template }),
         ...(isApp && {
           appStyles: results.styles.map(style => style?.wxss).filter(Boolean).join('\n\n')
         }),

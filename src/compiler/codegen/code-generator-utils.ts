@@ -1,6 +1,7 @@
 /**
  * CodeGenerator 轻量代码片段工具。
  */
+import type { TransformContext } from '@/types/index.js'
 import type { RuntimeInjectionConfig } from '../runtime-injector'
 
 /**
@@ -150,7 +151,7 @@ export function createLifecycleOptions(lifecycle?: Record<string, string>): Nati
 /**
  * 将 Vue props 定义转成小程序 Component.properties。
  */
-export function createPropertyOptions(props?: Record<string, { type?: unknown; default?: unknown }>): Record<string, { type: string; value: unknown }> {
+export function createPropertyOptions(props?: TransformContext['props']): Record<string, { type: string; value: unknown }> {
   if (!props || Object.keys(props).length === 0) {
     return {}
   }
@@ -158,8 +159,8 @@ export function createPropertyOptions(props?: Record<string, { type?: unknown; d
   const result: Record<string, { type: string; value: unknown }> = {}
   Object.entries(props).forEach(([name, prop]) => {
     result[name] = {
-      type: mapVueTypeToMiniProgram(prop.type),
-      value: prop.default
+      type: mapVueTypeToMiniProgram(typeof prop === 'function' ? undefined : prop.type),
+      value: typeof prop === 'function' ? undefined : prop.default
     }
   })
   return result

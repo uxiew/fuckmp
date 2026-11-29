@@ -137,7 +137,7 @@ export class SlotsPlugin extends BaseTransformPlugin {
   /**
    * 生成插槽的运行时配置
    */
-  generateRuntimeConfig(slots: Record<string, any>): any {
+  generateRuntimeConfig(slots: Parameters<typeof generateSlotsRuntimeConfig>[0]) {
     return generateSlotsRuntimeConfig(slots)
   }
 }

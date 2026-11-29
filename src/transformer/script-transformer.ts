@@ -288,7 +288,7 @@ export class ScriptTransformer {
     }
 
     Object.values(context.methods).forEach(method => {
-      if (method && typeof method === 'object' && typeof method.body === 'string') {
+      if (method && typeof method === 'object' && 'body' in method && typeof method.body === 'string') {
         method.body = applyPropAccessMappingsToScript(method.body, context)
       }
     })

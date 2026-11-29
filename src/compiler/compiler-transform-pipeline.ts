@@ -13,31 +13,21 @@ import {
   type CompilerStylePipelineOptions,
   type CompilerStyleTransformerLike
 } from './compiler-style-utils.js'
+import type { ScriptParser, TemplateParser } from '@/parser/index.js'
+import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
-export interface CompilerScriptParserLike {
-  /** 解析 `<script>` 或 `<script setup>` 源码。 */
-  parseScript(content: string, filename: string): Promise<any>
-}
+export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 
 /** 编译器脚本转换器所需的最小接口。 */
-export interface CompilerScriptTransformerLike {
-  /** 将脚本 AST 转换为小程序生成阶段可消费的结构。 */
-  transformScript(parseResult: any, filename: string, isPage: boolean): Promise<any>
-}
+export type CompilerScriptTransformerLike = Pick<ScriptTransformer, 'transformScript'>
 
 /** 编译器模板解析器所需的最小接口。 */
-export interface CompilerTemplateParserLike {
-  /** 解析 Vue template 源码。 */
-  parseTemplate(content: string, filename: string): Promise<any>
-}
+export type CompilerTemplateParserLike = Pick<TemplateParser, 'parseTemplate'>
 
 /** 编译器模板转换器所需的最小接口。 */
-export interface CompilerTemplateTransformerLike {
-  /** 将 Vue template AST 转换为微信小程序模板结构。 */
-  transformTemplate(parseResult: any, context: TransformContext): Promise<any>
-}
+export type CompilerTemplateTransformerLike = Pick<TemplateTransformer, 'transformTemplate'>
 
 /** SFC 分段转换所需依赖。 */
 export interface CompilerTransformPipelineDependencies {
@@ -61,11 +51,11 @@ export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions
 /** SFC 分段转换结果。 */
 export interface CompilerTransformPipelineResult {
   /** 脚本转换结果。 */
-  script?: any
+  script?: ScriptTransformResult
   /** 模板转换结果。 */
-  template?: any
+  template?: TemplateTransformResult
   /** 样式转换结果列表。 */
-  styles: any[]
+  styles: StyleTransformResult[]
 }
 
 /**

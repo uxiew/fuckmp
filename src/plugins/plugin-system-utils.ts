@@ -98,7 +98,7 @@ export function groupIssuesByType<T extends { type: string }>(issues: T[]): Reco
 }
 
 /** 创建编译耗时摘要。 */
-export function createCompileMetricsSummary(compileTimes: number[]): Record<string, any> {
+export function createCompileMetricsSummary(compileTimes: number[]): Record<string, number> {
   return {
     totalFiles: compileTimes.length,
     averageTime: compileTimes.length > 0

@@ -30,7 +30,7 @@ export class PerformancePlugin implements Plugin {
   }
 
   /** 记录单文件编译耗时。 */
-  async afterCompile(context: TransformContext, result: any): Promise<void> {
+  async afterCompile(context: TransformContext, result: unknown): Promise<void> {
     const startTime = this.startTimes.get(context.filename)
     if (startTime) {
       const duration = Date.now() - startTime
@@ -49,7 +49,7 @@ export class PerformancePlugin implements Plugin {
   }
 
   /** 获取编译耗时摘要。 */
-  getMetrics(): Record<string, any> {
+  getMetrics(): Record<string, number> {
     const compileTimes = this.metrics.get('compile-times') || []
 
     return createCompileMetricsSummary(compileTimes)
@@ -114,7 +114,7 @@ export class CachePlugin implements Plugin {
   version = '1.0.0'
   description = '编译缓存插件'
 
-  private cache: Map<string, { hash: string; result: any; timestamp: number }> = new Map()
+  private cache: Map<string, { hash: string; result: unknown; timestamp: number }> = new Map()
   private maxAge = 24 * 60 * 60 * 1000 // 24小时
 
   /** 编译前检查缓存。 */
@@ -128,12 +128,12 @@ export class CachePlugin implements Plugin {
   }
 
   /** 编译后写入缓存。 */
-  async afterCompile(context: TransformContext, result: any): Promise<void> {
+  async afterCompile(context: TransformContext, result: unknown): Promise<void> {
     // 保存到缓存
     this.saveToCache(context.filename, result)
   }
 
-  private getFromCache(filePath: string): any | null {
+  private getFromCache(filePath: string): unknown | null {
     const cached = this.cache.get(filePath)
     if (!cached) return null
 
@@ -146,7 +146,7 @@ export class CachePlugin implements Plugin {
     return cached.result
   }
 
-  private saveToCache(filePath: string, result: any): void {
+  private saveToCache(filePath: string, result: unknown): void {
     this.cache.set(filePath, {
       hash: createCacheEntryHash(JSON.stringify(result)),
       result,

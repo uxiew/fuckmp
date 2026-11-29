@@ -75,21 +75,21 @@ export class RuntimeIntegration {
   /**
    * 生成页面运行时代码
    */
-  generatePageRuntimeCode(pageConfig: any): string {
+  generatePageRuntimeCode(pageConfig: unknown): string {
     return generateRuntimePageCode(this.config, pageConfig)
   }
 
   /**
    * 生成组件运行时代码
    */
-  generateComponentRuntimeCode(componentConfig: any): string {
+  generateComponentRuntimeCode(componentConfig: unknown): string {
     return generateRuntimeComponentCode(this.config, componentConfig)
   }
 
   /**
    * 生成应用入口代码
    */
-  generateAppRuntimeCode(appConfig: any): string {
+  generateAppRuntimeCode(appConfig: unknown): string {
     return generateRuntimeAppCode(this.config, appConfig)
   }
 

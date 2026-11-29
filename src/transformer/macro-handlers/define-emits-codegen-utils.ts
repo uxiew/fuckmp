@@ -141,7 +141,7 @@ export function generateEventDocs(emitInfos: EmitInfo[]): string {
   const docs = emitInfos.map(info => {
     return `/**
  * ${info.name} 事件
- * @param {any} payload 事件载荷
+ * @param {unknown} payload 事件载荷
  */`
   })
 

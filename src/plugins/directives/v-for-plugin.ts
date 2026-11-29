@@ -5,7 +5,7 @@
 
 import { BaseTransformPlugin } from '../base/transform-plugin'
 import type { TransformResult } from '../base/transform-plugin'
-import type { ASTNode } from '../../types/ast'
+import { isAstNode, type ASTNode } from '../../types/ast-base.js'
 import type { TransformContext } from '../../types/compiler'
 import {
   generateVForRuntimeConfig,
@@ -30,7 +30,7 @@ export class VForPlugin extends BaseTransformPlugin {
       }
 
       const expression = node.expression
-      return this.transformVFor(expression)
+      return this.transformVFor(isAstNode(expression) ? expression : undefined)
     } catch (error) {
       return this.createErrorResult(`v-for 转换失败: ${(error as Error).message}`)
     }
@@ -39,7 +39,7 @@ export class VForPlugin extends BaseTransformPlugin {
   /**
    * 转换 v-for 指令
    */
-  private transformVFor(expression: ASTNode): TransformResult {
+  private transformVFor(expression: ASTNode | undefined): TransformResult {
     const forConfig = parseVForExpression(expression)
     if (!forConfig) {
       return this.createErrorResult('v-for 指令表达式格式错误')
@@ -56,7 +56,7 @@ export class VForPlugin extends BaseTransformPlugin {
   /**
    * 生成列表渲染的运行时配置
    */
-  generateRuntimeConfig(lists: Record<string, any>): any {
+  generateRuntimeConfig(lists: Parameters<typeof generateVForRuntimeConfig>[0]) {
     return generateVForRuntimeConfig(lists)
   }
 }

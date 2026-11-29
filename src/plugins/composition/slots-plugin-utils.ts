@@ -2,17 +2,28 @@
  * slots plugin 辅助函数。
  */
 
+import { isAstNode, type ASTNode } from '../../types/ast-base.js'
+
+type SlotConfig = {
+  name?: string
+  type?: string
+  props?: Record<string, unknown>
+  content?: unknown
+  fallback?: unknown
+  target?: string
+}
+
 /** 检查是否有插槽指令。 */
-export function hasSlotDirective(node: any): boolean {
+export function hasSlotDirective(node: ASTNode): boolean {
   if (!node.directives) return false
 
-  return node.directives.some((directive: any) =>
+  return node.directives.some((directive) =>
     directive.name === 'slot' || directive.name.startsWith('slot:')
   )
 }
 
 /** 提取插槽名称。 */
-export function extractSlotName(node: any): string | null {
+export function extractSlotName(node: ASTNode): string | null {
   if (node.attributes) {
     for (const attr of node.attributes) {
       if (attr.name === 'name') {
@@ -22,15 +33,15 @@ export function extractSlotName(node: any): string | null {
   }
 
   if (node.type === 'VueSlot') {
-    return node.name
+    return node.name ?? null
   }
 
   return null
 }
 
 /** 提取插槽属性。 */
-export function extractSlotProps(node: any): Record<string, any> {
-  const props: Record<string, any> = {}
+export function extractSlotProps(node: ASTNode): Record<string, unknown> {
+  const props: Record<string, unknown> = {}
 
   if (node.attributes) {
     for (const attr of node.attributes) {
@@ -48,7 +59,7 @@ export function extractSlotProps(node: any): Record<string, any> {
 }
 
 /** 提取回退内容。 */
-export function extractFallbackContent(node: any): any {
+export function extractFallbackContent(node: ASTNode): unknown {
   if (node.children && node.children.length > 0) {
     return generateChildrenTemplate(node.children)
   }
@@ -61,7 +72,7 @@ export function extractFallbackContent(node: any): any {
 }
 
 /** 提取插槽目标。 */
-export function extractSlotTarget(node: any): string | null {
+export function extractSlotTarget(node: ASTNode): string | null {
   if (node.directives) {
     for (const directive of node.directives) {
       if (directive.name === 'slot') {
@@ -82,7 +93,7 @@ export function extractSlotTarget(node: any): string | null {
 }
 
 /** 提取插槽内容。 */
-export function extractSlotContent(node: any): any {
+export function extractSlotContent(node: ASTNode): unknown {
   if (node.children && node.children.length > 0) {
     return generateChildrenTemplate(node.children)
   }
@@ -91,7 +102,7 @@ export function extractSlotContent(node: any): any {
 }
 
 /** 生成插槽代码。 */
-export function generateSlotCode(slotName: string, props: Record<string, any>): string {
+export function generateSlotCode(slotName: string, props: Record<string, unknown>): string {
   const parts: string[] = []
 
   parts.push(`<slot name="${slotName}"`)
@@ -112,8 +123,8 @@ export function generateSlotCode(slotName: string, props: Record<string, any>): 
 /** 生成插槽使用代码。 */
 export function generateSlotUsageCode(
   slotTarget: string,
-  props: Record<string, any>,
-  content: any
+  props: Record<string, unknown>,
+  content: unknown
 ): string {
   const parts: string[] = []
 
@@ -139,23 +150,23 @@ export function generateSlotUsageCode(
 }
 
 /** 生成子元素模板。 */
-export function generateChildrenTemplate(children: any[]): string {
+export function generateChildrenTemplate(children: unknown[]): string {
   return children.map(child => generateContentTemplate(child)).join('')
 }
 
 /** 生成内容模板。 */
-export function generateContentTemplate(content: any): string {
+export function generateContentTemplate(content: unknown): string {
   if (typeof content === 'string') {
     return content
   }
 
-  if (content && typeof content === 'object') {
+  if (isAstNode(content)) {
     if (content.type === 'text') {
-      return content.value || ''
+      return typeof content.value === 'string' ? content.value : ''
     }
 
     if (content.type === 'element') {
-      return content.outerHTML || content.toString() || ''
+      return typeof content.outerHTML === 'string' && content.outerHTML ? content.outerHTML : String(content)
     }
   }
 
@@ -165,8 +176,8 @@ export function generateContentTemplate(content: any): string {
 /** 生成作用域插槽。 */
 export function generateScopedSlot(
   slotName: string,
-  slotProps: Record<string, any>,
-  content: any
+  slotProps: Record<string, unknown>,
+  content: unknown
 ): string {
   const scopeData = Object.entries(slotProps)
     .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
@@ -182,7 +193,7 @@ export function generateScopedSlot(
 }
 
 /** 生成插槽的运行时配置。 */
-export function generateSlotsRuntimeConfig(slots: Record<string, any>): any {
+export function generateSlotsRuntimeConfig(slots: Record<string, SlotConfig>) {
   return {
     type: 'slots',
     slots: Object.entries(slots).map(([name, config]) => ({
@@ -196,12 +207,12 @@ export function generateSlotsRuntimeConfig(slots: Record<string, any>): any {
 }
 
 /** 验证插槽配置。 */
-export function validateSlotConfig(config: any): boolean {
+export function validateSlotConfig(config: SlotConfig): boolean {
   if (!config.name || typeof config.name !== 'string') {
     return false
   }
 
-  if (!['definition', 'usage'].includes(config.type)) {
+  if (!['definition', 'usage'].includes(config.type ?? '')) {
     return false
   }
 
@@ -209,8 +220,8 @@ export function validateSlotConfig(config: any): boolean {
 }
 
 /** 优化插槽渲染。 */
-export function optimizeSlotRendering(slots: Record<string, any>): Record<string, any> {
-  const optimized: Record<string, any> = {}
+export function optimizeSlotRendering(slots: Record<string, SlotConfig>): Record<string, SlotConfig> {
+  const optimized: Record<string, SlotConfig> = {}
 
   for (const [name, config] of Object.entries(slots)) {
     if (!config.content && !config.fallback) {
@@ -228,7 +239,7 @@ export function optimizeSlotRendering(slots: Record<string, any>): Record<string
 }
 
 /** 合并插槽配置。 */
-export function mergeSlotConfigs(config1: any, config2: any): any {
+export function mergeSlotConfigs(config1: SlotConfig, config2: SlotConfig): SlotConfig {
   return {
     ...config1,
     ...config2,

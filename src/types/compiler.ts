@@ -127,8 +127,10 @@ export interface ReactiveVariableInfo {
   /** 响应式类型 */
   type: 'ref' | 'reactive' | 'computed'
   /** 初始值 */
-  initialValue: any
+  initialValue: unknown
 }
+
+export type TransformProp = { type?: unknown; default?: unknown; required?: boolean } | Function
 
 /**
  * 转换上下文
@@ -141,37 +143,37 @@ export interface TransformContext {
   /** 是否使用了 scoped 样式 */
   hasScoped: boolean
   /** Props 定义 */
-  props: Record<string, any>
+  props: Record<string, TransformProp>
   /** Emits 定义 */
   emits: string[]
   /** 暴露的方法 */
-  expose: Record<string, any>
+  expose: Record<string, unknown>
   /** 原生目标下降级的 defineOptions 选项 */
-  defineOptions?: Record<string, any>
+  defineOptions?: Record<string, unknown>
   /** 原生目标下降级的 defineSlots 类型宏 */
-  defineSlots?: Record<string, any>
+  defineSlots?: Record<string, unknown>
   /** 原生目标下降级的 watcher 副作用 API */
-  watcherEffects?: Record<string, any>
+  watcherEffects?: Record<string, unknown> & { apis?: string[] }
   scriptWarnings?: Array<{ message: string; line?: number }>
   /** 原生目标下降级的模板引用 */
-  templateRefs?: Record<string, any>
+  templateRefs?: Record<string, unknown> & { refs?: string[]; variables?: string[] }
   /** 原生目标下编译为稳定 data id 的 useId 调用 */
-  useIds?: Record<string, any>
+  useIds?: Record<string, unknown>
   /** 原生目标下降级的 provide/inject 调用 */
-  provideInject?: Record<string, any>
+  provideInject?: Record<string, unknown>
   /** 原生目标下降级的模板能力 */
-  templateUnsupported?: Record<string, any>
+  templateUnsupported?: Record<string, unknown> & { capabilities?: string[] }
   templateWxsModules?: ReadonlySet<string>
   _needsWxsHelpers?: boolean
   /** 响应式数据 */
-  data: Record<string, any>
+  data: Record<string, unknown>
   setupInitializers?: Map<string, SetupInitializer>
   /** 方法定义 */
-  methods: Record<string, any>
+  methods: Record<string, unknown>
   /** 计算属性 */
-  computed: Record<string, any>
+  computed: Record<string, { getter?: string }>
   /** 监听器 */
-  watch: Record<string, any>
+  watch: Record<string, unknown>
   /** 生命周期钩子 */
   lifecycle: Record<string, string>
   /** 导入的模块 */
@@ -192,14 +194,14 @@ export interface TransformContext {
   }
   /** 模板转换插件扩展状态 */
   template?: {
-    slots?: Record<string, any>
-    [key: string]: any
+    slots?: Record<string, unknown>
+    [key: string]: unknown
   }
   /** provide/inject 插件扩展状态 */
   di?: {
-    providers?: Record<string, any>
-    injectors?: Record<string, any>
-    [key: string]: any
+    providers?: Record<string, unknown>
+    injectors?: Record<string, unknown>
+    [key: string]: unknown
   }
 }
 
@@ -217,7 +219,7 @@ export interface GenerateResult {
   /** JavaScript 代码 */
   js: string
   /** JSON 配置 */
-  json: Record<string, any>
+  json: Record<string, unknown>
   /** WXML 模板 */
   wxml: string
   /** WXSS 样式 */
@@ -260,12 +262,12 @@ export type BabelASTNode = BabelNode
 /**
  * 宏处理器类型
  */
-export type MacroHandler = (node: BabelASTNode, context: TransformContext) => any
+export type MacroHandler = (node: BabelASTNode, context: TransformContext) => unknown
 
 /**
  * 指令转换器类型
  */
-export type DirectiveTransformer = (node: any, directive: any) => Record<string, any>
+export type DirectiveTransformer<Node = unknown, Directive = unknown> = (node: Node, directive: Directive) => Record<string, unknown>
 
 /**
  * 文件类型

@@ -174,8 +174,8 @@ export class MiniProgramOptionsGenerator {
     }
 
     const result: Record<string, string> = {}
-    Object.entries<{ body?: unknown }>(methods).forEach(([name, method]) => {
-      if (method && typeof method.body === 'string') {
+    Object.entries(methods).forEach(([name, method]) => {
+      if (method && typeof method === 'object' && 'body' in method && typeof method.body === 'string') {
         result[name] = this.serializer.convertEventHandlerFunction(name, method.body, {
           singleParamSource: template?.customEventHandlers?.has(name) ? 'detail' :
             template?.datasetEventHandlers ? 'event' : 'dataset',

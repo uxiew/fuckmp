@@ -4,6 +4,7 @@
 
 import { Worker } from 'worker_threads'
 import { cpus } from 'os'
+import type { CompilerOptions } from '@/types/index.js'
 import { logger } from '@/utils/index.js'
 import {
   formatBytes,
@@ -30,7 +31,7 @@ export class ConcurrentCompiler {
   /**
    * 添加编译任务
    */
-  addTask(task: CompileTask): Promise<any> {
+  addTask(task: CompileTask): Promise<unknown> {
     return new Promise((resolve, reject) => {
       task.resolve = resolve
       task.reject = reject
@@ -124,8 +125,8 @@ export class ConcurrentCompiler {
  */
 export interface CompileTask {
   filePath: string
-  options: any
-  resolve?: (result: any) => void
+  options: Partial<CompilerOptions>
+  resolve?: (result: unknown) => void
   reject?: (error: Error) => void
 }
 

@@ -2,10 +2,12 @@
  * 小程序静态配置文件生成工具函数。
  */
 
+import type { UserConfig } from '@/config/user-config.js'
+
 /**
  * 生成 project.config.json 配置对象。
  */
-export function buildProjectConfig(appId: string, userProjectConfig: any): Record<string, any> {
+export function buildProjectConfig(appId: string, userProjectConfig: UserConfig['project']) {
   return {
     description: userProjectConfig?.description || '由 Vue3 微信小程序编译器生成的项目',
     packOptions: {
@@ -101,7 +103,7 @@ export function buildProjectConfig(appId: string, userProjectConfig: any): Recor
 /**
  * 生成 sitemap.json 配置对象。
  */
-export function buildSitemapConfig(): Record<string, any> {
+export function buildSitemapConfig() {
   return {
     desc: 'sitemap 配置文件',
     rules: [
@@ -116,7 +118,7 @@ export function buildSitemapConfig(): Record<string, any> {
 /**
  * 生成小程序 TypeScript 配置对象。
  */
-export function buildTSConfig(): Record<string, any> {
+export function buildTSConfig() {
   return {
     compilerOptions: {
       target: 'ES2018',

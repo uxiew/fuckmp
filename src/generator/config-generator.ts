@@ -207,7 +207,7 @@ export class ConfigGenerator {
   /**
    * 验证配置文件
    */
-  validateConfig(config: any, type: 'app' | 'page' | 'component'): { valid: boolean; errors: string[] } {
+  validateConfig(config: { pages?: unknown; component?: unknown }, type: 'app' | 'page' | 'component'): { valid: boolean; errors: string[] } {
     const errors: string[] = []
 
     switch (type) {

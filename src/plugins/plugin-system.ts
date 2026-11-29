@@ -34,7 +34,7 @@ export interface Plugin {
   /** 编译前钩子 */
   beforeCompile?: (context: TransformContext) => void | Promise<void>
   /** 编译后钩子 */
-  afterCompile?: (context: TransformContext, result: any) => void | Promise<void>
+  afterCompile?: (context: TransformContext, result: unknown) => void | Promise<void>
   /** 文件处理钩子 */
   transformFile?: (filePath: string, content: string) => string | Promise<string>
   /** 错误处理钩子 */
@@ -131,9 +131,9 @@ export class PluginManager {
   /**
    * 执行钩子
    */
-  async executeHook(hookName: string, ...args: any[]): Promise<any[]> {
+  async executeHook(hookName: string, ...args: unknown[]): Promise<unknown[]> {
     const hooks = this.hooks.get(hookName) || []
-    const results: any[] = []
+    const results: unknown[] = []
 
     for (const hook of hooks) {
       try {

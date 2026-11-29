@@ -2,7 +2,8 @@
  * 配置生成器纯工具函数。
  */
 
-import type { AppConfig, ComponentConfig, PageConfig, TabBarItem } from '@/types/index.js'
+import type { UserConfig } from '@/config/user-config.js'
+import type { AppConfig, ComponentConfig, PageConfig, TabBarItem, WindowConfig } from '@/types/index.js'
 export {
   buildProjectConfig,
   buildSitemapConfig,
@@ -14,8 +15,8 @@ export {
  */
 export function buildAppConfig(
   pages: string[],
-  userAppConfig: any,
-  defaultWindowConfig: Record<string, any>,
+  userAppConfig: UserConfig['app'],
+  defaultWindowConfig: WindowConfig,
   pageTitles?: Record<string, string>
 ): AppConfig {
   const appConfig: AppConfig = {
@@ -39,9 +40,8 @@ export function buildAppConfig(
 
   const mainPages = pages.filter(page => !appConfig.subpackages?.some(pkg => page.startsWith(pkg.root + '/')))
   const tabBarPages = selectTabBarPages(mainPages, userAppConfig)
-  if (tabBarPages.length >= 2) {
-    const userTabBarConfig = userAppConfig.tabBar
-
+  const userTabBarConfig = userAppConfig?.tabBar
+  if (tabBarPages.length >= 2 && userTabBarConfig) {
     appConfig.tabBar = {
       color: userTabBarConfig.color || '#7A7E83',
       selectedColor: userTabBarConfig.selectedColor || '#3cc51f',
@@ -90,7 +90,7 @@ export function buildComponentConfig(
 /**
  * 获取 TabBar 页面。
  */
-export function selectTabBarPages(pages: string[], userAppConfig: any): string[] {
+export function selectTabBarPages(pages: string[], userAppConfig: UserConfig['app']): string[] {
   const list = userAppConfig?.tabBar?.list
   if (!Array.isArray(list)) return []
   const routes = list.flatMap(item =>
@@ -144,8 +144,8 @@ export function getPageTitle(pagePath: string, pageTitles?: Record<string, strin
     pageName.charAt(0).toUpperCase() + pageName.slice(1)
 }
 
-function buildTabBarItem(page: string, userTabBarConfig: any, pageTitles?: Record<string, string>): TabBarItem {
-  const userPageConfig = userTabBarConfig.list.find((item: any) => item?.pagePath === page)
+function buildTabBarItem(page: string, userTabBarConfig: NonNullable<NonNullable<UserConfig['app']>['tabBar']>, pageTitles?: Record<string, string>): TabBarItem {
+  const userPageConfig = userTabBarConfig.list?.find(item => item?.pagePath === page)
   const tabBarItem: TabBarItem = {
     pagePath: page,
     text: userPageConfig?.text || getPageTitle(page, pageTitles)

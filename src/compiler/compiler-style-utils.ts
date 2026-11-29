@@ -3,6 +3,8 @@
  */
 
 import path from 'path'
+import type { StyleParser } from '@/parser/index.js'
+import type { StyleTransformer, StyleTransformResult } from '@/transformer/index.js'
 import type { TransformContext } from '@/types/index.js'
 import { logger, readFile } from '@/utils/index.js'
 
@@ -19,14 +21,10 @@ export interface CompilerStyleBlock {
 }
 
 /** 编译器样式解析器所需的最小接口。 */
-export interface CompilerStyleParserLike {
-  parseStyle(content: string, lang: string | undefined, filename: string, options: any): Promise<any>
-}
+export type CompilerStyleParserLike = Pick<StyleParser, 'parseStyle'>
 
 /** 编译器样式转换器所需的最小接口。 */
-export interface CompilerStyleTransformerLike {
-  transformStyle(parseResult: any, context: TransformContext, options: any): Promise<any>
-}
+export type CompilerStyleTransformerLike = Pick<StyleTransformer, 'transformStyle'>
 
 /** 样式处理依赖。 */
 export interface CompilerStylePipelineDependencies {
@@ -52,8 +50,8 @@ export async function transformVueStyleBlocks(
   context: TransformContext,
   dependencies: CompilerStylePipelineDependencies,
   options: CompilerStylePipelineOptions
-): Promise<any[]> {
-  const results: any[] = []
+): Promise<StyleTransformResult[]> {
+  const results: StyleTransformResult[] = []
 
   for (const style of styles) {
     const styleParseResult = await dependencies.styleParser.parseStyle(
@@ -81,8 +79,8 @@ export async function transformImportedStyleFiles(
   context: TransformContext,
   dependencies: CompilerStylePipelineDependencies,
   options: CompilerStylePipelineOptions
-): Promise<any[]> {
-  const results: any[] = []
+): Promise<StyleTransformResult[]> {
+  const results: StyleTransformResult[] = []
 
   if (!styleImports?.length) {
     return results

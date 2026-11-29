@@ -38,7 +38,7 @@ export function createUseTemplateRefDegradeRecord(
  * 合并 useTemplateRef 降级记录。
  */
 export function mergeUseTemplateRefDegradeRecord(
-  current: Record<string, string[] | undefined> | undefined,
+  current: Pick<Partial<TemplateRefDegradeRecord>, 'refs' | 'variables'> | undefined,
   next: TemplateRefDegradeRecord
 ): TemplateRefDegradeRecord {
   return {

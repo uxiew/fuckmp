@@ -5,7 +5,7 @@
 import { Command } from 'commander'
 import { resolve } from 'node:path'
 import { Vue3MiniprogramCompiler } from '@/compiler/index.js'
-import type { CompilerOptions } from '@/types/index.js'
+import type { CompilerOptions, CompileResult } from '@/types/index.js'
 import { logger } from '@/utils/index.js'
 import { createBuildFailureDiagnostics } from './build-diagnostics.js'
 import { formatTime } from './build-progress-utils.js'
@@ -170,7 +170,7 @@ function shouldApplyBuildOptionOverride(command: Command, optionName: string, ha
 /**
  * 打印构建结果
  */
-function printBuildResult(result: any): void {
+function printBuildResult(result: CompileResult): void {
   const { stats } = result
 
   logger.info('\n构建完成!')
@@ -185,7 +185,7 @@ function printBuildResult(result: any): void {
   // 输出错误详情
   if (result.errors.length > 0) {
     logger.error('\n编译错误:')
-    result.errors.forEach((error: any, index: number) => {
+    result.errors.forEach((error, index) => {
       logger.error(`${index + 1}. ${error.file}`)
       logger.error(`   ${error.message}`)
     })

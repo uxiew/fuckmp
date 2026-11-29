@@ -197,23 +197,23 @@ export interface ComponentConfig {
 /**
  * 小程序组件属性定义
  */
-export interface MiniprogramProperty {
+export interface MiniprogramProperty<T = unknown> {
   /** 属性类型 */
   type: StringConstructor | NumberConstructor | BooleanConstructor | ArrayConstructor | ObjectConstructor | null
   /** 属性默认值 */
-  value?: any
+  value?: T
   /** 属性值被更改时的响应函数 */
-  observer?: string | ((newVal: any, oldVal: any, changedPath: string) => void)
+  observer?: string | ((newVal: T, oldVal: T, changedPath: string) => void)
 }
 
 /**
  * 小程序组件定义
  */
-export interface MiniprogramComponent {
+export interface MiniprogramComponent<Data extends object = Record<string, unknown>> {
   /** 组件的对外属性 */
   properties?: Record<string, MiniprogramProperty>
   /** 组件的内部数据 */
-  data?: Record<string, any>
+  data?: Data
   /** 组件的方法 */
   methods?: Record<string, Function>
   /** 组件生命周期函数 */
@@ -232,9 +232,9 @@ export interface MiniprogramComponent {
     resize?: (size: { windowWidth: number; windowHeight: number }) => void
   }
   /** 组件间关系定义 */
-  relations?: Record<string, any>
+  relations?: Record<string, unknown>
   /** 数据监听器 */
-  observers?: Record<string, (...args: any[]) => void>
+  observers?: Record<string, (...args: unknown[]) => void>
   /** 一些选项 */
   options?: ComponentConfig['options']
   /** 组件接受的外部样式类 */

@@ -4,7 +4,7 @@
 
 import { generateAppStyles } from './app-styles.js'
 import { buildCompiledFileList, buildPageRoutesFromFiles } from './compiler-output-utils.js'
-import { buildRuntimeInjectionEntries, type CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import { buildRuntimeInjectionEntries, type AppRuntimeRecord, type CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import { copyStaticAssetDirectories } from './compiler-static-assets-utils.js'
 import { getRelativePath, isAppComponent, logger, writeFile } from '@/utils/index.js'
 import { generateWxsHelpersContent } from '@/generator/shared-generator-utils.js'
@@ -26,7 +26,7 @@ export interface RuntimeInjectorLike {
   injectRuntime(
     sourceFiles: Map<string, string>,
     outputDir: string,
-    appConfig: any,
+    appConfig: AppRuntimeRecord | undefined,
     pages: Map<string, CompiledRuntimeRecord>,
     components: Map<string, CompiledRuntimeRecord>,
     runtimeDirectory?: string
@@ -46,7 +46,7 @@ export async function refreshProjectOutputFiles(options: {
   inputRoot: string
   outputRoot: string
   sourceFiles: Map<string, string>
-  appConfig: any
+  appConfig: AppRuntimeRecord | undefined
   compiledPages: Map<string, CompiledRuntimeRecord>
   compiledComponents: Map<string, CompiledRuntimeRecord>
   configGenerator: ProjectConfigGeneratorLike
@@ -106,7 +106,7 @@ export async function performRuntimeInjection(options: {
   inputRoot: string
   outputRoot: string
   sourceFiles: Map<string, string>
-  appConfig: any
+  appConfig: AppRuntimeRecord | undefined
   compiledPages: Map<string, CompiledRuntimeRecord>
   compiledComponents: Map<string, CompiledRuntimeRecord>
   runtimeInjector: RuntimeInjectorLike

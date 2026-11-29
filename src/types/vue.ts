@@ -102,7 +102,7 @@ export const LIFECYCLE_MAP = {
  */
 export interface PropDefinition {
   type: string
-  default?: any
+  default?: unknown
   required?: boolean
   validator?: Function
 }
@@ -112,7 +112,7 @@ export interface PropDefinition {
  */
 export interface EmitDefinition {
   name: string
-  payload?: any[]
+  payload?: unknown[]
 }
 
 /**
@@ -142,7 +142,7 @@ export interface WatchDefinition {
  */
 export interface ReactiveDefinition {
   type: 'ref' | 'reactive' | 'computed'
-  value: any
+  value: unknown
   reactive: boolean
 }
 
@@ -153,7 +153,7 @@ export interface ComponentOptions {
   name?: string
   props?: Record<string, PropDefinition>
   emits?: EmitDefinition[]
-  data?: Record<string, any>
+  data?: Record<string, unknown>
   computed?: Record<string, ComputedDefinition>
   watch?: Record<string, WatchDefinition>
   methods?: Record<string, Function>

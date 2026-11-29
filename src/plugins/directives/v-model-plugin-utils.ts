@@ -16,16 +16,16 @@ export interface VModelBindingResult {
 /**
  * 提取 v-model 表达式对应的变量路径。
  */
-export function extractVModelVariableName(expression: ASTNode): string | null {
-  if (expression.type === 'Identifier') {
-    return expression.name
+export function extractVModelVariableName(expression: ASTNode | undefined): string | null {
+  if (expression?.type === 'Identifier') {
+    return expression.name ?? null
   }
 
-  if (expression.type === 'MemberExpression') {
+  if (expression?.type === 'MemberExpression') {
     const object = extractVModelVariableName(expression.object)
     const property = expression.computed ?
       `[${extractVModelVariableName(expression.property)}]` :
-      `.${expression.property.name}`
+      `.${expression.property?.name}`
     return object ? `${object}${property}` : null
   }
 
@@ -127,7 +127,7 @@ this._updateComputed()`
 /**
  * 生成 v-model fallback 绑定。
  */
-export function generateVModelFallbackBinding(expression: ASTNode): string {
+export function generateVModelFallbackBinding(expression: ASTNode | undefined): string {
   const varName = extractVModelVariableName(expression)
   return varName ? `value="{{${varName}}}"` : 'value=""'
 }
@@ -136,10 +136,10 @@ export function generateVModelFallbackBinding(expression: ASTNode): string {
  * 生成包含 v-model 事件方法的上下文更新。
  */
 export function createVModelContextUpdates(
-  methods: Record<string, any>,
+  methods: Record<string, unknown>,
   methodName: string,
   methodBody: string
-): { methods: Record<string, any> } {
+): { methods: Record<string, unknown> } {
   return {
     methods: {
       ...methods,
