@@ -46,10 +46,6 @@ function ref(value, context, name) {
           target._value = newValue;
           if (target._context && typeof target._context.setData === 'function') {
             target._context.setData({ [target._key]: toNativeSetupData(newValue) });
-            // 自动触发 computed 属性重新计算
-            if (typeof target._context._updateComputed === 'function') {
-              target._context._updateComputed();
-            }
           }
         }
         return true;
@@ -130,10 +126,6 @@ function reactive(obj, context, name) {
                 ? \`\${key}.\${[...path, prop].join('.')}\`
                 : \`\${key}.\${prop}\`;
               context.setData({ [fullPath]: newValue });
-              // 自动触发 computed 属性重新计算
-              if (typeof context._updateComputed === 'function') {
-                context._updateComputed();
-              }
             }
           }
         }

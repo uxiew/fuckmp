@@ -127,6 +127,20 @@ function initializeSetupVariables(instance, variables) {
     }
   }
 }
+
+function initializeComputedUpdates(instance, variables) {
+  if (!variables.some(variable => variable.type === 'computed')) return;
+  const setData = instance.setData;
+  if (typeof setData !== 'function') return;
+  if (instance.__computedReady) return;
+  instance.__computedReady = true;
+  instance._setComputedData = setData;
+  instance.setData = function(patch) {
+    const result = setData.apply(this, arguments);
+    if (patch) this._updateComputed(Object.keys(patch));
+    return result;
+  };
+}
 ${hasNativeWatchers ? nativeWatcherRuntime : ''}
 
 /**
@@ -140,6 +154,7 @@ function createPage(pageConfig) {
 
     pageConfig.onLoad = function() {
       initializeSetupVariables(this, pageConfig._reactiveVariables);
+      initializeComputedUpdates(this, pageConfig._reactiveVariables);
 
       // 调用原始的 onLoad 方法
       originalOnLoad.call(this, ...arguments);
@@ -166,6 +181,7 @@ function createComponent(componentConfig) {
 
     lifetimes.attached = function() {
       initializeSetupVariables(this, componentConfig._reactiveVariables);
+      initializeComputedUpdates(this, componentConfig._reactiveVariables);
 
       // 调用原始的 attached 方法
       originalAttached.call(this, ...arguments);

@@ -66,7 +66,7 @@ const nativeWatcherMethods = {
     if (typeof this.setData === 'function' && !this.__watcherSetDataWrapped) {
       this.__watcherSetDataWrapped = true;
       var origSetData = this.setData;
-      this._setComputedData = origSetData;
+      this._setComputedData ||= origSetData;
       this.setData = function() {
         var res = origSetData.apply(this, arguments);
         this._queueWatchers();
@@ -139,11 +139,6 @@ const nativeWatcherMethods = {
       do {
         this.__watchersDirty = false;
         passes++;
-        for (var k in this) {
-          if (this[k] && this[k]._isComputed) {
-            this[k]._dirty = true;
-          }
-        }
         for (var i = 0; i < this.__watcherEntries.length; i++) {
           var entry = this.__watcherEntries[i];
           if (!entry.active || (phase === 'sync' && entry.flush !== 'sync')) continue;

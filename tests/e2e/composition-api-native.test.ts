@@ -250,6 +250,7 @@ const summary = computed(() => ({ count: evens.value.length }))
 watch(evens, v => { log.value = log.value.concat('evens:' + v.join()) })
 watch(summary, v => { log.value = log.value.concat('count:' + v.count) })
 function noop() { log.value = log.value.concat('noop') }
+function equal() { arr.value = [1, 2, 3, 5] }
 function add() { arr.value = arr.value.concat(4) }
 </script>`
     })
@@ -267,6 +268,11 @@ function add() { arr.value = arr.value.concat(4) }
       await flushWeChatWatchers()
       expect(instance.data.log).toEqual(['noop'])
       expect(setData.mock.calls.filter(([patch]) => Object.hasOwn(patch, 'log'))).toEqual([[{ log: ['noop'] }]])
+      expect(setData.mock.calls).toEqual([[{ log: ['noop'] }]])
+
+      instance.equal()
+      await flushWeChatWatchers()
+      expect(instance.data.log).toEqual(['noop'])
       expect(setData).toHaveBeenCalledWith({ evens: [2] })
       expect(setData).toHaveBeenCalledWith({ summary: { count: 1 } })
 
@@ -288,7 +294,7 @@ function add() { arr.value = arr.value.concat(4) }
     const { result, output } = await createTempProject({
       [path + '.vue']: `<template>
   <view v-for="todo in visible" :key="todo.title">{{ todo.done }}</view>
-  <view>{{ info }} {{ items }} {{ user }} {{ evens }} {{ chain }}</view>
+  <view>{{ info }} {{ items }} {{ user }} {{ evens }} {{ chain }} {{ rows }} {{ when }} {{ pair }} {{ size }}</view>
 </template>
 <script setup>
 import { reactive, ref, computed, watch } from 'vue'
@@ -297,6 +303,7 @@ const state = reactive({ todos: [
   { title: 'b', show: true, done: false }
 ], user: { name: 'a' } })
 const arr = ref([1, 2])
+const numbers = reactive([1])
 const n = ref(1)
 const m = ref(3)
 const other = ref(0)
@@ -310,6 +317,10 @@ const info = computed(() => ({ user: state.user, n: state.todos.length }))
 const evens = computed(() => arr.value.filter(x => x % 2 === 0))
 const dbl = computed(() => n.value * 2)
 const chain = computed(() => dbl.value + 1)
+const rows = computed(() => state.todos.map(t => ({ ...t, label: t.title.toUpperCase() })))
+const when = computed(() => new Date(n.value))
+const pair = computed(() => [[n.value], 1])
+const size = computed(() => numbers.length)
 function record(s) { calls.value = [...calls.value, s] }
 watch(items, () => record('items'))
 watch(user, () => record('user'))
@@ -323,9 +334,14 @@ watch(n, next => record('sync:' + next), { flush: 'sync' })
 watch(() => [n.value, m.value], () => record('getter'))
 watch([dbl, m], () => record('multi'))
 watch(chain, next => record('chain:' + next))
+watch(rows, () => record('rows'))
+watch(when, next => record('when:' + next.getTime()))
+watch(pair, () => record('pair'))
+watch(size, () => record('size'))
 watch(left, () => { right.value++ })
 watch(right, () => { left.value++ })
 function push() { state.todos.push({ title: 'c', show: true, done: false }) }
+function pushNumber() { numbers.push(2) }
 function toggle() { state.todos[0].done = true }
 function rename() { state.user.name = 'b' }
 function replaceEqual() { arr.value = [1, 2] }
@@ -352,19 +368,22 @@ function loop() { left.value++ }
 
       const scenarios = [
         { method: 'push', patches: { items: expect.arrayContaining([expect.objectContaining({ title: 'c' })]) },
-          callbacks: ['visible', 'info', 'deepVisible', 'deepInfo'] },
-        { method: 'toggle', patches: { visible: expect.arrayContaining([expect.objectContaining({ title: 'a', done: true })]) },
-          callbacks: ['deepVisible'] },
+          callbacks: ['visible', 'info', 'deepVisible', 'deepInfo', 'rows'] },
+        { method: 'pushNumber', patches: { size: 2 }, callbacks: ['size'] },
+        { method: 'toggle', patches: {
+          visible: expect.arrayContaining([expect.objectContaining({ title: 'a', done: true })]),
+          rows: expect.arrayContaining([expect.objectContaining({ title: 'a', done: true, label: 'A' })])
+        }, callbacks: ['deepVisible', 'rows'] },
         { method: 'rename', patches: { user: { name: 'b' }, info: { user: { name: 'b' }, n: 3 } },
           callbacks: ['deepInfo'] },
-        { method: 'replaceEqual', patches: { evens: [2], info: { user: { name: 'b' }, n: 3 } }, callbacks: [] },
+        { method: 'replaceEqual', patches: { evens: [2] }, callbacks: [] },
         { method: 'replaceDifferent', patches: { evens: [2, 4] }, callbacks: ['evens'] },
         { method: 'hide', patches: { visible: [
           { title: 'a', show: true, done: true }, { title: 'c', show: true, done: false }
-        ] }, callbacks: ['visible', 'deepVisible'] },
+        ] }, callbacks: ['visible', 'deepVisible', 'rows'] },
         { method: 'unrelated', patches: { other: 1 }, callbacks: [] },
-        { method: 'incrementTwice', patches: { dbl: 6, chain: 7 },
-          callbacks: ['sync:2', 'sync:3', 'ref:1->3', 'getter', 'multi', 'chain:7'], sync: ['sync:2', 'sync:3'] }
+        { method: 'incrementTwice', patches: { dbl: 6, chain: 7, when: new Date(3), pair: [[3], 1] },
+          callbacks: ['sync:2', 'sync:3', 'ref:1->3', 'getter', 'multi', 'chain:7', 'when:3', 'pair'], sync: ['sync:2', 'sync:3'] }
       ]
       for (const { method, patches, callbacks, sync } of scenarios) {
         const before = instance.data.calls.length
@@ -377,8 +396,9 @@ function loop() { left.value++ }
           expect(setData, method).toHaveBeenCalledWith({ [key]: value })
         }
         if (!sync) {
-          expect(setData.mock.calls.filter(([patch]) => 'dbl' in patch || 'chain' in patch), method).toEqual([])
+          expect(setData.mock.calls.filter(([patch]) => 'dbl' in patch || 'chain' in patch || 'when' in patch || 'pair' in patch), method).toEqual([])
         }
+        if (method === 'unrelated') expect(setData.mock.calls).toEqual([[{ other: 1 }]])
         expect(warn, method).not.toHaveBeenCalled()
       }
 
@@ -392,6 +412,74 @@ function loop() { left.value++ }
     } finally {
       warn.mockRestore()
     }
+  })
+
+  it('Component：父级属性更新发布直接和传递 computed，再通知 watcher', async () => {
+    const { result, output } = await createTempProject({
+      'components/ComputedProp.vue': `<template><view>{{ count }} {{ label }}</view></template>
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+const props = defineProps<{ list: number[]; title: string; unused: string }>()
+const hits = ref(0)
+const big = computed(() => props.list.filter(x => x > 1))
+const count = computed(() => big.value.length)
+const label = computed(() => props.title.toUpperCase())
+watch(big, () => { hits.value++ })
+watch(() => props.list, () => { if (count.value === 1) hits.value += 10 })
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options } = await loadWeChatRegistration(output, 'components/ComputedProp', 'Component')
+    expect(Object.keys(options.observers).sort()).toEqual(['list', 'title'])
+    const instance = createWeChatInstance(options, { list: [], title: 'a' })
+    const setData = instance.setData
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      options.observers.list.call(instance)
+      expect(setData).not.toHaveBeenCalled()
+      runWeChatLifecycle(instance, 'attached')
+      await flushWeChatWatchers()
+      setData.mockClear()
+      instance.data.list = instance.properties.list = [1, 5]
+      options.observers.list.call(instance)
+      expect(setData.mock.calls).toEqual([[{ big: [5] }], [{ count: 1 }]])
+      await flushWeChatWatchers()
+      expect(setData.mock.calls).toEqual([[{ big: [5] }], [{ count: 1 }], [{ hits: 1 }], [{ hits: 11 }]])
+      setData.mockClear()
+      instance.data.title = instance.properties.title = 'b'
+      options.observers.title.call(instance)
+      await flushWeChatWatchers()
+      expect(setData.mock.calls).toEqual([[{ label: 'B' }]])
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('computed 无法静态提取依赖时带行号告警并保留更新', async () => {
+    const { result, output } = await createTempProject({
+      'pages/dynamic/index.vue': `<template><view>{{ result }}</view></template>
+<script setup>
+import { computed, ref } from 'vue'
+const n = ref(1)
+function read() { return n.value * 2 }
+const result = computed(() => read())
+function inc() { n.value++ }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([expect.objectContaining({
+      file: expect.stringContaining('pages/dynamic/index.vue'), line: 6,
+      message: expect.stringContaining('computed result 无法提取完整静态依赖')
+    })])
+    const { options } = await loadWeChatRegistration(output, 'pages/dynamic/index', 'Page')
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    runWeChatLifecycle(instance, 'onLoad')
+    setData.mockClear()
+    instance.inc()
+    expect(setData).toHaveBeenCalledWith({ result: 4 })
   })
 
   it('watchEffect 与组件 props watch 会映射到 setData/observers 并在 detached 自动清理', async () => {

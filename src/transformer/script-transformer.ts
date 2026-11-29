@@ -29,6 +29,7 @@ import {
 import { applyNativeProvideInject } from './script-provide-inject-transformer.js'
 import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
 import { applyNativeWatchers } from './script-watcher-transformer.js'
+import { applyComputedDependencies } from './script-computed-dependencies.js'
 import { processScriptMacros, type ScriptMacroHandler } from './script-macro-processing-utils.js'
 import {
   applyDefineModelVariable,
@@ -140,6 +141,7 @@ export class ScriptTransformer {
       if (parseResult.nativeWatchers?.length) {
         applyNativeWatchers(parseResult.nativeWatchers, context)
       }
+      applyComputedDependencies(context, parseResult.variables)
 
       // 生成代码
       const result = this.generateCode(context)

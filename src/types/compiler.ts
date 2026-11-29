@@ -187,7 +187,7 @@ export interface TransformContext {
   /** 方法定义 */
   methods: Record<string, unknown>
   /** 计算属性 */
-  computed: Record<string, { getter?: string }>
+  computed: Record<string, { getter?: string; dependencies?: string[] | null }>
   /** 监听器 */
   watch: Record<string, unknown>
   /** 生命周期钩子 */

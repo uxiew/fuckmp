@@ -139,6 +139,7 @@ export function createVariableInfoFromDeclarator(
     name,
     type: kind,
     init: macroInit.initValue,
+    ...(calleeName === 'computed' && declarator.loc && { line: declarator.loc.start.line }),
     ...(typeof staticInitializer === 'string' && { literalStringInitializer: staticInitializer }),
     isReactive: macroInit.isReactive,
     ...(macroInit.macroType && { macroType: macroInit.macroType })

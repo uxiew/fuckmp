@@ -85,6 +85,7 @@ export type ScriptVariableInitializer = ScriptArgumentValue | Record<string, Scr
 
 export interface VariableInfo {
   name: string
+  line?: number
   type: 'const' | 'let' | 'var'
   init?: ScriptVariableInitializer | undefined
   literalStringInitializer?: string

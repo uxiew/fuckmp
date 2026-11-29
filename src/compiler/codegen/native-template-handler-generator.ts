@@ -80,7 +80,7 @@ export function generateComponentEmitMethods(emits: string[]): Record<string, st
 /**
  * 生成 computed 运行时方法和更新入口。
  */
-export function generateComputedRuntimeMethods(computed: Record<string, { getter?: string }> = {}): Record<string, string> {
+export function generateComputedRuntimeMethods(computed: Record<string, { getter?: string; dependencies?: string[] | null }> = {}): Record<string, string> {
   const methods: Record<string, string> = {}
   const computedKeys = Object.keys(computed)
 
@@ -92,17 +92,23 @@ export function generateComputedRuntimeMethods(computed: Record<string, { getter
   })
 
   methods._updateComputed = computedKeys.length > 0
-    ? `function() {
-    const keys = ${JSON.stringify(computedKeys)};
-    for (const key of keys) {
-      if (this[key]?._isComputed) this[key]._dirty = true;
+    ? `function(changes) {
+    const table = ${JSON.stringify(computedKeys.map(key => [key, computed[key]?.dependencies ?? null]))};
+    const writes = changes?.map(key => key.replace(/\\[(\\d+)\\]/g, '.$1'));
+    const affected = deps => !deps || writes.some(write => deps.some(dep =>
+      dep === write || dep.startsWith(write + '.') || write.startsWith(dep + '.')
+    ));
+    if (writes) {
+      for (const [key, deps] of table) {
+        if (this[key]?._isComputed && affected(deps)) this[key]._dirty = true;
+      }
     }
     const patch = {};
-    for (const key of keys) {
+    for (const [key, deps] of table) {
       const computed = this[key];
       if (computed?._isComputed) {
         void computed.value;
-      } else {
+      } else if (!writes || affected(deps)) {
         const value = this['_computed_' + key]();
         if ((value !== null && typeof value === 'object') || !Object.is(this.data?.[key], value)) patch[key] = value;
       }

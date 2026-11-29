@@ -44,10 +44,6 @@ export function applyNativeProvideInject(
       initialValue: `() => ${expression}`
     })
   }
-  context.watch[NATIVE_INJECT_PROPERTY] = `function() {
-    if (typeof this._updateComputed === 'function') this._updateComputed();
-    if (typeof this._queueWatchers === 'function') this._queueWatchers();
-  }`
   const sync = "if (typeof this._updateComputed === 'function') { this._updateComputed(); }"
   context.lifecycle.attached = [sync, context.lifecycle.attached].filter(Boolean).join('\n')
 }

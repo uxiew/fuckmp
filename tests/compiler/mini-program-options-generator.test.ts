@@ -72,7 +72,7 @@ describe('mini-program-options-generator', () => {
     expect(options).toContain('submit: function() { return this.data.title }')
     expect(options).toContain('_handleUpdate_title: function(event)')
     expect(options).toContain('_computed_summary: function()')
-    expect(options).toContain('_updateComputed: function()')
+    expect(options).toContain('_updateComputed: function(changes)')
     expect(options).toContain('_reactiveVariables: [')
     expect(options).not.toContain('methods: {')
   })
