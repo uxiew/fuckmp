@@ -5,22 +5,8 @@ const nativeWatcherMethods = {
     var proto = Object.getPrototypeOf(value);
     return proto === null || proto === Object.prototype;
   },
-  _watcherSnapshot(val, deep) {
-    if (!deep || val === null || typeof val !== 'object') return val;
-    try {
-      return JSON.parse(JSON.stringify(val));
-    } catch (e) {
-      return val;
-    }
-  },
   _watcherKey(val, entry) {
-    if (entry.deep) {
-      try {
-        return JSON.stringify(val);
-      } catch (e) {
-        return String(val);
-      }
-    }
+    if (entry.deep) return nativeStructuralSnapshot(val);
     if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(val)) {
       return val.slice();
     }
@@ -31,7 +17,7 @@ const nativeWatcherMethods = {
   },
   _watcherChanged(entry, nextVal, nextKey) {
     if (entry.deep) {
-      return nextKey !== entry.prevKey;
+      return !nativeStructuralEqual(nextKey, entry.prevKey);
     }
     if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(nextKey) && Array.isArray(entry.prevKey)) {
       if (nextKey.length !== entry.prevKey.length) return true;
@@ -63,24 +49,15 @@ const nativeWatcherMethods = {
     if (this.__watchersInit) return;
     this.__watchersInit = true;
     this.__watcherEntries = this._createWatcherEntries();
-    if (typeof this.setData === 'function' && !this.__watcherSetDataWrapped) {
-      this.__watcherSetDataWrapped = true;
-      var origSetData = this.setData;
-      this._setComputedData ||= origSetData;
-      this.setData = function() {
-        var res = origSetData.apply(this, arguments);
-        this._queueWatchers();
-        return res;
-      };
-    }
-    this.__watchersRunning = true;
+    initializeNativeData(this);
+    this.__watchersInitializing = true;
     try {
       for (var i = 0; i < this.__watcherEntries.length; i++) {
         var entry = this.__watcherEntries[i];
         if (!entry.active) continue;
         var initialVal = entry.getter.call(this);
-        entry.prev = this._watcherSnapshot(initialVal, entry.deep);
         entry.prevKey = this._watcherKey(initialVal, entry);
+        entry.prev = entry.deep ? nativeStructuralSnapshot(entry.prevKey) : initialVal;
         if (entry.kind === 'watchEffect' && entry.flush === 'post') {
           entry.pendingInitial = true;
           this._queueWatchers();
@@ -105,7 +82,7 @@ const nativeWatcherMethods = {
         }
       }
     } finally {
-      this.__watchersRunning = false;
+      this.__watchersInitializing = false;
     }
     if (this.__watchersDirty) {
       this.__watchersDirty = false;
@@ -114,42 +91,40 @@ const nativeWatcherMethods = {
   },
   _queueWatchers() {
     if (!this.__watcherEntries || this.__watchersStopped) return;
-    if (this.__watchersRunning) {
+    if (this.__watchersInitializing) {
       this.__watchersDirty = true;
       return;
     }
+    if (this.__watchersPre) this.__watchersPre.dirty = true;
     this._runWatchers('sync');
-    if (this.__watchersQueued || !this.__watcherEntries.some(function(entry) {
-      return entry.active && entry.flush !== 'sync';
-    })) return;
-    this.__watchersQueued = true;
-    Promise.resolve().then(() => {
-      this.__watchersQueued = false;
-      if (!this.__watchersStopped) this._runWatchers('queued');
-    });
+    queueNativeWatchers(this);
   },
   _runWatchers(phase) {
-    if (!this.__watcherEntries || this.__watchersRunning) {
-      if (this.__watchersRunning) this.__watchersDirty = true;
+    if (!this.__watcherEntries || this.__watchersStopped) return;
+    var slot = phase === 'sync' ? '__watchersSync' : '__watchersPre';
+    var previous = phase !== 'post' && this[slot];
+    if (previous) {
+      previous.dirty = true;
       return;
     }
-    this.__watchersRunning = true;
+    var run = { dirty: false };
+    if (phase !== 'post') this[slot] = run;
     var passes = 0;
     try {
       do {
-        this.__watchersDirty = false;
+        run.dirty = false;
         passes++;
         for (var i = 0; i < this.__watcherEntries.length; i++) {
           var entry = this.__watcherEntries[i];
-          if (!entry.active || (phase === 'sync' && entry.flush !== 'sync')) continue;
+          if (!entry.active || entry.flush !== phase) continue;
           var nextVal = entry.getter.call(this);
           var nextKey = this._watcherKey(nextVal, entry);
           if (entry.pendingInitial || this._watcherChanged(entry, nextVal, nextKey)) {
             entry.pendingInitial = false;
             this._flushWatcherCleanups(entry);
             var oldVal = entry.prev;
-            entry.prev = this._watcherSnapshot(nextVal, entry.deep);
             entry.prevKey = nextKey;
+            entry.prev = entry.deep ? nativeStructuralSnapshot(nextKey) : nextVal;
             var registerCleanup = (function(targetEntry) {
               return function(fn) {
                 if (typeof fn === 'function') targetEntry.cleanups.push(fn);
@@ -166,13 +141,12 @@ const nativeWatcherMethods = {
             }
           }
         }
-      } while (this.__watchersDirty && passes < 16);
-      if (this.__watchersDirty) {
-        this.__watchersDirty = false;
+      } while (run.dirty && passes < 16);
+      if (run.dirty) {
         console.warn('原生 watcher 更新达到 16 轮上限，已中止本次刷新');
       }
     } finally {
-      this.__watchersRunning = false;
+      if (phase !== 'post') this[slot] = undefined;
     }
   },
   _stopWatcher(index) {

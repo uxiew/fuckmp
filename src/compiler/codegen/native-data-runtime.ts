@@ -1,0 +1,183 @@
+export const nativeDataRuntime = `
+const nativeDataBatches = new WeakMap();
+
+function nativeHasOwn(value, key) {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function nativeNextTick(callback) {
+  const batch = nativeDataBatches.get(this);
+  const ready = batch?.pending?.done || batch?.inFlight?.done ||
+    (typeof wx !== 'undefined' && typeof wx.nextTick === 'function'
+      ? new Promise(resolve => wx.nextTick(resolve))
+      : Promise.resolve());
+  return typeof callback === 'function' ? ready.then(callback) : ready.then(() => {});
+}
+
+function nativeDataPath(parts) {
+  return parts.reduce((path, part, index) => index === 0 ? part :
+    /^\\d+$/.test(part) ? path + '[' + part + ']' : path + '.' + part, '');
+}
+
+function nativeDataContains(parent, child) {
+  return child === parent || child.startsWith(parent + '.') || child.startsWith(parent + '[');
+}
+
+function scheduleNativeData(instance) {
+  const state = nativeDataBatches.get(instance);
+  if (state.pending) return state.pending;
+  let resolve;
+  let acknowledge;
+  const done = new Promise(finish => { resolve = finish; });
+  const rendered = new Promise(finish => { acknowledge = finish; });
+  const batch = { paths: new Map(), computed: new Set(), callbacks: [], done, rendered };
+  state.pending = batch;
+  Promise.resolve().then(() => {
+    try {
+      if (batch.pre && !instance.__watchersStopped) instance._runWatchers('pre');
+      state.pending = null;
+      const previous = state.inFlight;
+      state.inFlight = batch;
+      const values = [];
+      const snapshots = new Map();
+      for (const [path, parts] of batch.paths) {
+        const value = parts.reduce((entry, part) => entry?.[part], instance.data);
+        if (batch.computed.has(path)) {
+          const next = nativeComputedSnapshot(value);
+          if (next !== unsafeComputedSnapshot && state.published.has(path) &&
+            nativeStructuralEqual(state.published.get(path), next)) continue;
+          snapshots.set(path, next);
+        }
+        values.push([path, toNativeSetupData(value, new WeakSet(), true) ?? null]);
+      }
+      const complete = () => {
+        let newer;
+        try {
+          if (batch.post && !instance.__watchersStopped) {
+            newer = state.pending || (state.inFlight !== batch && state.inFlight);
+            if (newer) {
+              newer.post = true;
+              newer.postDepth = Math.max(newer.postDepth || 0, batch.postDepth || 0);
+            } else {
+              state.postDepth = batch.postDepth || 0;
+              instance._runWatchers('post');
+            }
+          }
+          for (const callback of batch.callbacks) callback.call(instance);
+        } finally {
+          state.postDepth = undefined;
+          if (state.inFlight === batch) state.inFlight = null;
+          acknowledge();
+          resolve(newer?.done);
+        }
+      };
+      if (state.setData && values.length) {
+        state.setData.call(instance, Object.fromEntries(values), complete);
+        for (const [path, snapshot] of snapshots) {
+          if (snapshot === unsafeComputedSnapshot) state.published.delete(path);
+          else state.published.set(path, snapshot);
+        }
+      } else if (previous) {
+        previous.rendered.then(complete);
+      } else {
+        complete();
+      }
+    } catch (error) {
+      if (state.pending === batch) state.pending = null;
+      if (state.inFlight === batch) state.inFlight = null;
+      acknowledge();
+      resolve();
+      throw error;
+    }
+  });
+  return batch;
+}
+
+function queueNativeWatchers(instance) {
+  const state = nativeDataBatches.get(instance);
+  const entries = instance.__watcherEntries;
+  const pre = entries.some(entry => entry.active && entry.flush === 'pre');
+  let post = entries.some(entry => entry.active && entry.flush === 'post');
+  if (post && state.postDepth === 15) {
+    post = false;
+    if (!state.pending?.postLimit) {
+      scheduleNativeData(instance).postLimit = true;
+      console.warn('原生 watcher 更新达到 16 轮上限，已中止本次刷新');
+    }
+  }
+  if (!pre && !post) return;
+  const batch = scheduleNativeData(instance);
+  batch.pre ||= pre;
+  batch.post ||= post;
+  if (post && state.postDepth !== undefined) batch.postDepth = state.postDepth + 1;
+}
+
+function queueNativeData(instance, patch, callback, computed = false) {
+  const data = instance.data || (instance.data = {});
+  const state = nativeDataBatches.get(instance);
+  const batch = scheduleNativeData(instance);
+  const changes = [];
+  for (const [key, value] of Object.entries(patch || {})) {
+    const parts = key.match(/[^.[\\]]+/g);
+    if (!parts) continue;
+    let parent = data;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i];
+      if (!nativeHasOwn(parent, part) || !parent[part] || typeof parent[part] !== 'object') {
+        Object.defineProperty(parent, part, {
+          value: /^\\d+$/.test(parts[i + 1]) ? [] : {}, writable: true, enumerable: true, configurable: true
+        });
+      }
+      parent = parent[part];
+    }
+    const field = parts[parts.length - 1];
+    changes.push(nativeDataPath(parts));
+    if (value === undefined && parts.length > 1) {
+      delete parent[field];
+      parts.pop();
+    } else {
+      Object.defineProperty(parent, field, { value: value === undefined ? null : value, writable: true,
+        enumerable: field !== 'length' || !Array.isArray(parent), configurable: field !== 'length' || !Array.isArray(parent) });
+      if (parts.length > 1 && field === 'length') parts.pop();
+    }
+    const path = nativeDataPath(parts);
+    if (computed) batch.computed.add(path);
+    else {
+      const overlaps = key => nativeDataContains(path, key) || nativeDataContains(key, path);
+      for (const published of state.published.keys()) {
+        if (overlaps(published)) state.published.delete(published);
+      }
+      for (const pending of batch.computed) {
+        if (overlaps(pending)) batch.computed.delete(pending);
+      }
+    }
+    let covered = false;
+    for (const child of batch.paths.keys()) {
+      if (nativeDataContains(child, path)) {
+        covered = true;
+        break;
+      }
+      if (nativeDataContains(path, child)) batch.paths.delete(child);
+    }
+    if (!covered) batch.paths.set(path, parts);
+  }
+  if (typeof callback === 'function') batch.callbacks.push(callback);
+  if (!computed && changes.length) {
+    if (instance.__computedReady) instance._updateComputed(changes);
+    instance._queueWatchers?.();
+  }
+}
+
+function initializeNativeData(instance) {
+  if (nativeDataBatches.has(instance)) return;
+  nativeDataBatches.set(instance, { setData: instance.setData, published: new Map(), pending: null, inFlight: null });
+  instance._nextTick = nativeNextTick;
+  if (typeof instance.setData !== 'function') return;
+  instance.setData = function(patch, callback) {
+    queueNativeData(this, patch, callback);
+  };
+  instance._setComputedData = function(patch) {
+    queueNativeData(this, patch, undefined, true);
+  };
+}
+`

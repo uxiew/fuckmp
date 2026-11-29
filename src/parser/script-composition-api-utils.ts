@@ -2,7 +2,7 @@
  * Vue 3.5 Composition API 辅助函数 AST 原生降级与映射工具。
  *
  * 在 lowerMacroReferences 之前执行：
- * - 支持静态等价/原生近似的 API 直接降级为原生 ref/computed/表达式/wx.nextTick
+ * - 支持静态等价/原生近似的 API 直接降级为原生 ref/computed/表达式及原生调度
  * - 不支持的 Composition API 收集显式 warning，避免静默失效
  */
 
@@ -48,6 +48,7 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
   const reactiveBindings = new Set<Binding>()
   const propBindings = new Set<Binding>()
   const readonlyRefBindings = new Set<Binding>()
+  const nextTickBindings = new WeakMap<t.Function, t.Identifier>()
 
   collectBindingKinds(ast, refBindings, reactiveBindings, propBindings)
 
@@ -183,7 +184,7 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
 
       if (apiName === 'nextTick') {
         const arg = path.node.arguments[0]
-        path.replaceWith(buildNextTickExpression(arg && t.isExpression(arg) ? arg : undefined))
+        path.replaceWith(buildNextTickExpression(path, nextTickBindings, arg && t.isExpression(arg) ? arg : undefined))
       }
     }
   })
@@ -550,46 +551,33 @@ function buildIsRefRuntimeCall(arg: t.Expression): t.CallExpression {
   )
 }
 
-function buildNextTickExpression(callback?: t.Expression): t.Expression {
-  const hasWxNextTick = t.logicalExpression(
-    '&&',
-    t.binaryExpression('!==', t.unaryExpression('typeof', t.identifier('wx')), t.stringLiteral('undefined')),
-    t.binaryExpression(
-      '===',
-      t.unaryExpression('typeof', t.memberExpression(t.identifier('wx'), t.identifier('nextTick'))),
-      t.stringLiteral('function')
-    )
-  )
-
-  if (callback) {
-    return t.conditionalExpression(
-      hasWxNextTick,
-      t.callExpression(t.memberExpression(t.identifier('wx'), t.identifier('nextTick')), [t.cloneNode(callback, true)]),
-      t.callExpression(
-        t.memberExpression(
-          t.callExpression(t.memberExpression(t.identifier('Promise'), t.identifier('resolve')), []),
-          t.identifier('then')
-        ),
-        [t.cloneNode(callback, true)]
-      )
-    )
+function buildNextTickExpression(
+  path: NodePath<t.CallExpression>,
+  bindings: WeakMap<t.Function, t.Identifier>,
+  callback?: t.Expression
+): t.Expression {
+  const method = t.memberExpression(t.thisExpression(), t.identifier('_nextTick'))
+  let outer = path.getFunctionParent()
+  let parent = outer?.getFunctionParent()
+  let needsBinding = false
+  while (outer && parent) {
+    needsBinding ||= !outer.isArrowFunctionExpression()
+    outer = parent
+    parent = outer.getFunctionParent()
   }
-
-  const resolveId = t.identifier('__resolve')
-  return t.newExpression(t.identifier('Promise'), [
-    t.arrowFunctionExpression(
-      [resolveId],
-      t.conditionalExpression(
-        hasWxNextTick,
-        t.callExpression(t.memberExpression(t.identifier('wx'), t.identifier('nextTick')), [resolveId]),
-        t.callExpression(
-          t.memberExpression(
-            t.callExpression(t.memberExpression(t.identifier('Promise'), t.identifier('resolve')), []),
-            t.identifier('then')
-          ),
-          [resolveId]
-        )
-      )
-    )
-  ])
+  let callee: t.Expression = method
+  if (outer && needsBinding) {
+    let binding = bindings.get(outer.node)
+    if (!binding) {
+      binding = outer.scope.generateUidIdentifier('nextTick')
+      bindings.set(outer.node, binding)
+      outer.scope.push({
+        id: binding,
+        init: t.callExpression(t.memberExpression(method, t.identifier('bind')), [t.thisExpression()]),
+        kind: 'const'
+      })
+    }
+    callee = t.cloneNode(binding)
+  }
+  return t.callExpression(callee, callback ? [t.cloneNode(callback, true)] : [])
 }

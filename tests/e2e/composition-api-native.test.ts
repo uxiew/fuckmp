@@ -68,8 +68,9 @@ function moveAndEdit() {
   const instance = createWeChatInstance(options)
   const setData = instance.setData
   const applyPatch = setData.getMockImplementation()!
-  setData.mockImplementation(patch => applyPatch(JSON.parse(JSON.stringify(patch))))
+  setData.mockImplementation((patch, callback) => applyPatch(JSON.parse(JSON.stringify(patch)), callback))
   runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
   const operations = [
     ['push', [3, 1, 2, 4, 5]], ['pop', [3, 1, 2, 4]], ['splice', [3, 8, 4]],
     ['sort', [3, 4, 8]], ['reverse', [8, 4, 3]], ['shift', [4, 3]],
@@ -77,28 +78,35 @@ function moveAndEdit() {
     ['truncate', []]
   ] as const
   const sourcePatches = () => setData.mock.calls.map(([patch]) => patch)
-    .filter(patch => Object.keys(patch).some(key => key.startsWith('state.')))
+    .map(patch => Object.fromEntries(Object.entries(patch).filter(([key]) => key.startsWith('state.'))))
+    .filter(patch => Object.keys(patch).length > 0)
   for (const [method, list] of operations) {
     setData.mockClear()
     instance[method]()
-    expect(sourcePatches(), method).toEqual([{ 'state.list': list }])
     expect(instance.data.summary).toBe(list.join(',') + ':2')
+    expect(setData, method).not.toHaveBeenCalled()
+    await flushWeChatWatchers()
+    expect(sourcePatches(), method).toEqual([{ 'state.list': list }])
   }
   setData.mockClear()
   instance.remove()
+  await flushWeChatWatchers()
   expect(sourcePatches()).toEqual([{ 'state.form': { keep: 1 } }])
   expect(instance.data.state.form).not.toHaveProperty('deep')
   expect(instance.data.summary).toBe(':-')
   expect(instance.data.hits).toBe(operations.length + 1)
   instance.push()
+  await flushWeChatWatchers()
   setData.mockClear()
   instance.writeIndex()
+  await flushWeChatWatchers()
   expect(sourcePatches()).toEqual([{ 'state.list[0]': 100 }])
   expect(instance.data.state.list).toEqual([100, 5])
   expect(instance.data.summary).toBe('100,5:-')
   setData.mockClear()
   instance.moveAndEdit()
-  expect(sourcePatches()).toEqual([{ 'state.rows': [{ id: 2 }, { id: 1 }] }, { 'state.rows[1].id': 3 }])
+  await flushWeChatWatchers()
+  expect(sourcePatches()).toEqual([{ 'state.rows': [{ id: 2 }, { id: 3 }] }])
   expect(instance.data.items).toEqual([{ id: 2 }, { id: 3 }])
 })
 
@@ -110,6 +118,156 @@ it('微信 setData 模拟器区分点号属性、括号下标和 length 属性',
   expect(instance.data.list).toEqual([100, 1, 2])
   instance.setData({ 'list.length': 1 })
   expect(instance.data.list).toEqual({ length: 1 })
+})
+
+it.each([
+  ['Page', 'pages/Batch/index', 'onLoad'],
+  ['Component', 'components/Batch', 'attached']
+] as const)('%s 分实例合并写入，按 sync、pre、原生回调、post、nextTick 顺序运行', async (register, path, lifecycle) => {
+  const { result, output } = await createTempProject({
+    [path + '.vue']: `<template><view>{{ left }} {{ derived }}</view></template>
+<script setup>
+import { nextTick, ref, shallowRef, watch } from 'vue'
+const list = ref([])
+const left = ref(0)
+const right = ref(0)
+const derived = ref(0)
+const form = ref({ keep: 1, drop: 2 })
+const trace = shallowRef([])
+function getTrace() { return trace.value }
+watch([left, right], ([a, b]) => trace.value.push('sync:' + a + ':' + b), { flush: 'sync' })
+watch([left, right], ([a, b]) => {
+  trace.value.push('pre:' + a + ':' + b)
+  derived.value = a + b
+})
+watch([left, right], ([a, b]) => trace.value.push('post:' + a + ':' + b + ':' + derived.value), { flush: 'post' })
+function write() {
+  for (let i = 0; i < 5; i++) list.value.push(i)
+  list.value[0] = 10
+  left.value = 1
+  right.value = 2
+  form.value.drop = undefined
+  const finished = () => trace.value.push('tick')
+  return (function() { return nextTick(finished) })()
+}
+function index() { list.value[1] = 20; return nextTick() }
+function wait() { return nextTick(() => trace.value.push('idle')) }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const { options } = await loadWeChatRegistration(output, path, register)
+  const make = () => {
+    const instance = createWeChatInstance(options, {}, () => instance.getTrace().push('render'))
+    const setData = instance.setData
+    runWeChatLifecycle(instance, lifecycle)
+    return { instance, setData }
+  }
+  const first = make()
+  const second = make()
+  await flushWeChatWatchers()
+  for (const { instance, setData } of [first, second]) {
+    instance.getTrace().length = 0
+    setData.mockClear()
+  }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const ticks = [first.instance.write(), second.instance.write()]
+    for (const { instance, setData } of [first, second]) {
+      expect(instance.getTrace()).toEqual(['sync:1:0', 'sync:1:2'])
+      expect(setData).not.toHaveBeenCalled()
+    }
+    await Promise.all(ticks)
+    for (const { instance, setData } of [first, second]) {
+      expect(instance.getTrace()).toEqual(['sync:1:0', 'sync:1:2', 'pre:1:2', 'render', 'post:1:2:3', 'tick'])
+      expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{
+        list: [10, 1, 2, 3, 4], left: 1, right: 2, form: { keep: 1 }, derived: 3
+      }])
+    }
+    first.setData.mockClear()
+    await first.instance.index()
+    expect(first.setData.mock.calls.map(([patch]) => patch)).toEqual([{ 'list[1]': 20 }])
+    expect(first.instance.data.list).toEqual([10, 20, 2, 3, 4])
+    const idle = first.instance.wait()
+    expect(first.instance.getTrace().at(-1)).toBe('render')
+    await idle
+    expect(first.instance.getTrace().at(-1)).toBe('idle')
+    expect(first.setData).toHaveBeenCalledTimes(1)
+    expect(second.setData).toHaveBeenCalledTimes(1)
+    first.setData.mockClear()
+    first.instance.setData({ 'list.0': 42, 'list.length': 1, 'form.keep': undefined, empty: undefined })
+    await flushWeChatWatchers()
+    expect(first.setData.mock.calls.map(([patch]) => patch)).toEqual([{ list: [42], form: {}, empty: null }])
+    expect(warn).not.toHaveBeenCalled()
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+it('deep watcher 保留循环、undefined、函数引用及 Date 的旧快照', async () => {
+  const path = 'pages/Deep/index'
+  const { result, output } = await createTempProject({
+    [path + '.vue']: `<template><view>{{ hits }}</view></template>
+<script setup>
+import { ref, shallowRef, watch, computed } from 'vue'
+function make() {
+  const data = { date: new Date(0), callback: () => 1 }
+  data.self = data
+  return data
+}
+const state = ref(make())
+const hits = ref(0)
+const pulse = ref(0)
+const unsafe = computed(() => [new Date(pulse.value * 0)])
+watch(state, (next, old) => {
+  if (next.self !== next || (old && old.self !== old)) throw new Error('循环快照不完整')
+  const describe = value => [
+    Object.prototype.hasOwnProperty.call(value, 'field'),
+    typeof value.date === 'string' ? value.date : value.date.getTime(),
+    value.callback()
+  ].join(':')
+  hits.value++
+  history.value.push(describe(old) + '->' + describe(next))
+}, { deep: true })
+const history = shallowRef([])
+function getHistory() { return history.value }
+function addUndefined() { state.value.field = undefined }
+function deleteUndefined() { delete state.value.field }
+function replaceFunction() { state.value.callback = () => 2 }
+function setDate() { state.value.date.setTime(1); pulse.value++ }
+function sameDate() { state.value.date = new Date(1) }
+function stringDate() { state.value.date = new Date(1).toJSON() }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const { options } = await loadWeChatRegistration(output, path, 'Page')
+  const instance = createWeChatInstance(options)
+  const setData = instance.setData
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    for (const method of ['addUndefined', 'deleteUndefined', 'replaceFunction', 'setDate', 'sameDate', 'stringDate']) {
+      setData.mockClear()
+      instance[method]()
+      await flushWeChatWatchers()
+      expect(setData, method).toHaveBeenCalledTimes(1)
+      if (method === 'setDate') expect(setData.mock.calls[0]![0]).toHaveProperty('unsafe', [new Date(0)])
+      if (method === 'sameDate') expect(instance.data.hits).toBe(4)
+    }
+    expect(instance.getHistory()).toEqual([
+      'false:0:1->true:0:1',
+      'true:0:1->false:0:1',
+      'false:0:1->false:0:2',
+      'false:0:2->false:1:2',
+      'false:1:2->false:1970-01-01T00:00:00.001Z:2'
+    ])
+    expect(instance.data.hits).toBe(5)
+    expect(warn).not.toHaveBeenCalled()
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 async function createTempProject(files: Record<string, string>) {
@@ -255,7 +413,7 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     expect(instance.data.log.length).toBe(logLenAfterUnload)
   })
 
-  it.each(['pre', 'sync'])('computed watcher (%s) 仅发布变化的值，不误报更新上限', async (flush) => {
+  it.each(['pre', 'post', 'sync'])('computed watcher (%s) 仅发布变化的值，不误报更新上限', async (flush) => {
     const { result, output } = await createTempProject({
       'pages/computed-watch/index.vue': `<template><view>{{ dbl }}</view></template>
 <script setup>
@@ -276,14 +434,15 @@ function touchOther() { other.value++ }
     const { options } = await loadWeChatRegistration(output, 'pages/computed-watch/index', 'Page')
     const instance = createWeChatInstance(options)
     const setData = instance.setData
-    const computedWrites = () => setData.mock.calls.map(([patch]) => patch).filter(patch => Object.hasOwn(patch, 'dbl'))
+    const patches = () => setData.mock.calls.map(([patch]) => patch)
+    const computedWrites = () => patches().filter(patch => Object.hasOwn(patch, 'dbl')).map(({ dbl }) => ({ dbl }))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       runWeChatLifecycle(instance, 'onLoad')
       await flushWeChatWatchers()
       expect(computedWrites()).toEqual([{ dbl: 0 }])
-      expect(setData).toHaveBeenCalledTimes(5)
+      expect(patches()).toEqual([{ n: 0, other: 0, seen: 0, log: [], dbl: 0 }])
       expect(instance.data.log).toEqual([])
       for (const count of [1, 2]) {
         setData.mockClear()
@@ -291,7 +450,10 @@ function touchOther() { other.value++ }
         if (flush === 'sync') expect(instance.data.seen).toBe(count * 2)
         await flushWeChatWatchers()
         expect(computedWrites()).toEqual([{ dbl: count * 2 }])
-        expect(setData).toHaveBeenCalledTimes(4)
+        const sourcePatch = { n: count, dbl: count * 2, log: Array.from({ length: count }, (_, i) => (2 * (i + 1)) + ':' + (i + 1)) }
+        expect(patches()).toEqual(flush === 'post'
+          ? [sourcePatch, { seen: count * 2 }]
+          : [{ ...sourcePatch, seen: count * 2 }])
         expect(instance.data).toMatchObject({ n: count, dbl: count * 2, seen: count * 2 })
       }
       expect(instance.data.log).toEqual(['2:1', '4:2'])
@@ -299,7 +461,7 @@ function touchOther() { other.value++ }
       instance.touchOther()
       await flushWeChatWatchers()
       expect(computedWrites()).toEqual([])
-      expect(setData.mock.calls).toEqual([[{ other: 1 }]])
+      expect(patches()).toEqual([{ other: 1 }])
       expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('16 轮'))
       expect(error).not.toHaveBeenCalled()
     } finally {
@@ -332,16 +494,16 @@ function rename() { state.user.name = 'b' }
     setData.mockClear()
     instance.push()
     await flushWeChatWatchers()
-    expect(setData).toHaveBeenCalledWith({ items: [1, 2] })
+    expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ 'state.list': [1, 2], items: [1, 2] }])
 
     setData.mockClear()
     instance.rename()
     await flushWeChatWatchers()
-    expect(setData).toHaveBeenCalledWith({ user: { name: 'b' } })
+    expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ 'state.user.name': 'b', user: { name: 'b' } }])
     expect(instance.data.changes).toBe(0)
   })
 
-  it('浅相等的新 computed 集合发布视图但不触发 watcher', async () => {
+  it('浅相等、结构未变的新 computed 集合不重复发布，也不触发 watcher', async () => {
     const { result, output } = await createTempProject({
       'pages/fresh/index.vue': `<template><view>{{ evens }} {{ summary }}</view></template>
 <script setup>
@@ -362,6 +524,7 @@ function add() { arr.value = arr.value.concat(4) }
     const { options } = await loadWeChatRegistration(output, 'pages/fresh/index', 'Page')
     const instance = createWeChatInstance(options)
     const setData = instance.setData
+    const patches = () => setData.mock.calls.map(([patch]) => patch)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       runWeChatLifecycle(instance, 'onLoad')
@@ -370,20 +533,21 @@ function add() { arr.value = arr.value.concat(4) }
       instance.noop()
       await flushWeChatWatchers()
       expect(instance.data.log).toEqual(['noop'])
-      expect(setData.mock.calls.filter(([patch]) => Object.hasOwn(patch, 'log'))).toEqual([[{ log: ['noop'] }]])
-      expect(setData.mock.calls).toEqual([[{ log: ['noop'] }]])
+      expect(patches()).toEqual([{ log: ['noop'] }])
 
+      setData.mockClear()
       instance.equal()
       await flushWeChatWatchers()
       expect(instance.data.log).toEqual(['noop'])
-      expect(setData).toHaveBeenCalledWith({ evens: [2] })
-      expect(setData).toHaveBeenCalledWith({ summary: { count: 1 } })
+      expect(patches()).toEqual([{ arr: [1, 2, 3, 5] }])
 
+      setData.mockClear()
       instance.add()
       await flushWeChatWatchers()
       expect(instance.data.log).toEqual(['noop', 'evens:2,4', 'count:2'])
-      expect(setData).toHaveBeenCalledWith({ evens: [2, 4] })
-      expect(setData).toHaveBeenCalledWith({ summary: { count: 2 } })
+      expect(patches()).toEqual([{
+        arr: [1, 2, 3, 5, 4], evens: [2, 4], summary: { count: 2 }, log: ['noop', 'evens:2,4', 'count:2']
+      }])
       expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('16 轮'))
     } finally {
       warn.mockRestore()
@@ -466,8 +630,9 @@ function loop() { left.value++ }
       runWeChatLifecycle(instance, lifecycle)
       await flushWeChatWatchers()
       expect(instance.data.calls).toEqual([])
-      expect(setData).toHaveBeenCalledWith({ dbl: 2 })
-      expect(setData).toHaveBeenCalledWith({ chain: 3 })
+      expect(setData.mock.calls.map(([patch]) => patch)).toEqual([
+        expect.objectContaining({ dbl: 2, chain: 3 })
+      ])
 
       const scenarios = [
         { method: 'push', patches: { items: expect.arrayContaining([expect.objectContaining({ title: 'c' })]) },
@@ -479,7 +644,7 @@ function loop() { left.value++ }
         }, callbacks: ['deepVisible', 'rows'] },
         { method: 'rename', patches: { user: { name: 'b' }, info: { user: { name: 'b' }, n: 3 } },
           callbacks: ['deepInfo'] },
-        { method: 'replaceEqual', patches: { evens: [2] }, callbacks: [] },
+        { method: 'replaceEqual', patches: { arr: [1, 2] }, callbacks: [] },
         { method: 'replaceDifferent', patches: { evens: [2, 4] }, callbacks: ['evens'] },
         { method: 'hide', patches: { visible: [
           { title: 'a', show: true, done: true }, { title: 'c', show: true, done: false }
@@ -495,20 +660,19 @@ function loop() { left.value++ }
         expect(instance.data.calls.slice(before), method).toEqual(sync ?? [])
         await flushWeChatWatchers()
         expect([...instance.data.calls.slice(before)].sort(), method).toEqual([...callbacks].sort())
-        for (const [key, value] of Object.entries(patches)) {
-          expect(setData, method).toHaveBeenCalledWith({ [key]: value })
-        }
+        expect(setData.mock.calls.map(([patch]) => patch), method).toEqual([expect.objectContaining(patches)])
+        if (method === 'replaceEqual') expect(setData.mock.calls[0]![0]).not.toHaveProperty('evens')
         if (!sync) {
           expect(setData.mock.calls.filter(([patch]) => 'dbl' in patch || 'chain' in patch || 'when' in patch || 'pair' in patch), method).toEqual([])
         }
-        if (method === 'unrelated') expect(setData.mock.calls).toEqual([[{ other: 1 }]])
+        if (method === 'unrelated') expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ other: 1 }])
         expect(warn, method).not.toHaveBeenCalled()
       }
 
       setData.mockClear()
       instance.loop()
       await flushWeChatWatchers()
-      expect(setData.mock.calls.filter(([patch]) => 'left' in patch || 'right' in patch)).toHaveLength(33)
+      expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ left: 17, right: 16 }])
       expect(instance.data).toMatchObject({ left: 17, right: 16 })
       expect(warn).toHaveBeenCalledTimes(1)
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('16 轮'))
@@ -547,19 +711,20 @@ watch(() => props.list, () => { if (count.value === 1) hits.value += 10 })
       setData.mockClear()
       instance.data.list = instance.properties.list = [1, 5]
       options.observers.list.call(instance)
-      expect(setData.mock.calls).toEqual([[{ big: [5] }], [{ count: 1 }]])
+      expect(setData).not.toHaveBeenCalled()
+      expect(instance.data).toMatchObject({ big: [5], count: 1, hits: 0 })
       await flushWeChatWatchers()
-      expect(setData.mock.calls).toEqual([[{ big: [5] }], [{ count: 1 }], [{ hits: 1 }], [{ hits: 11 }]])
+      expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ big: [5], count: 1, hits: 11 }])
       setData.mockClear()
       instance.data.title = instance.properties.title = 'b'
       options.observers.title.call(instance)
       await flushWeChatWatchers()
-      expect(setData.mock.calls).toEqual([[{ label: 'B' }]])
+      expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ label: 'B' }])
       setData.mockClear()
       instance.data.profile = instance.properties.profile = { name: 'second' }
       options.observers.profile.call(instance)
       await flushWeChatWatchers()
-      expect(setData.mock.calls).toEqual([[{ displayName: 'second' }]])
+      expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ displayName: 'second' }])
       expect(warn).not.toHaveBeenCalled()
     } finally {
       warn.mockRestore()
@@ -605,14 +770,15 @@ function assign() { doubled.value = 20 }
     const setData = instance.setData
     runWeChatLifecycle(instance, lifecycle)
     expect(instance.data).toMatchObject({ block: 6, writable: 2, doubled: 4, hits: 0 })
+    await flushWeChatWatchers()
     setData.mockClear()
     instance.push()
-    expect(setData).toHaveBeenCalledWith({ block: 10 })
+    expect(instance.data.block).toBe(10)
     instance.assign()
     await flushWeChatWatchers()
-    expect(setData).toHaveBeenCalledWith({ 'state.n': 9 })
-    expect(setData).toHaveBeenCalledWith({ writable: 10 })
-    expect(setData).toHaveBeenCalledWith({ doubled: 20 })
+    expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{
+      'state.list': [1, 2, 3], 'state.n': 9, block: 10, writable: 10, doubled: 20, hits: 1
+    }])
     expect(instance.data.hits).toBe(1)
   })
 
@@ -705,6 +871,7 @@ function replace() { const old = form.value; form.value = { name: 'c', deep: { n
     try {
       runWeChatLifecycle(instance, lifecycle)
       expect(instance.data).toMatchObject({ summary: 'a11', aliased: '3a', shallowName: 'a', value: 1 })
+      await flushWeChatWatchers()
       const scenarios = [
         ['rename', [{ 'form.name': 'b' }, { summary: 'b11' }, { hits: 1 }]],
         ['nested', [{ 'form.deep.n': 3 }, { summary: 'b31' }, { hits: 2 }]],
@@ -720,10 +887,10 @@ function replace() { const old = form.value; form.value = { name: 'c', deep: { n
         setData.mockClear()
         instance[method]()
         await flushWeChatWatchers()
-        for (const patch of patches) expect(setData, method).toHaveBeenCalledWith(patch)
-        if (!patches.length || method === 'replace') {
-          expect(setData.mock.calls, method).toEqual(patches.map(patch => [patch]))
-        }
+        const expected = Object.assign({}, ...patches)
+        expect(setData.mock.calls.map(([patch]) => patch), method).toEqual(
+          !patches.length ? [] : [method === 'replace' ? expected : expect.objectContaining(expected)]
+        )
         expect(warn, method).not.toHaveBeenCalled()
       }
     } finally {
@@ -751,9 +918,12 @@ function inc() { n.value++ }
     const instance = createWeChatInstance(options)
     const setData = instance.setData
     runWeChatLifecycle(instance, 'onLoad')
+    await flushWeChatWatchers()
     setData.mockClear()
     instance.inc()
-    expect(setData).toHaveBeenCalledWith({ result: 4 })
+    expect(instance.data.result).toBe(4)
+    await flushWeChatWatchers()
+    expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ n: 2, result: 4 }])
   })
 
   it('watchEffect 与组件 props watch 会映射到 setData/observers 并在 detached 自动清理', async () => {
@@ -931,7 +1101,7 @@ function inc() { n.value++ }
     expect(js).not.toContain('shallowRef(')
     expect(js).not.toContain('toRefs(')
     expect(js).not.toContain('toRef(')
-    expect(js).toContain('wx.nextTick')
+    expect(js).toContain('this._nextTick')
 
     const instance = createWeChatInstance(options)
     runWeChatLifecycle(instance, 'onLoad')
@@ -939,9 +1109,8 @@ function inc() { n.value++ }
     expect(instance.data.name).toBe('alice')
     expect(instance.data.roCount).toBe(1)
 
-    // Node VM 中无 wx.nextTick 时自动回退到 Promise.resolve().then(...)
     dispatchWeChatEvent(instance, wxml, '#run', 'tap')
-    await Promise.resolve()
+    await flushWeChatWatchers()
 
     expect(instance.data.state.score).toBe(25)
     expect(instance.data.state.name).toBe('bob')
@@ -1105,8 +1274,10 @@ function two() { n.value++; n.value++ }
 watch(() => [n.value, m.value], (next, prev) => record(prev[0] + '->' + next[0]))
 watch(() => ({ n: n.value }), next => record('obj:' + next.n), { flush: 'post' })
 watch(n, next => { sync.value = [...sync.value, next] }, { flush: 'sync' })
-watch(loop, value => { if (value < 100) loop.value++ })
+const stopLoop = watch(loop, value => { if (value < 100) loop.value++ })
 onMounted(() => { watch(m, () => record('nested')) })
+const postLoop = ref(0)
+watch(postLoop, value => { if (value < 100) postLoop.value++ }, { flush: 'post' })
 </script>`
     })
     expect(result.errors).toEqual([])
@@ -1125,6 +1296,8 @@ onMounted(() => { watch(m, () => record('nested')) })
     expect(instance.data.sync).toEqual([2, 3])
     expect(instance.data.log).toEqual([])
     await Promise.resolve()
+    expect(instance.data.log).toEqual(['1->3'])
+    await flushWeChatWatchers()
     expect(instance.data.log).toEqual(['1->3', 'obj:3'])
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -1132,6 +1305,13 @@ onMounted(() => { watch(m, () => record('nested')) })
       await Promise.resolve()
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('16'))
       expect(instance.data.loop).toBe(17)
+      instance.stopLoop()
+      warn.mockClear()
+      instance.postLoop.value++
+      await flushWeChatWatchers()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('16'))
+      expect(instance.data.postLoop).toBe(17)
     } finally {
       warn.mockRestore()
     }

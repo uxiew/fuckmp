@@ -31,7 +31,9 @@ export async function loadWeChatRegistration(output: string, path: string, regis
   return { options, wxml, js, runtime }
 }
 
-export function createWeChatInstance(options: any, props: Record<string, unknown> = {}) {
+const pendingRenders = new Set<Promise<void>>()
+
+export function createWeChatInstance(options: any, props: Record<string, unknown> = {}, onRender?: () => void) {
   const properties = {
     ...Object.fromEntries(Object.entries<{ value: unknown }>(options.properties ?? {}).map(([key, prop]) => [key, prop.value])),
     ...props
@@ -42,7 +44,7 @@ export function createWeChatInstance(options: any, props: Record<string, unknown
     data: { ...structuredClone(typeof options.data === 'function' ? options.data() : options.data), ...properties },
     properties,
     triggerEvent: vi.fn(),
-    setData: vi.fn((patch: Record<string, unknown>) => {
+    setData: vi.fn((patch: Record<string, unknown>, callback?: () => void) => {
       for (const [key, value] of Object.entries(patch)) {
         const parts = [...key.matchAll(/\[(\d+)\]|([^.[\]]+)/g)].map(([, index, prop]) =>
           index === undefined ? prop! : Number(index))
@@ -54,7 +56,21 @@ export function createWeChatInstance(options: any, props: Record<string, unknown
           }
           return data[part]
         }, instance.data)
-        parent[parts.at(-1)!] = value
+        parent[parts.at(-1)!] = structuredClone(value)
+      }
+      if (callback) {
+        const render = new Promise<void>(resolve => {
+          setImmediate(() => {
+            try {
+              onRender?.()
+              callback()
+            } finally {
+              resolve()
+            }
+          })
+        })
+        pendingRenders.add(render)
+        void render.then(() => pendingRenders.delete(render))
       }
     })
   }
@@ -65,8 +81,10 @@ export function runWeChatLifecycle(instance: any, name: string, ...args: unknown
   return (instance.lifetimes?.[name] ?? instance[name])?.apply(instance, args)
 }
 
-export function flushWeChatWatchers(): Promise<void> {
-  return new Promise(resolve => setImmediate(resolve))
+export async function flushWeChatWatchers(): Promise<void> {
+  do {
+    await new Promise<void>(resolve => setImmediate(resolve))
+  } while (pendingRenders.size > 0)
 }
 
 export function dispatchWeChatEvent(instance: any, wxml: string, selector: string, type: string, detail?: unknown) {

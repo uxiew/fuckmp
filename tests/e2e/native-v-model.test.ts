@@ -207,6 +207,8 @@ watch(name, () => { hits.value++ })
     const instance = createWeChatInstance(options)
     const setData = instance.setData
     runWeChatLifecycle(instance, register === 'Page' ? 'onLoad' : 'attached')
+    await flushWeChatWatchers()
+    setData.mockClear()
     const handlers = [...wxml.matchAll(/\bbind[^=\s]*="([^"]+)"/g)].map(match => match[1]!)
     expect(handlers).toHaveLength(10)
     for (const handler of handlers) expect(typeof instance[handler]).toBe('function')
@@ -230,7 +232,7 @@ watch(name, () => { hits.value++ })
       objectRef: { title: 'new object title' }, radio: 'b', checks: ['a', 'c'], picker: 2,
       enabled: true, slider: 80, readonlyValue: 'Alice', hits: 1
     })
-    expect(setData.mock.calls.map(([patch]) => patch)).toContainEqual({ 'form.title': 'new title' })
+    expect(setData.mock.calls.map(([patch]) => patch)).toEqual([expect.objectContaining({ 'form.title': 'new title' })])
   })
 
   it.each(['Page', 'Component'] as const)('%s 写回循环项和下标表达式，并保留不可写目标的单向绑定', async register => {

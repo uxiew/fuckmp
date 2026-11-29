@@ -154,7 +154,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     }
     function publishMutation(prop, value) {
       if (mutationDepth) arrayChanged = true;
-      else if (prop === undefined || (array && prop === 'length')) publish(undefined, target);
+      else if (prop === undefined || value === undefined || (array && prop === 'length')) publish(undefined, target);
       else publish(prop, value);
     }
 

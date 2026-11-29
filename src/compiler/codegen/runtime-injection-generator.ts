@@ -9,6 +9,8 @@ import type { BundleResult } from '../runtime-bundler'
 import type { RuntimeInjectionConfig, Vue3FeatureUsage } from '../runtime-injector'
 import { buildRuntimeConfig, buildSelfContainedRuntimeCode } from './runtime-injection-utils.js'
 import { nativeWatcherRuntime } from './native-watcher-runtime.js'
+import { nativeDataRuntime } from './native-data-runtime.js'
+import { nativeStructuralRuntime } from './native-structural-runtime.js'
 
 /**
  * 生成 runtime 注入文件内容。
@@ -92,16 +94,31 @@ function getRuntime() {
   return runtimeInstance;
 }
 
-function toNativeSetupData(value) {
-  if (value instanceof Date) return value.toJSON();
-  if (Array.isArray(value)) return value.map(toNativeSetupData);
+${nativeDataRuntime}
+${nativeStructuralRuntime}
+
+function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false) {
+  if (typeof value === 'function' || typeof value === 'symbol') return undefined;
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, toNativeSetupData(entry)]));
+    if (nativeIsDate(value)) {
+      const date = new Date(Date.prototype.getTime.call(value));
+      return preserveDates ? date : date.toJSON();
+    }
+    if (parents.has(value)) return undefined;
+    parents.add(value);
+    const data = Array.isArray(value) ? Array.from(value, entry => toNativeSetupData(entry, parents, preserveDates) ?? null) :
+      Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
+        const projected = toNativeSetupData(entry, parents, preserveDates);
+        return projected === undefined ? [] : [[key, projected]];
+      }));
+    parents.delete(value);
+    return data;
   }
   return value;
 }
 
 function initializeSetupVariables(instance, variables) {
+  instance._nextTick ||= nativeNextTick;
   for (const variable of variables || []) {
     const { name, type, initialize } = variable;
     const value = initialize ? initialize.call(instance) : variable.initialValue;
@@ -129,19 +146,6 @@ function initializeSetupVariables(instance, variables) {
   }
 }
 
-function initializeComputedUpdates(instance, variables) {
-  if (!variables.some(variable => variable.type === 'computed')) return;
-  const setData = instance.setData;
-  if (typeof setData !== 'function') return;
-  if (instance.__computedReady) return;
-  instance.__computedReady = true;
-  instance._setComputedData = setData;
-  instance.setData = function(patch) {
-    const result = setData.apply(this, arguments);
-    if (patch) this._updateComputed(Object.keys(patch));
-    return result;
-  };
-}
 ${hasNativeWatchers ? nativeWatcherRuntime : ''}
 
 /**
@@ -149,23 +153,15 @@ ${hasNativeWatchers ? nativeWatcherRuntime : ''}
  */
 function createPage(pageConfig) {
   ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
-  // 处理页面的响应式变量
-  if (pageConfig._reactiveVariables) {
-    const originalOnLoad = pageConfig.onLoad || function() {};
-
-    pageConfig.onLoad = function() {
-      initializeSetupVariables(this, pageConfig._reactiveVariables);
-      initializeComputedUpdates(this, pageConfig._reactiveVariables);
-
-      // 调用原始的 onLoad 方法
-      originalOnLoad.call(this, ...arguments);
-
-      // 初始化 computed 属性值
-      if (typeof this._updateComputed === 'function') {
-        this._updateComputed();
-      }
-    };
-  }
+  const originalOnLoad = pageConfig.onLoad || function() {};
+  pageConfig.onLoad = function() {
+    initializeNativeData(this);
+    initializeSetupVariables(this, pageConfig._reactiveVariables);
+    this.__computedReady = !!pageConfig._reactiveVariables?.some(variable => variable.type === 'computed');
+    originalOnLoad.apply(this, arguments);
+    if (this.__computedReady) this._updateComputed();
+  };
+  pageConfig._nextTick = nativeNextTick;
 
   return pageConfig;
 }
@@ -175,26 +171,16 @@ function createPage(pageConfig) {
  */
 function createComponent(componentConfig) {
   ${hasNativeWatchers ? 'attachNativeWatchers(componentConfig.methods);' : ''}
-  // 处理组件的响应式变量
-  if (componentConfig._reactiveVariables) {
-    const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
-    const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
-
-    lifetimes.attached = function() {
-      initializeSetupVariables(this, componentConfig._reactiveVariables);
-      initializeComputedUpdates(this, componentConfig._reactiveVariables);
-
-      // 调用原始的 attached 方法
-      originalAttached.call(this, ...arguments);
-
-      // 初始化 computed 属性值
-      if (this.methods && typeof this.methods._updateComputed === 'function') {
-        this.methods._updateComputed.call(this);
-      } else if (typeof this._updateComputed === 'function') {
-        this._updateComputed();
-      }
-    };
-  }
+  const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
+  const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
+  lifetimes.attached = function() {
+    initializeNativeData(this);
+    initializeSetupVariables(this, componentConfig._reactiveVariables);
+    this.__computedReady = !!componentConfig._reactiveVariables?.some(variable => variable.type === 'computed');
+    originalAttached.apply(this, arguments);
+    if (this.__computedReady) this._updateComputed();
+  };
+  (componentConfig.methods || (componentConfig.methods = {}))._nextTick = nativeNextTick;
 
   return componentConfig;
 }
