@@ -132,6 +132,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 - 不恢复旧版页面内联 `setInterval` 轮询式 `watch` helper，也不引入完整 Vue 响应式运行时。
 - 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
 - 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。getter 返回的数组及普通对象浅比较。达到 16 轮更新上限会发出运行时警告。
+- computed 的引用身份、视图发布与回调通知分别判定，详见 [原生 computed / watch 的变更判定](native-computed-watch-semantics.md)。
 - 嵌套 watcher 不会注册，并会报告文件和行号。
 - 无法静态追踪的形态（动态 source 表达式、含 `onTrack`/`onTrigger` 的动态 options、无静态响应式依赖的 `watchEffect`、顶层独立 `onWatcherCleanup`）保持**明确降级**，输出 `watch/watchEffect 降级` 注释与编译 warning。
 

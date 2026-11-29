@@ -238,7 +238,7 @@ function rename() { state.user.name = 'b' }
     expect(instance.data.changes).toBe(0)
   })
 
-  it('浅相等的新 computed 集合不触发 watcher 或发布 setData', async () => {
+  it('浅相等的新 computed 集合发布视图但不触发 watcher', async () => {
     const { result, output } = await createTempProject({
       'pages/fresh/index.vue': `<template><view>{{ evens }} {{ summary }}</view></template>
 <script setup>
@@ -266,7 +266,9 @@ function add() { arr.value = arr.value.concat(4) }
       instance.noop()
       await flushWeChatWatchers()
       expect(instance.data.log).toEqual(['noop'])
-      expect(setData.mock.calls).toEqual([[{ log: ['noop'] }]])
+      expect(setData.mock.calls.filter(([patch]) => Object.hasOwn(patch, 'log'))).toEqual([[{ log: ['noop'] }]])
+      expect(setData).toHaveBeenCalledWith({ evens: [2] })
+      expect(setData).toHaveBeenCalledWith({ summary: { count: 1 } })
 
       instance.add()
       await flushWeChatWatchers()
@@ -274,6 +276,119 @@ function add() { arr.value = arr.value.concat(4) }
       expect(setData).toHaveBeenCalledWith({ evens: [2, 4] })
       expect(setData).toHaveBeenCalledWith({ summary: { count: 2 } })
       expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('16 轮'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([
+    ['Page', 'pages/change-matrix/index', 'onLoad'],
+    ['Component', 'components/ChangeMatrix', 'attached']
+  ] as const)('%s：computed 身份、视图发布和 watcher 通知矩阵', async (registration, path, lifecycle) => {
+    const { result, output } = await createTempProject({
+      [path + '.vue']: `<template>
+  <view v-for="todo in visible" :key="todo.title">{{ todo.done }}</view>
+  <view>{{ info }} {{ items }} {{ user }} {{ evens }} {{ chain }}</view>
+</template>
+<script setup>
+import { reactive, ref, computed, watch } from 'vue'
+const state = reactive({ todos: [
+  { title: 'a', show: true, done: false },
+  { title: 'b', show: true, done: false }
+], user: { name: 'a' } })
+const arr = ref([1, 2])
+const n = ref(1)
+const m = ref(3)
+const other = ref(0)
+const left = ref(0)
+const right = ref(0)
+const calls = ref([])
+const items = computed(() => state.todos)
+const user = computed(() => state.user)
+const visible = computed(() => state.todos.filter(t => t.show))
+const info = computed(() => ({ user: state.user, n: state.todos.length }))
+const evens = computed(() => arr.value.filter(x => x % 2 === 0))
+const dbl = computed(() => n.value * 2)
+const chain = computed(() => dbl.value + 1)
+function record(s) { calls.value = [...calls.value, s] }
+watch(items, () => record('items'))
+watch(user, () => record('user'))
+watch(visible, () => record('visible'))
+watch(info, () => record('info'))
+watch(evens, () => record('evens'))
+watch(visible, () => record('deepVisible'), { deep: true })
+watch(info, () => record('deepInfo'), { deep: true })
+watch(n, (next, old) => record('ref:' + old + '->' + next))
+watch(n, next => record('sync:' + next), { flush: 'sync' })
+watch(() => [n.value, m.value], () => record('getter'))
+watch([dbl, m], () => record('multi'))
+watch(chain, next => record('chain:' + next))
+watch(left, () => { right.value++ })
+watch(right, () => { left.value++ })
+function push() { state.todos.push({ title: 'c', show: true, done: false }) }
+function toggle() { state.todos[0].done = true }
+function rename() { state.user.name = 'b' }
+function replaceEqual() { arr.value = [1, 2] }
+function replaceDifferent() { arr.value = [1, 2, 4] }
+function hide() { state.todos[1].show = false }
+function unrelated() { other.value++ }
+function incrementTwice() { n.value++; n.value++ }
+function loop() { left.value++ }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, wxml } = await loadWeChatRegistration(output, path, registration)
+    expect(wxml).toContain('wx:for="{{visible}}"')
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      runWeChatLifecycle(instance, lifecycle)
+      await flushWeChatWatchers()
+      expect(instance.data.calls).toEqual([])
+      expect(setData).toHaveBeenCalledWith({ dbl: 2 })
+      expect(setData).toHaveBeenCalledWith({ chain: 3 })
+
+      const scenarios = [
+        { method: 'push', patches: { items: expect.arrayContaining([expect.objectContaining({ title: 'c' })]) },
+          callbacks: ['visible', 'info', 'deepVisible', 'deepInfo'] },
+        { method: 'toggle', patches: { visible: expect.arrayContaining([expect.objectContaining({ title: 'a', done: true })]) },
+          callbacks: ['deepVisible'] },
+        { method: 'rename', patches: { user: { name: 'b' }, info: { user: { name: 'b' }, n: 3 } },
+          callbacks: ['deepInfo'] },
+        { method: 'replaceEqual', patches: { evens: [2], info: { user: { name: 'b' }, n: 3 } }, callbacks: [] },
+        { method: 'replaceDifferent', patches: { evens: [2, 4] }, callbacks: ['evens'] },
+        { method: 'hide', patches: { visible: [
+          { title: 'a', show: true, done: true }, { title: 'c', show: true, done: false }
+        ] }, callbacks: ['visible', 'deepVisible'] },
+        { method: 'unrelated', patches: { other: 1 }, callbacks: [] },
+        { method: 'incrementTwice', patches: { dbl: 6, chain: 7 },
+          callbacks: ['sync:2', 'sync:3', 'ref:1->3', 'getter', 'multi', 'chain:7'], sync: ['sync:2', 'sync:3'] }
+      ]
+      for (const { method, patches, callbacks, sync } of scenarios) {
+        const before = instance.data.calls.length
+        setData.mockClear()
+        instance[method]()
+        expect(instance.data.calls.slice(before), method).toEqual(sync ?? [])
+        await flushWeChatWatchers()
+        expect([...instance.data.calls.slice(before)].sort(), method).toEqual([...callbacks].sort())
+        for (const [key, value] of Object.entries(patches)) {
+          expect(setData, method).toHaveBeenCalledWith({ [key]: value })
+        }
+        if (!sync) {
+          expect(setData.mock.calls.filter(([patch]) => 'dbl' in patch || 'chain' in patch), method).toEqual([])
+        }
+        expect(warn, method).not.toHaveBeenCalled()
+      }
+
+      setData.mockClear()
+      instance.loop()
+      await flushWeChatWatchers()
+      expect(setData.mock.calls.filter(([patch]) => 'left' in patch || 'right' in patch)).toHaveLength(33)
+      expect(instance.data).toMatchObject({ left: 17, right: 16 })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('16 轮'))
     } finally {
       warn.mockRestore()
     }

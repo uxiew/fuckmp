@@ -223,14 +223,14 @@ function computed(getter, context, name) {
         if (target._dirty) {
           target._computing = true;
           try {
+            const previous = _value;
             const next = target._getter.call(target._context);
+            _value = isFreshShallowEqualComputedValue(previous, next) ? previous : next;
             target._dirty = false;
-            if (isFreshShallowEqualComputedValue(_value, next)) return _value;
 
             const instance = target._context;
-            const shouldPublish = next !== null && typeof next === 'object' ||
-              (!Object.is(_value, next) && !Object.is(instance?.data?.[target._key], next));
-            _value = next;
+            const shouldPublish = (_value !== null && typeof _value === 'object') ||
+              (!Object.is(previous, _value) && !Object.is(instance?.data?.[target._key], _value));
             if (instance && shouldPublish) {
               if (typeof instance._setComputedData === 'function') {
                 instance._setComputedData({ [target._key]: _value });
