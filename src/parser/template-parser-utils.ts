@@ -2,6 +2,9 @@
  * Template parser AST helper functions.
  */
 
+import type { TemplateParseResult } from './template-parser.js'
+import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateProp } from './vue-template-ast.js'
+
 /**
  * 微信小程序原生组件标签。
  *
@@ -86,7 +89,7 @@ export function isTemplateComponentTag(tag: string): boolean {
 /**
  * 获取 Vue template AST 节点位置信息。
  */
-export function getTemplateNodeLocation(node: any): string {
+export function getTemplateNodeLocation(node: Pick<VueTemplateProp, 'loc'>): string {
   if (node.loc) {
     const { start, end } = node.loc
     return `${start.line}:${start.column}-${end.line}:${end.column}`
@@ -97,18 +100,18 @@ export function getTemplateNodeLocation(node: any): string {
 /**
  * 从 Vue directive AST 属性构造通用指令信息。
  */
-export function createTemplateDirectiveInfo(prop: any, location: string): {
+export function createTemplateDirectiveInfo(prop: VueTemplateDirective, location: string): {
   name: string
-  arg?: string
-  modifiers: string[]
-  expression?: string
+  arg?: string | undefined
+  modifiers: VueTemplateDirective['modifiers']
+  expression?: string | undefined
   location: string
 } {
   return {
     name: prop.name,
-    arg: prop.arg?.content,
+    arg: getSimpleVueExpression(prop.arg),
     modifiers: prop.modifiers || [],
-    expression: prop.exp?.content,
+    expression: getSimpleVueExpression(prop.exp),
     location
   }
 }
@@ -116,15 +119,15 @@ export function createTemplateDirectiveInfo(prop: any, location: string): {
 /**
  * 从 v-on 指令构造事件信息。
  */
-export function createTemplateEventInfo(prop: any, location: string): {
+export function createTemplateEventInfo(prop: VueTemplateDirective, location: string): {
   name: string
   handler: string
-  modifiers: string[]
+  modifiers: VueTemplateDirective['modifiers']
   location: string
 } {
   return {
-    name: prop.arg?.content || 'unknown',
-    handler: prop.exp?.content || '',
+    name: getSimpleVueExpression(prop.arg) || 'unknown',
+    handler: getSimpleVueExpression(prop.exp) || '',
     modifiers: prop.modifiers || [],
     location
   }
@@ -133,15 +136,15 @@ export function createTemplateEventInfo(prop: any, location: string): {
 /**
  * 从 v-model 指令构造 model 信息。
  */
-export function createTemplateModelInfo(prop: any, location: string): {
+export function createTemplateModelInfo(prop: VueTemplateDirective, location: string): {
   property: string
   event: string
-  modifiers: string[]
+  modifiers: VueTemplateDirective['modifiers']
   location: string
 } {
   return {
-    property: prop.exp?.content || 'modelValue',
-    event: prop.arg?.content || 'update:modelValue',
+    property: getSimpleVueExpression(prop.exp) || 'modelValue',
+    event: getSimpleVueExpression(prop.arg) || 'update:modelValue',
     modifiers: prop.modifiers || [],
     location
   }
@@ -150,25 +153,25 @@ export function createTemplateModelInfo(prop: any, location: string): {
 /**
  * 获取 slot 标签名称。
  */
-export function getTemplateSlotName(node: any): string {
-  const nameProp = node.props?.find((prop: any) =>
+export function getTemplateSlotName(node: VueTemplateElement): string {
+  const nameProp = node.props?.find(prop =>
     prop.type === 6 && prop.name === 'name'
   )
-  return nameProp?.value?.content || 'default'
+  return (nameProp?.type === 6 && nameProp.value?.content) || 'default'
 }
 
 /**
  * 获取 slot 标签透传 props。
  */
-export function getTemplateSlotProps(node: any): Record<string, any> {
-  const props: Record<string, any> = {}
+export function getTemplateSlotProps(node: VueTemplateElement): Record<string, string | undefined> {
+  const props: Record<string, string | undefined> = {}
 
   if (node.props) {
-    node.props.forEach((prop: any) => {
+    node.props.forEach(prop => {
       if (prop.type === 6 && prop.name !== 'name') {
         props[prop.name] = prop.value?.content
       } else if (prop.type === 7) {
-        props[prop.name] = prop.exp?.content
+        props[prop.name] = getSimpleVueExpression(prop.exp)
       }
     })
   }
@@ -193,13 +196,7 @@ export function getUniqueTemplateEventNames(events: Array<{ name: string }>): st
 /**
  * 按旧权重计算模板复杂度评分。
  */
-export function getTemplateComplexityScore(result: {
-  directives: any[]
-  components: Set<any>
-  events: any[]
-  models: any[]
-  slots: any[]
-}): number {
+export function getTemplateComplexityScore(result: Pick<TemplateParseResult, 'directives' | 'components' | 'events' | 'models' | 'slots'>): number {
   let score = 0
 
   score += result.directives.length * 2

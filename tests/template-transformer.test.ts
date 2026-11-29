@@ -58,7 +58,9 @@ describe('TemplateTransformer', () => {
   it('保留显式关闭 Vue AST 时的旧 AST 与字符串入口', async () => {
     const legacy = new TemplateTransformer({ useASTParser: false })
     const parseResult = await parser.parseTemplate('<div>source</div>', context.filename)
-    const ast = { type: 1, tag: 'view', children: [{ type: 2, content: 'legacy AST' }] }
+    const legacyParseResult = await parser.parseTemplate('<view>legacy AST</view>', context.filename)
+    const ast = legacyParseResult.ast?.type === 0 ? legacyParseResult.ast.children[0] : undefined
+    if (ast?.type !== 1) throw new Error('测试需要一个元素节点')
 
     expect((await transformer.transformTemplate({ ...parseResult, ast }, context)).wxml)
       .toBe('<view>source</view>')

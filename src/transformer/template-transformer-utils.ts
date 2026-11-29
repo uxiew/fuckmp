@@ -2,7 +2,9 @@
  * TemplateTransformer 轻量工具。
  */
 
-import type { DirectiveTransformer, TransformContext } from '@/types/index.js'
+import type { TransformContext } from '@/types/index.js'
+import { getSimpleVueExpression, type VueTemplateChild, type VueTemplateIfBranch, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
+import type { TemplateDirectiveTransformer } from './template-transformer-attribute-utils.js'
 import { logger } from '@/utils/index.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 import {
@@ -33,34 +35,34 @@ const SELF_CLOSING_TEMPLATE_TAGS = [
 /**
  * 创建标准 AST 指令转换器集合。
  */
-export function createDefaultDirectiveTransformers(): Map<string, DirectiveTransformer> {
-  const directiveTransformers = new Map<string, DirectiveTransformer>()
+export function createDefaultDirectiveTransformers(): Map<string, TemplateDirectiveTransformer> {
+  const directiveTransformers = new Map<string, TemplateDirectiveTransformer>()
 
-  directiveTransformers.set('v-model', (_node: any, directive: any) => {
+  directiveTransformers.set('v-model', directive => {
     return transformVModelDirective(directive)
   })
 
-  directiveTransformers.set('v-for', (_node: any, directive: any) => {
+  directiveTransformers.set('v-for', directive => {
     return transformVForDirective(directive)
   })
 
-  directiveTransformers.set('v-if', (_node: any, directive: any) => {
+  directiveTransformers.set('v-if', directive => {
     return { 'wx:if': `{{${directive.expression}}}` }
   })
 
-  directiveTransformers.set('v-else-if', (_node: any, directive: any) => {
+  directiveTransformers.set('v-else-if', directive => {
     return { 'wx:elif': `{{${directive.expression}}}` }
   })
 
-  directiveTransformers.set('v-else', (_node: any, _directive: any) => {
+  directiveTransformers.set('v-else', () => {
     return { 'wx:else': true }
   })
 
-  directiveTransformers.set('v-show', (_node: any, directive: any) => {
+  directiveTransformers.set('v-show', directive => {
     return { hidden: `{{!(${directive.expression})}}` }
   })
 
-  directiveTransformers.set('v-on', (_node: any, directive: any) => {
+  directiveTransformers.set('v-on', directive => {
     return transformVOnDirective(directive)
   })
 
@@ -107,15 +109,15 @@ export function renderTemplateElement(tag: string, attrs: string, children: stri
 /**
  * 转换文本节点。
  */
-export function transformTemplateTextNode(node: any): string {
+export function transformTemplateTextNode(node: VueTemplateText): string {
   return node.content || ''
 }
 
 /**
  * 转换插值节点。
  */
-export function transformTemplateInterpolationNode(node: any): string {
-  return `{{${node.content?.content || ''}}}`
+export function transformTemplateInterpolationNode(node: VueTemplateInterpolation): string {
+  return `{{${getSimpleVueExpression(node.content) || ''}}}`
 }
 
 /**
@@ -136,18 +138,18 @@ export function renderTemplateForBlock(
  * 渲染 v-if / v-else-if / v-else 分支，保留旧换行和缩进格式。
  */
 export function renderTemplateIfBranches(
-  branches: any[],
-  renderChildren: (children: any[]) => string
+  branches: VueTemplateIfBranch[],
+  renderChildren: (children: VueTemplateChild[]) => string
 ): string {
   let output = ''
 
-  branches.forEach((branch: any, index: number) => {
+  branches.forEach((branch, index) => {
     if (index === 0) {
-      output += `<block wx:if="{{${branch.condition?.content}}}">
+      output += `<block wx:if="{{${getSimpleVueExpression(branch.condition)}}}">
           ${renderChildren(branch.children)}
         </block>`
     } else if (branch.condition) {
-      output += `<block wx:elif="{{${branch.condition.content}}}">
+      output += `<block wx:elif="{{${getSimpleVueExpression(branch.condition)}}}">
           ${renderChildren(branch.children)}
         </block>`
     } else {

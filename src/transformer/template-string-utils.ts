@@ -26,9 +26,9 @@ export { fixSelfClosingTags, transformTemplateTag } from './template-string-basi
  */
 export interface TemplateDirectiveLike {
   /** 指令表达式，例如 `foo in list` 或 `form.name` */
-  expression?: string
+  expression?: string | undefined
   /** 指令参数，例如 `click` */
-  arg?: string
+  arg?: string | undefined
   /** 指令修饰符，例如 `capture`、`number`、`trim` */
   modifiers?: string[]
 }
@@ -36,7 +36,7 @@ export interface TemplateDirectiveLike {
 /**
  * 转换 AST `v-model` 指令为小程序属性与输入事件。
  */
-export function transformVModelDirective(directive: TemplateDirectiveLike): Record<string, any> {
+export function transformVModelDirective(directive: TemplateDirectiveLike): Record<string, string | boolean | undefined> {
   const expression = directive.expression || 'modelValue'
   const modifiers = directive.modifiers || []
 
@@ -49,7 +49,7 @@ export function transformVModelDirective(directive: TemplateDirectiveLike): Reco
 /**
  * 转换 AST `v-for` 指令为小程序列表渲染属性。
  */
-export function transformVForDirective(directive: TemplateDirectiveLike): Record<string, any> {
+export function transformVForDirective(directive: TemplateDirectiveLike): Record<string, string | boolean | undefined> {
   const expression = directive.expression
   if (!expression) {
     return {}
@@ -72,7 +72,7 @@ export function transformVForDirective(directive: TemplateDirectiveLike): Record
 /**
  * 转换 AST `v-on` 指令为小程序事件绑定。
  */
-export function transformVOnDirective(directive: TemplateDirectiveLike): Record<string, any> {
+export function transformVOnDirective(directive: TemplateDirectiveLike): Record<string, string | boolean | undefined> {
   const eventName = directive.arg
   const handler = directive.expression
   const modifiers = directive.modifiers || []

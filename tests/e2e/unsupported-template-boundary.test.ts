@@ -2,10 +2,12 @@
  * 仍不宣称支持的 Vue 模板能力在原生目标下的边界测试。
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'path'
 import { parse } from '@babel/parser'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+import type { CompileResult } from '@/types/index.js'
+import * as vueTemplate from '@/transformer/vue-template-transformer-utils.js'
 import { createTestFile, getTestDir, readTestFile, removeTestFile } from '../setup.js'
 
 describe('unsupported Vue template capabilities 原生目标边界', () => {
@@ -34,6 +36,28 @@ describe('unsupported Vue template capabilities 原生目标边界', () => {
       await removeTestFile(file)
     }
     testFiles = []
+  })
+
+  it('Vue AST 转换异常时保留原生 WXML 字符串回退并公开编译警告', async () => {
+    const file = 'pages/TemplateAstFallback.vue'
+    const page = await createTestFile(file, '<template><div>fallback</div></template>')
+    testFiles.push(file)
+    const render = vi.spyOn(vueTemplate, 'transformVueTemplateASTNode').mockImplementationOnce(() => {
+      throw new Error('test AST transformation failure')
+    })
+    const warnings: CompileResult['warnings'] = []
+    try {
+      await compiler.compileFile(page, warnings)
+      expect(render).toHaveBeenCalledOnce()
+      const wxml = await readTestFile('output/pages/TemplateAstFallback.wxml')
+      expect(wxml).toContain('<view>fallback</view>')
+      expect(warnings).toContainEqual({
+        file: page,
+        message: '模板降级: Vue AST 转换异常，已回退到模板字符串转换'
+      })
+    } finally {
+      render.mockRestore()
+    }
   })
 
   it('应该为 scoped slots / dynamic slots 输出明确边界而不是伪 runtime', async () => {

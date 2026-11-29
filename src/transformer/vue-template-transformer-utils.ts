@@ -4,6 +4,7 @@
 
 import { parseExpression } from '@babel/parser'
 import { isExpression, type Expression } from '@babel/types'
+import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -26,13 +27,13 @@ import { validateWxmlExpression } from './wxml-expression-utils.js'
 /**
  * Renders a Vue template AST child node to WXML.
  */
-export type VueTemplateChildRenderer = (node: any) => string
+export type VueTemplateChildRenderer = (node: VueTemplateNode) => string
 
 /**
  * 转换 Vue template AST 节点。
  */
 export function transformVueTemplateASTNode(
-  node: any,
+  node: VueTemplateNode,
   result: TemplateTransformResult,
   context: TransformContext
 ): string {
@@ -51,13 +52,13 @@ export function transformVueTemplateASTNode(
     case 5: // INTERPOLATION
       return transformVueTemplateInterpolationNode(node, context)
     case 8: // COMPOUND_EXPRESSION - 复合表达式（混合文本+插值）
-      if (node.children && Array.isArray(node.children)) {
-        return node.children.map((child: any) => {
+      if ('children' in node) {
+        return node.children.map(child => {
           // Vue 编译器用 " + " 字符串表示 JS 拼接，WXML 中不需要
           if (typeof child === 'string') {
             return child === ' + ' ? '' : child
           }
-          return transformVueTemplateASTNode(child, result, context)
+          return typeof child === 'symbol' ? '' : transformVueTemplateASTNode(child, result, context)
         }).join('')
       }
       return ''
@@ -80,12 +81,10 @@ export function transformVueTemplateASTNode(
       )
     case 3: // COMMENT
       return ''
+    case 0: // ROOT
+    case 10: // IF_BRANCH
+      return node.children.map(child => transformVueTemplateASTNode(child, result, context)).join('')
     default:
-      if (node.children && Array.isArray(node.children)) {
-        return node.children
-          .map((child: any) => transformVueTemplateASTNode(child, result, context))
-          .join('')
-      }
       return ''
   }
 }
@@ -94,13 +93,13 @@ export function transformVueTemplateASTNode(
  * 转换 Vue template v-if / v-else-if / v-else AST 节点。
  */
 export function transformVueTemplateIfNode(
-  node: any,
+  node: VueTemplateIf,
   context: TransformContext,
   renderChild: VueTemplateChildRenderer
 ): string {
   let output = ''
 
-  node.branches?.forEach((branch: any, index: number) => {
+  node.branches?.forEach((branch, index) => {
     let directive: string
     if (branch.condition) {
       const condition = escapeAttributeExpression(extractWxmlTemplateExpression(branch.condition, context))
@@ -113,8 +112,9 @@ export function transformVueTemplateIfNode(
 
     const children = branch.children || []
     // 当只有一个元素节点时，直接在该元素上注入指令
-    if (children.length === 1 && children[0].type === 1) {
-      const childWxml = renderChild(children[0])
+    const [firstChild] = children
+    if (children.length === 1 && firstChild?.type === 1) {
+      const childWxml = renderChild(firstChild)
       output += injectAttributeToOpenTag(childWxml, directive)
     } else {
       output += `<block ${directive}>`
@@ -130,13 +130,13 @@ export function transformVueTemplateIfNode(
  * 转换 Vue template v-for AST 节点。
  */
 export function transformVueTemplateForNode(
-  node: any,
+  node: VueTemplateFor,
   context: TransformContext,
   renderChild: VueTemplateChildRenderer
 ): string {
   const source = extractWxmlTemplateExpression(node.source, context)
-  const valueAlias = node.valueAlias?.loc?.source ?? node.valueAlias?.content ?? 'item'
-  const keyAlias = node.keyAlias?.loc?.source ?? node.keyAlias?.content ?? `__fmpIndex${node.loc?.start?.offset ?? 0}`
+  const valueAlias = node.valueAlias?.loc?.source ?? getSimpleVueExpression(node.valueAlias) ?? 'item'
+  const keyAlias = node.keyAlias?.loc?.source ?? getSimpleVueExpression(node.keyAlias) ?? `__fmpIndex${node.loc?.start?.offset ?? 0}`
   if (!/^[\w$]+$/.test(valueAlias) || !/^[\w$]+$/.test(keyAlias)) {
     recordUnsupportedTemplateFeatures(context, 'v-for destructured alias')
     return ''
@@ -154,8 +154,9 @@ export function transformVueTemplateForNode(
 
   const children = node.children || []
   // 当只有一个元素节点时，直接在该元素上注入 wx:for 属性
-  if (children.length === 1 && children[0].type === 1) {
-    const childWxml = renderChild(children[0])
+  const [firstChild] = children
+  if (children.length === 1 && firstChild?.type === 1) {
+    const childWxml = renderChild(firstChild)
     return injectAttributeToOpenTag(childWxml, forAttrs)
   }
 
@@ -178,7 +179,7 @@ function injectAttributeToOpenTag(wxml: string, attributes: string): string {
  * 转换 Vue template element AST 节点。
  */
 export function transformVueTemplateElementNode(
-  node: any,
+  node: VueTemplateElement,
   result: TemplateTransformResult,
   context: TransformContext,
   renderChild: VueTemplateChildRenderer
@@ -193,8 +194,8 @@ export function transformVueTemplateElementNode(
 
   const tagName = transformVueTemplateTagName(node.tag)
   const attributes = transformVueTemplateElementProps(node.props || [], result, context, node.tag)
-  const html = node.props?.find((prop: any) => prop.type === 7 && prop.name === 'html')
-  const children = html?.exp
+  const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
+  const children = html?.type === 7 && html.exp
     ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
     : (node.children || []).map(renderChild).join('')
 
@@ -211,24 +212,24 @@ export function transformVueTemplateElementNode(
  * 仅映射微信原生可等价的静态 named/default slot 内容投递；带 slot props 或动态 slot
  * 名的模板仍交给现有 Native-first 降级记录，不在这里生成伪 runtime。
  */
-function resolveStaticSlotTemplateName(node: any): string | null {
+function resolveStaticSlotTemplateName(node: VueTemplateElement): string | null {
   if (node.tag !== 'template') return null
 
-  const slotDirective = (node.props || []).find((prop: any) =>
+  const slotDirective = (node.props || []).find(prop =>
     prop.type === 7 && prop.name === 'slot'
   )
 
-  if (!slotDirective || slotDirective.exp) return null
-  if (slotDirective.arg && slotDirective.arg.isStatic === false) return null
+  if (slotDirective?.type !== 7 || slotDirective.exp) return null
+  if (slotDirective.arg && slotDirective.arg.type === 4 && !slotDirective.arg.isStatic) return null
 
-  return slotDirective.arg?.content || 'default'
+  return getSimpleVueExpression(slotDirective.arg) || 'default'
 }
 
 /**
  * 转换 Vue template element props AST 列表。
  */
 export function transformVueTemplateElementProps(
-  props: any[],
+  props: VueTemplateProp[],
   result: TemplateTransformResult,
   context: TransformContext,
   tagName?: string
@@ -297,7 +298,7 @@ export function transformVueTemplateElementProps(
  * 转换 Vue template directive AST 节点。
  */
 export function transformVueTemplateDirective(
-  directive: any,
+  directive: VueTemplateDirective,
   result: TemplateTransformResult,
   context: TransformContext,
   tagName?: string
@@ -308,7 +309,7 @@ export function transformVueTemplateDirective(
     ? extractWxmlTemplateExpression(directive.exp, context)
     : ''
 
-  if (directive.arg?.isStatic === false && !arg && ['bind', 'on', 'model'].includes(name)) {
+  if (directive.arg?.type === 4 && !directive.arg.isStatic && !arg && ['bind', 'on', 'model'].includes(name)) {
     recordUnsupportedTemplateFeatures(context, `dynamic v-${name} argument`)
     return null
   }
@@ -329,9 +330,7 @@ export function transformVueTemplateDirective(
         recordUnsupportedTemplateFeatures(context, 'v-on object spread')
         return null
       }
-      const modifiers = (directive.modifiers || []).map((mod: any) =>
-        typeof mod === 'string' ? mod : mod.content || mod
-      )
+      const modifiers = (directive.modifiers || []).map(mod => mod.content)
       const unsupported = modifiers.filter((modifier: string) => !['stop', 'capture'].includes(modifier))
       if (unsupported.length > 0) {
         recordUnsupportedTemplateFeatures(context, ...unsupported.map((modifier: string) => `v-on.${modifier}`))
@@ -360,9 +359,7 @@ export function transformVueTemplateDirective(
       return null
 
     case 'model': {
-      const modifiers = (directive.modifiers || []).map((mod: any) =>
-        typeof mod === 'string' ? mod : mod.content || mod
-      )
+      const modifiers = (directive.modifiers || []).map(mod => mod.content)
       if (!/^[\w$]+(?:\.[\w$]+)*$/.test(exp) || exp === 'null') {
         recordUnsupportedTemplateFeatures(context, 'non-native v-model target')
         return null
@@ -383,8 +380,8 @@ export function transformVueTemplateDirective(
   }
 }
 
-function resolveStaticDirectiveArgument(arg: any): string | undefined {
-  if (!arg || arg.isStatic !== false) return arg?.content
+function resolveStaticDirectiveArgument(arg: VueTemplateExpression | undefined): string | undefined {
+  if (arg?.type !== 4 || arg.isStatic) return getSimpleVueExpression(arg)
   const raw = arg.loc?.source
   if (typeof raw !== 'string' || !raw.startsWith('[') || !raw.endsWith(']')) return undefined
   try {
@@ -419,10 +416,10 @@ function escapeAttributeExpression(expression: string): string {
 }
 
 /** Vue compiler 会把静态 style 解析成 bind 指令，这里按原始属性文本恢复。 */
-function restoreLegacyStaticStyleBinding(directive: any): string | null {
+function restoreLegacyStaticStyleBinding(directive: VueTemplateDirective): string | null {
   if (directive.name !== 'bind') return null
 
-  const arg = directive.arg?.content
+  const arg = getSimpleVueExpression(directive.arg)
   if (arg !== 'style' || directive.rawName) return null
 
   const rawSource = directive.loc?.source

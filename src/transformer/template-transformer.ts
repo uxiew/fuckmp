@@ -3,8 +3,9 @@
  */
 
 import type { TemplateParseResult } from '@/parser/index.js'
-import type { TransformContext, DirectiveTransformer } from '@/types/index.js'
-import { logger } from '@/utils/index.js'
+import type { TransformContext } from '@/types/index.js'
+import { getSimpleVueExpression, type VueTemplateRoot, type VueTemplateNode, type VueTemplateElement, type VueTemplateText, type VueTemplateInterpolation, type VueTemplateIf, type VueTemplateFor, type VueTemplateChild, type VueTemplateProp } from '@/parser/vue-template-ast.js'
+import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EnhancedTemplateTransformer } from './enhanced-template-transformer.js'
 import {
   transformBasicTemplateSyntax,
@@ -13,7 +14,7 @@ import {
 } from './template-string-utils.js'
 import {
   transformTemplateAttributes,
-  transformTemplateDirective
+  type TemplateDirectiveTransformer
 } from './template-transformer-attribute-utils.js'
 import {
   collectTemplateComponents,
@@ -47,7 +48,7 @@ export interface TemplateTransformResult {
  * Template 转换器类
  */
 export class TemplateTransformer {
-  private directiveTransformers: Map<string, DirectiveTransformer>
+  private directiveTransformers: Map<string, TemplateDirectiveTransformer>
   private enhancedTransformer: EnhancedTemplateTransformer
   private vueTransformer: VueTemplateTransformer
   private useEnhancedParser: boolean
@@ -77,7 +78,8 @@ export class TemplateTransformer {
         try {
           return await this.vueTransformer.transformTemplate(parseResult, context)
         } catch (error) {
-          logger.warn(`AST 转换器失败，回退到增强转换器: ${context.filename}`, error as Error)
+          logger.warn(`AST 转换器失败，回退到旧模板转换器: ${context.filename}`, error)
+          recordUnsupportedTemplateFeatures(context, 'Vue AST 转换异常，已回退到旧模板转换器')
         }
       }
 
@@ -131,14 +133,14 @@ export class TemplateTransformer {
   /**
    * 转换 AST
    */
-  private transformAST(ast: any, result: TemplateTransformResult, context: TransformContext): string {
+  private transformAST(ast: VueTemplateRoot | VueTemplateElement, result: TemplateTransformResult, context: TransformContext): string {
     return this.transformNode(ast, result, context)
   }
 
   /**
    * 转换节点
    */
-  private transformNode(node: any, result: TemplateTransformResult, context: TransformContext): string {
+  private transformNode(node: VueTemplateNode, result: TemplateTransformResult, context: TransformContext): string {
     if (!node) return ''
 
     switch (node.type) {
@@ -160,7 +162,7 @@ export class TemplateTransformer {
   /**
    * 转换元素节点
    */
-  private transformElement(node: any, result: TemplateTransformResult, context: TransformContext): string {
+  private transformElement(node: VueTemplateElement, result: TemplateTransformResult, context: TransformContext): string {
     const tag = transformTemplateTag(node.tag)
     const attrs = this.transformAttributes(node.props || [], result, context)
     const children = this.transformChildren(node.children || [], result, context)
@@ -171,35 +173,28 @@ export class TemplateTransformer {
   /**
    * 转换属性
    */
-  private transformAttributes(props: any[], result: TemplateTransformResult, context: TransformContext): string {
+  private transformAttributes(props: VueTemplateProp[], result: TemplateTransformResult, context: TransformContext): string {
     return transformTemplateAttributes(props, this.directiveTransformers, result, context)
-  }
-
-  /**
-   * 转换指令
-   */
-  private transformDirective(directive: any, result: TemplateTransformResult, context: TransformContext): Record<string, any> {
-    return transformTemplateDirective(directive, this.directiveTransformers, result, context)
   }
 
   /**
    * 转换文本节点
    */
-  private transformText(node: any): string {
+  private transformText(node: VueTemplateText): string {
     return transformTemplateTextNode(node)
   }
 
   /**
    * 转换插值表达式
    */
-  private transformInterpolation(node: any): string {
+  private transformInterpolation(node: VueTemplateInterpolation): string {
     return transformTemplateInterpolationNode(node)
   }
 
   /**
    * 转换 if 节点
    */
-  private transformIf(node: any, result: TemplateTransformResult, context: TransformContext): string {
+  private transformIf(node: VueTemplateIf, result: TemplateTransformResult, context: TransformContext): string {
     const branches = node.branches || []
     return renderTemplateIfBranches(
       branches,
@@ -210,10 +205,10 @@ export class TemplateTransformer {
   /**
    * 转换 for 节点
    */
-  private transformFor(node: any, result: TemplateTransformResult, context: TransformContext): string {
-    const source = node.source?.content || ''
-    const valueAlias = node.valueAlias?.content || 'item'
-    const keyAlias = node.keyAlias?.content || 'index'
+  private transformFor(node: VueTemplateFor, result: TemplateTransformResult, context: TransformContext): string {
+    const source = getSimpleVueExpression(node.source) || ''
+    const valueAlias = getSimpleVueExpression(node.valueAlias) || 'item'
+    const keyAlias = getSimpleVueExpression(node.keyAlias) || 'index'
 
     return renderTemplateForBlock(
       source,
@@ -226,7 +221,7 @@ export class TemplateTransformer {
   /**
    * 转换子节点
    */
-  private transformChildren(children: any[], result: TemplateTransformResult, context: TransformContext): string {
+  private transformChildren(children: VueTemplateChild[], result: TemplateTransformResult, context: TransformContext): string {
     return children.map(child => this.transformNode(child, result, context)).join('')
   }
 

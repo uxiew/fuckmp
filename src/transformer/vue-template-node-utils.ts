@@ -4,6 +4,7 @@
  * 这些 helper 只依赖传入参数，不持有 `VueTemplateTransformer` 实例状态，
  * 便于让主转换器聚焦 AST 遍历与上下文流转。
  */
+import { getSimpleVueExpression, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -36,14 +37,14 @@ export function transformVueTemplateTagName(tagName: string): string {
 /**
  * 转换 Vue AST 文本节点。
  */
-export function transformVueTemplateTextNode(node: any): string {
+export function transformVueTemplateTextNode(node: VueTemplateText): string {
   return node.content || ''
 }
 
 /**
  * 转换 Vue AST 插值节点为 WXML moustache 表达式。
  */
-export function transformVueTemplateInterpolationNode(node: any, context?: TransformContext): string {
+export function transformVueTemplateInterpolationNode(node: VueTemplateInterpolation, context?: TransformContext): string {
   if (!node.content) return ''
 
   if (node.content.type === 4 && node.content.content) {
@@ -57,8 +58,8 @@ export function transformVueTemplateInterpolationNode(node: any, context?: Trans
 
     if (node.content.children) {
       const expressions = node.content.children
-        .filter((child: any) => child.type === 4)
-        .map((child: any) => child.content)
+        .filter(child => typeof child === 'object' && child.type === 4)
+        .map(getSimpleVueExpression)
         .join('')
 
       if (expressions) {
@@ -77,7 +78,9 @@ export function transformVueTemplateInterpolationNode(node: any, context?: Trans
 /**
  * 提取 Vue AST 表达式内容，移除 `_ctx.` 前缀并应用 props 别名映射。
  */
-export function extractVueTemplateExpression(exp: any, context?: TransformContext): string {
+type VueExpressionSource = { content?: string; loc?: { source: string } }
+
+export function extractVueTemplateExpression(exp: VueExpressionSource | string | undefined, context?: TransformContext): string {
   let expression = ''
 
   if (typeof exp === 'string') {
@@ -100,26 +103,29 @@ export function extractVueTemplateExpression(exp: any, context?: TransformContex
   return expression
 }
 
-export function extractWxmlTemplateExpression(exp: any, context?: TransformContext): string {
-  return validateWxmlExpression(extractVueTemplateExpression(exp?.loc?.source || exp, context), context)
+export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext): string {
+  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context), context)
 }
 
 /**
  * 从 `v-for` 子节点上的 `:key` 推断 WXML `wx:key` 表达式。
  */
 export function resolveVueTemplateForKeyExpression(
-  node: any,
+  node: VueTemplateFor,
   valueAlias: string,
   context?: TransformContext
 ): string | undefined {
   const firstChild = node.children?.[0]
-  const keyProp = firstChild?.props?.find((prop: any) =>
-    prop.type === 7 && prop.name === 'bind' && prop.arg?.content === 'key'
-  )
+  const keyProp = firstChild?.type === 1
+    ? firstChild.props?.find(prop => prop.type === 7 && prop.name === 'bind' && getSimpleVueExpression(prop.arg) === 'key')
+    : undefined
 
-  const templateKey = node.codegenNode?.children?.arguments?.[1]?.returns?.props?.properties
-    ?.find((property: any) => property.key?.content === 'key')?.value
-  const key = keyProp?.exp ?? templateKey
+  const rendered = node.codegenNode?.children?.arguments?.[1]?.returns
+  const props = rendered?.type === 13 ? rendered.props : undefined
+  const templateKey = props?.type === 15
+    ? props.properties.find(property => getSimpleVueExpression(property.key) === 'key')?.value
+    : undefined
+  const key = (keyProp?.type === 7 ? keyProp.exp : undefined) ?? templateKey
   if (!key) return undefined
 
   const fullKeyExpression = extractVueTemplateExpression(key, context)
@@ -319,7 +325,7 @@ export function transformJSMethodsToWXS(expression: string, context?: TransformC
 
   // 标记需要 WXS 辅助模块
   if (context) {
-    (context as any)._needsWxsHelpers = true
+    context._needsWxsHelpers = true
   }
 
   // 重置 lastIndex

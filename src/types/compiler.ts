@@ -162,6 +162,7 @@ export interface TransformContext {
   /** 原生目标下降级的模板能力 */
   templateUnsupported?: Record<string, any>
   templateWxsModules?: ReadonlySet<string>
+  _needsWxsHelpers?: boolean
   /** 响应式数据 */
   data: Record<string, any>
   setupInitializers?: Map<string, SetupInitializer>
