@@ -268,6 +268,8 @@ watch(first, () => { hits.value++ })
     const instance = createWeChatInstance(options)
     const setData = instance.setData
     runWeChatLifecycle(instance, register === 'Page' ? 'onLoad' : 'attached')
+    await flushWeChatWatchers()
+    setData.mockClear()
     const edit = (id: string, indices: number[], value: string) => {
       const tag = wxml.match(new RegExp(`<input[^>]* id="${id}"[^>]*>`))?.[0] ?? ''
       const handler = tag.match(/bindinput="([^"]+)"/)?.[1] ?? ''
@@ -282,15 +284,18 @@ watch(first, () => { hits.value++ })
     expect(edit('nested', [1, 0], 'new nested')).toEqual(['gi', 'ri'])
     expect(edit('nestedAlias', [1, 1], 'new alias')).toEqual(['gi', expect.stringMatching(/^__fmpIndex/)])
     expect(edit('nestedAlias', [1, -1], 'ignored')).toHaveLength(2)
+    expect(setData).not.toHaveBeenCalled()
     await flushWeChatWatchers()
     expect(instance.data.rows).toEqual([{ txt: 42 }, { txt: 'trimmed' }])
     expect(instance.data.groups).toEqual([{ rows: [{ txt: 'c' }] }, { rows: [{ txt: 'new nested' }, { txt: 'new alias' }] }])
     expect(instance.data.hits).toBe(1)
-    const patches = setData.mock.calls.map(([patch]) => patch)
-    expect(patches).toContainEqual({ 'rows[1].txt': 'trimmed' })
-    expect(patches).toContainEqual({ 'rows[0].txt': 42 })
-    expect(patches).toContainEqual({ 'groups[1].rows[0].txt': 'new nested' })
-    expect(patches).toContainEqual({ 'groups[1].rows[1].txt': 'new alias' })
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(setData.mock.calls[0]?.[0]).toMatchObject({
+      'rows[1].txt': 'trimmed',
+      'rows[0].txt': 42,
+      'groups[1].rows[0].txt': 'new nested',
+      'groups[1].rows[1].txt': 'new alias'
+    })
     for (const [id, value] of [['unsupported', 'r.txt'], ['dynamic', 'rows[key].txt']]) {
       const tag = wxml.match(new RegExp(`<input[^>]* id="${id}"[^>]*>`))?.[0]
       expect(tag).toContain(`value="{{${value}}}"`)
