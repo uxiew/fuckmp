@@ -21,8 +21,8 @@ describe('runtime reactivity codegen utils', () => {
 
     expect(code).toContain('function reactive(obj, context, name)')
     expect(code).toContain('const proxyCache = new WeakMap()')
-    expect(code).toContain('[key, ...path, prop]')
-    expect(code).toContain("context.setData({ [segments.join('.')]: toNativeSetupData(value) })")
+    expect(code).toContain("prefix + '[' + segment + ']'")
+    expect(code).toContain('context.setData({ [nativePath]: toNativeSetupData(value) })')
     expect(code).toContain('publishMutation(undefined, target)')
   })
 

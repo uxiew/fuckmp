@@ -15,7 +15,6 @@ import {
   defineEmitsHandler,
   refHandler,
   reactiveHandler,
-  computedHandler,
   createLifecycleHandler
 } from './macro-handlers/index.js'
 import { applyPropAccessMappingsToScript, hasPropAccessMappings, registerPropNamespace } from './prop-access-mapping.js'
@@ -84,7 +83,6 @@ export class ScriptTransformer {
     // 响应式 API
     this.macroHandlers.set('ref', refHandler)
     this.macroHandlers.set('reactive', reactiveHandler)
-    this.macroHandlers.set('computed', computedHandler)
 
     // 生命周期钩子
     const lifecycleHooks = [

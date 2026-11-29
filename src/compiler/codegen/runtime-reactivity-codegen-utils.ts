@@ -138,6 +138,8 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     }
 
     const array = Array.isArray(target);
+    const pathSegment = prop => array && /^(0|[1-9]\\d*)$/.test(prop) && Number(prop) < 4294967295
+      ? Number(prop) : prop;
     const mutations = new Map();
     let mutationDepth = 0;
     let arrayChanged = false;
@@ -145,8 +147,10 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
       if (!isCurrent() || typeof context?.setData !== 'function') return;
       const path = getPath();
       if (!path) return;
-      const segments = prop === undefined ? [key, ...path] : [key, ...path, prop];
-      context.setData({ [segments.join('.')]: toNativeSetupData(value) });
+      const segments = prop === undefined ? path : [...path, pathSegment(prop)];
+      const nativePath = segments.reduce((prefix, segment) =>
+        typeof segment === 'number' ? prefix + '[' + segment + ']' : prefix + '.' + segment, key);
+      context.setData({ [nativePath]: toNativeSetupData(value) });
     }
     function publishMutation(prop, value) {
       if (mutationDepth) arrayChanged = true;
@@ -179,10 +183,11 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
           return createProxy(value, () => {
             const path = getPath();
             if (!path) return null;
-            if (target[prop] === value) return [...path, prop];
-            if (!array || !/^(0|[1-9]\\d*)$/.test(prop)) return null;
+            const segment = pathSegment(prop);
+            if (target[prop] === value) return [...path, segment];
+            if (typeof segment !== 'number') return null;
             const index = Array.prototype.indexOf.call(target, value);
-            return index === -1 ? null : [...path, String(index)];
+            return index === -1 ? null : [...path, index];
           });
         }
         return value;

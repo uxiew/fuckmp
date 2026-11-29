@@ -44,8 +44,16 @@ export function createWeChatInstance(options: any, props: Record<string, unknown
     triggerEvent: vi.fn(),
     setData: vi.fn((patch: Record<string, unknown>) => {
       for (const [key, value] of Object.entries(patch)) {
-        const parts = key.replace(/\[(\d+)\]/g, '.$1').split('.')
-        const parent = parts.slice(0, -1).reduce((data, part) => data[part], instance.data)
+        const parts = [...key.matchAll(/\[(\d+)\]|([^.[\]]+)/g)].map(([, index, prop]) =>
+          index === undefined ? prop! : Number(index))
+        const parent = parts.slice(0, -1).reduce((data, part, index) => {
+          const array = typeof parts[index + 1] === 'number'
+          const child = data[part]
+          if (!child || typeof child !== 'object' || Array.isArray(child) !== array) {
+            data[part] = array ? [] : {}
+          }
+          return data[part]
+        }, instance.data)
         parent[parts.at(-1)!] = value
       }
     })

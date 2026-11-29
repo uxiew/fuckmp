@@ -120,7 +120,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 静态字符串 key 的 `provide('key', reactiveOrStaticValue)` 与组件侧 `inject('key', staticDefault?)` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
 - 支持响应式 `ref`/`reactive`/`computed` 透传与静态字面量默认值回退。
-- 普通组件链透传祖先属性，同名值以最近的提供方为准。插槽内容的提供方无法通过此属性可靠还原：省略注入绑定，并报告文件和行号。
+- 普通组件链透传祖先属性，同名值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容的提供方无法通过此属性可靠还原：省略注入绑定，并报告文件和行号。
 - `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。
 - 不生成 `di` runtime 模块，不引入完整 Vue 实例树。
 - 动态 key、Symbol key、动态工厂默认值及页面级 `inject` 保持**明确降级**，输出 `provide/inject 降级` 注释与编译 warning，不让 `inject()` 落入 `data`。

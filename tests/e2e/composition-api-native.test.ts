@@ -13,6 +13,9 @@ import { runInNewContext } from 'node:vm'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+import { logger } from '@/utils/index.js'
+import { parse } from '@babel/parser'
+import { VISITOR_KEYS, type Node } from '@babel/types'
 import {
   createWeChatInstance,
   dispatchWeChatEvent,
@@ -50,6 +53,7 @@ function unshift() { ${source}.list.unshift(1, 2) }
 function fill() { ${source}.list.fill(7, 1, 3) }
 function copyWithin() { ${source}.list.copyWithin(2, 0, 2) }
 function truncate() { ${source}.list.length = 0 }
+function writeIndex() { ${source}.list[0] = 100 }
 function remove() { delete ${source}.form.deep }
 function moveAndEdit() {
   const first = ${source}.rows[0]
@@ -86,10 +90,26 @@ function moveAndEdit() {
   expect(instance.data.state.form).not.toHaveProperty('deep')
   expect(instance.data.summary).toBe(':-')
   expect(instance.data.hits).toBe(operations.length + 1)
+  instance.push()
+  setData.mockClear()
+  instance.writeIndex()
+  expect(sourcePatches()).toEqual([{ 'state.list[0]': 100 }])
+  expect(instance.data.state.list).toEqual([100, 5])
+  expect(instance.data.summary).toBe('100,5:-')
   setData.mockClear()
   instance.moveAndEdit()
-  expect(sourcePatches()).toEqual([{ 'state.rows': [{ id: 2 }, { id: 1 }] }, { 'state.rows.1.id': 3 }])
+  expect(sourcePatches()).toEqual([{ 'state.rows': [{ id: 2 }, { id: 1 }] }, { 'state.rows[1].id': 3 }])
   expect(instance.data.items).toEqual([{ id: 2 }, { id: 3 }])
+})
+
+it('微信 setData 模拟器区分点号属性、括号下标和 length 属性', () => {
+  const instance = createWeChatInstance({ data: { list: [3, 1, 2] } })
+  instance.setData({ 'list.0': 100 })
+  expect(instance.data.list).toEqual({ 0: 100 })
+  instance.setData({ list: [3, 1, 2], 'list[0]': 100 })
+  expect(instance.data.list).toEqual([100, 1, 2])
+  instance.setData({ 'list.length': 1 })
+  expect(instance.data.list).toEqual({ length: 1 })
 })
 
 async function createTempProject(files: Record<string, string>) {
@@ -120,6 +140,24 @@ function readInjectionPacket(wxml: string, data: Record<string, unknown>): Recor
   const binding = wxml.match(/fmp-inject="{{(.*?)}}"/)?.[1]
   if (!binding) throw new Error('Missing native injection binding')
   return runInNewContext(binding, { ...data, fmpInjection: module.exports })
+}
+
+function expectWxsSyntax(source: string) {
+  const unsupported = new Set([
+    'ForInStatement', 'ForOfStatement', 'ArrowFunctionExpression', 'SpreadElement', 'RestElement',
+    'TemplateLiteral', 'ObjectMethod', 'ClassDeclaration', 'ClassExpression', 'OptionalMemberExpression',
+    'OptionalCallExpression', 'ObjectPattern', 'ArrayPattern'
+  ])
+  function check(node: Node) {
+    expect(unsupported.has(node.type), node.type).toBe(false)
+    if (node.type === 'VariableDeclaration') expect(node.kind).toBe('var')
+    for (const key of VISITOR_KEYS[node.type] ?? []) {
+      const child: Node | Node[] | null | undefined = Reflect.get(node, key)
+      if (Array.isArray(child)) child.forEach(entry => { if (entry) check(entry) })
+      else if (child) check(child)
+    }
+  }
+  check(parse(source))
 }
 
 describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
@@ -600,13 +638,19 @@ const label = computed(() => {
 
   it('不支持的 computed options 显式降级并报告位置', async () => {
     const path = 'pages/computed-options/index'
-    const { result, output } = await createTempProject({
+    const errors = vi.spyOn(logger, 'error')
+    const project = createTempProject({
       [path + '.vue']: `<template><view>{{ label }}</view></template>
 <script setup>
 import { computed } from 'vue'
 const read = () => 'x'
 const label = computed({ get: read, set() {} })
 </script>`
+    })
+    const { result, output } = await project.finally(() => {
+      const count = errors.mock.calls.length
+      errors.mockRestore()
+      expect(count).toBe(0)
     })
     expect(result.errors).toEqual([])
     expect(result.warnings).toEqual([expect.objectContaining({
@@ -950,7 +994,10 @@ function inc() { n.value++ }
 
     const parent = await loadWeChatRegistration(output, 'pages/host/index', 'Page')
     const packet = readInjectionPacket(parent.wxml, createWeChatInstance(parent.options).data)
-    expect(packet).toEqual({ k_theme: 'dark', k_theme_2d_mode: 'contrast', k_theme_5f_mode: 'automatic' })
+    expect(packet).toEqual({
+      fmpKeys: ['k_theme', 'k_theme_2d_mode', 'k_theme_5f_mode'],
+      k_theme: 'dark', k_theme_2d_mode: 'contrast', k_theme_5f_mode: 'automatic'
+    })
     expect(await readFile(join(output, 'runtime-injection.js'), 'utf8')).not.toContain('function attachNativeWatchers')
 
     const child = await loadWeChatRegistration(output, 'components/ThemedBox', 'Component')
@@ -1022,10 +1069,16 @@ const size = inject('size')
     const page = await loadWeChatRegistration(output, 'pages/tree/index', 'Page')
     const mid = await loadWeChatRegistration(output, 'components/Mid', 'Component')
     const leaf = await loadWeChatRegistration(output, 'components/Leaf', 'Component')
+    const inlineWxs = [page.wxml, mid.wxml].flatMap(wxml =>
+      [...wxml.matchAll(/<wxs module="fmpInjection">([^]*?)<\/wxs>/g)].map(match => match[1]!)
+    )
+    expect(inlineWxs).toHaveLength(2)
+    for (const source of [...inlineWxs, await readFile(join(output, 'helpers.wxs'), 'utf8')]) expectWxsSyntax(source)
     expect(page.wxml).not.toMatch(/<leaf[^>]*fmp-inject/i)
     const parentPacket = readInjectionPacket(page.wxml, createWeChatInstance(page.options).data)
     const midInstance = createWeChatInstance(mid.options, { fmpInject: parentPacket })
     const childPacket = readInjectionPacket(mid.wxml, midInstance.data)
+    expect(childPacket).toEqual({ fmpKeys: ['k_theme', 'k_size'], k_theme: 'dark', k_size: 9 })
     const instance = createWeChatInstance(leaf.options, { fmpInject: childPacket })
     runWeChatLifecycle(instance, 'attached')
     expect(instance.data).toMatchObject({ theme: 'dark', size: 9 })

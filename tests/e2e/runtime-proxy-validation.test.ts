@@ -143,7 +143,7 @@ describe('运行时 Proxy 响应式系统验证', () => {
   it('应该正确处理 setData 集成', () => {
     // 验证所有响应式方法都正确集成了 setData
     expect(runtimeCode).toContain('target._context.setData({ [target._key]: toNativeSetupData(newValue) });')
-    expect(runtimeCode).toContain("context.setData({ [segments.join('.')]: toNativeSetupData(value) });")
+    expect(runtimeCode).toContain('context.setData({ [nativePath]: toNativeSetupData(value) });')
     expect(runtimeCode).toContain('target._context.setData({ [target._key]: _value });')
 
     // 验证初始化时也调用 setData

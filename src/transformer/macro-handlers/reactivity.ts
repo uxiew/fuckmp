@@ -6,12 +6,7 @@ import type { CallExpression } from '@babel/types'
 import type { TransformContext } from '@/types/index.js'
 import type { ScriptMacroHandler, ScriptMacroHandlerNode } from '../script-macro-processing-utils.js'
 import { logger } from '@/utils/index.js'
-import {
-  extractReactivityDependencies,
-  extractReactivityFunctionBody,
-  extractReactivityLiteralValue,
-  getReactivityPropertyKey
-} from './reactivity-utils.js'
+import { extractReactivityLiteralValue } from './reactivity-utils.js'
 
 /**
  * 响应式变量信息
@@ -71,59 +66,6 @@ export const reactiveHandler: ScriptMacroHandler = (node: ScriptMacroHandlerNode
 
   } catch (error) {
     logger.error(`reactive 处理失败: ${context.filename}`, error as Error)
-    throw error
-  }
-}
-
-/**
- * computed 宏处理器
- */
-export const computedHandler: ScriptMacroHandler = (node: ScriptMacroHandlerNode, context: TransformContext) => {
-  try {
-    logger.debug(`处理 computed 宏: ${context.filename}`)
-
-    const arg = node.arguments[0]
-    if (!arg) {
-      throw new Error('computed 需要一个参数')
-    }
-
-    let getter = ''
-    let setter = ''
-    let dependencies: string[] = []
-
-    if (arg.type === 'ArrowFunctionExpression' || arg.type === 'FunctionExpression') {
-      // 简单的 getter 函数
-      getter = extractReactivityFunctionBody(arg)
-      dependencies = extractReactivityDependencies(arg)
-    } else if (arg.type === 'ObjectExpression') {
-      // 包含 getter 和 setter 的对象
-      arg.properties.forEach(prop => {
-        if (prop.type === 'ObjectProperty') {
-          const key = getReactivityPropertyKey(prop.key)
-          if (key === 'get') {
-            getter = extractReactivityFunctionBody(prop.value)
-            dependencies = extractReactivityDependencies(prop.value)
-          } else if (key === 'set') {
-            setter = extractReactivityFunctionBody(prop.value)
-          }
-        }
-      })
-    }
-
-    const reactiveVar: ReactiveVariable = {
-      name: '', // 将在变量声明处理时设置
-      type: 'computed',
-      initialValue: undefined,
-      dependencies,
-      getter,
-      setter
-    }
-
-    logger.debug(`computed 处理完成: ${dependencies.length} 个依赖`)
-    return reactiveVar
-
-  } catch (error) {
-    logger.error(`computed 处理失败: ${context.filename}`, error as Error)
     throw error
   }
 }

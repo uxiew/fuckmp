@@ -88,6 +88,28 @@ export function injectProvidedAttrsToWxml(
       insertions++
       return `<${tag}${attrs} ${NATIVE_INJECT_ATTRIBUTE}="{{${expression}}}"${close}>`
     })
-  const merge = '<wxs module="fmpInjection">function merge(parent, own) { var result = {}; if (parent) { for (var k in parent) result[k] = parent[k]; } for (var i = 0; i < own.length; i++) result[own[i][0]] = own[i][1]; return result; } module.exports = { merge: merge };</wxs>\n'
+  const merge = `<wxs module="fmpInjection">
+function merge(parent, own) {
+  var keys = [];
+  var result = { fmpKeys: keys };
+  var seen = {};
+  if (parent && parent.fmpKeys) {
+    for (var i = 0; i < parent.fmpKeys.length; i++) {
+      var key = parent.fmpKeys[i];
+      keys.push(key);
+      seen[key] = true;
+      result[key] = parent[key];
+    }
+  }
+  for (var j = 0; j < own.length; j++) {
+    var ownKey = own[j][0];
+    if (!seen[ownKey]) keys.push(ownKey);
+    result[ownKey] = own[j][1];
+  }
+  return result;
+}
+module.exports = { merge: merge };
+</wxs>
+`
   return { wxml: insertions && entries.length ? merge + output : output, skipped }
 }
