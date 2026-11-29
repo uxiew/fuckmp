@@ -3,7 +3,8 @@
  */
 
 import type { CallExpression } from '@babel/types'
-import type { TransformContext, MacroHandler } from '@/types/index.js'
+import type { TransformContext } from '@/types/index.js'
+import type { ScriptMacroHandler, ScriptMacroHandlerNode } from '../script-macro-processing-utils.js'
 import { logger } from '@/utils/index.js'
 import {
   extractReactivityDependencies,
@@ -18,7 +19,7 @@ import {
 export interface ReactiveVariable {
   name: string
   type: 'ref' | 'reactive' | 'computed'
-  initialValue: any
+  initialValue: unknown
   dependencies?: string[]
   getter?: string
   setter?: string
@@ -27,7 +28,7 @@ export interface ReactiveVariable {
 /**
  * ref 宏处理器
  */
-export const refHandler: MacroHandler = (node: any, context: TransformContext) => {
+export const refHandler: ScriptMacroHandler = (node: ScriptMacroHandlerNode, context: TransformContext) => {
   try {
     logger.debug(`处理 ref 宏: ${context.filename}`)
 
@@ -52,7 +53,7 @@ export const refHandler: MacroHandler = (node: any, context: TransformContext) =
 /**
  * reactive 宏处理器
  */
-export const reactiveHandler: MacroHandler = (node: any, context: TransformContext) => {
+export const reactiveHandler: ScriptMacroHandler = (node: ScriptMacroHandlerNode, context: TransformContext) => {
   try {
     logger.debug(`处理 reactive 宏: ${context.filename}`)
 
@@ -77,7 +78,7 @@ export const reactiveHandler: MacroHandler = (node: any, context: TransformConte
 /**
  * computed 宏处理器
  */
-export const computedHandler: MacroHandler = (node: any, context: TransformContext) => {
+export const computedHandler: ScriptMacroHandler = (node: ScriptMacroHandlerNode, context: TransformContext) => {
   try {
     logger.debug(`处理 computed 宏: ${context.filename}`)
 
@@ -96,7 +97,7 @@ export const computedHandler: MacroHandler = (node: any, context: TransformConte
       dependencies = extractReactivityDependencies(arg)
     } else if (arg.type === 'ObjectExpression') {
       // 包含 getter 和 setter 的对象
-      arg.properties.forEach((prop: any) => {
+      arg.properties.forEach(prop => {
         if (prop.type === 'ObjectProperty') {
           const key = getReactivityPropertyKey(prop.key)
           if (key === 'get') {

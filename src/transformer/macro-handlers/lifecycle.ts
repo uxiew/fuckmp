@@ -2,8 +2,9 @@
  * 生命周期宏处理器
  */
 
-import type { TransformContext, MacroHandler } from '@/types/index.js'
+import type { TransformContext } from '@/types/index.js'
 import { LIFECYCLE_MAP } from '@/types/index.js'
+import type { ScriptMacroHandler, ScriptMacroHandlerNode } from '../script-macro-processing-utils.js'
 import { logger } from '@/utils/index.js'
 import { extractLifecycleCallback, resolveMiniprogramLifecycleHook } from './lifecycle-utils.js'
 
@@ -20,8 +21,8 @@ export interface LifecycleHook {
 /**
  * 生命周期宏处理器工厂
  */
-export function createLifecycleHandler(hookName: string): MacroHandler {
-  return (node: any, context: TransformContext) => {
+export function createLifecycleHandler(hookName: string): ScriptMacroHandler {
+  return (node: ScriptMacroHandlerNode, context: TransformContext) => {
     try {
       logger.debug(`处理 ${hookName} 生命周期钩子: ${context.filename}`)
 

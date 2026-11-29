@@ -113,8 +113,8 @@ export class SFCParser {
    */
   async compileScriptSetup(descriptor: SFCDescriptor): Promise<{
     content: string
-    bindings: Record<string, any>
-    imports: Record<string, any>
+    bindings: NonNullable<ReturnType<typeof compileScript>['bindings']>
+    imports: NonNullable<ReturnType<typeof compileScript>['imports']>
     props: string[]
     emits: string[]
   } | null> {

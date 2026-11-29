@@ -2,7 +2,7 @@
  * Script parser AST 信息构造工具。
  */
 
-import type { CallExpression, FunctionDeclaration, ImportDeclaration, VariableDeclarator } from '@babel/types'
+import type { CallExpression, ExportDefaultDeclaration, ExportNamedDeclaration, FunctionDeclaration, ImportDeclaration, VariableDeclarator } from '@babel/types'
 import { VUE3_MACROS } from '@/types/index.js'
 import { isCallExpression, isIdentifier } from '@/utils/index.js'
 import { extractArgumentValue, generateCodeString } from './script-codegen-utils.js'
@@ -20,6 +20,7 @@ import type {
   ImportInfo,
   MacroCall,
   ScriptParseResult,
+  ScriptVariableInitializer,
   VariableInfo
 } from './script-parser.js'
 
@@ -66,7 +67,7 @@ export function createVueMacroCall(
   variables: ScriptParserContext['variables'],
   calleeName = isIdentifier(node.callee) ? node.callee.name : null
 ): MacroCall | undefined {
-  if (!calleeName || !Object.values(VUE3_MACROS).includes(calleeName as any)) {
+  if (!calleeName || !Object.values(VUE3_MACROS).some(name => name === calleeName)) {
     return undefined
   }
 
@@ -157,13 +158,15 @@ export function createFunctionInfo(node: FunctionDeclaration, variables?: Script
 
 /** 根据 export declaration 构造 parser 的导出信息。 */
 export function createExportInfo(
-  node: any,
+  node: ExportDefaultDeclaration | ExportNamedDeclaration,
   result: ScriptParserContext,
   type: 'default' | 'named'
 ): ExportInfo {
+  const declaration = node.declaration
+  const id = declaration && 'id' in declaration ? declaration.id : undefined
   return {
     type,
-    name: type === 'named' && node.declaration?.id?.name ? node.declaration.id.name : undefined,
+    name: type === 'named' && id?.type === 'Identifier' ? id.name : undefined,
     value: node.declaration ? extractArgumentValue(node.declaration, result.variables) : undefined
   }
 }
@@ -173,7 +176,7 @@ function createMacroVariableInit(
   name: string,
   result: ScriptParserContext,
   calleeName: string | null
-): { initValue: any, isReactive: boolean, macroType?: string } {
+): { initValue: ScriptVariableInitializer | undefined, isReactive: boolean, macroType?: string } {
   if (!init) {
     return { initValue: undefined, isReactive: false }
   }
@@ -184,7 +187,7 @@ function createMacroVariableInit(
 
   if (calleeName === 'ref' || calleeName === 'reactive' || calleeName === 'computed') {
     return {
-      initValue: init.arguments.length > 0 ? extractArgumentValue(init.arguments[0], result.variables) : undefined,
+      initValue: init.arguments[0] ? extractArgumentValue(init.arguments[0], result.variables) : undefined,
       isReactive: true,
       macroType: calleeName
     }

@@ -4,10 +4,11 @@
 
 import { parseScript, traverseAST } from '@/utils/index.js'
 import { VUE3_MACROS } from '@/types/index.js'
-import type { File, FunctionDeclaration, ImportDeclaration, CallExpression, VariableDeclaration } from '@babel/types'
+import type { File, FunctionDeclaration, ImportDeclaration, CallExpression, ExportDefaultDeclaration, ExportNamedDeclaration, VariableDeclaration } from '@babel/types'
 import { logger } from '@/utils/index.js'
 import type { NodePath } from '@babel/traverse'
 import { isCallExpression } from '@babel/types'
+import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerMacroReferences } from './script-native-macro-utils.js'
@@ -62,19 +63,21 @@ export interface ImportInfo {
  */
 export interface MacroCall {
   name: string
-  arguments: any[]
+  arguments: ScriptArgumentValue[]
   location: string
-  typeParameters?: any
+  typeParameters?: CallExpression['typeParameters']
   runtimeArgument?: CallExpression['arguments'][number]
 }
 
 /**
  * 变量信息
  */
+export type ScriptVariableInitializer = ScriptArgumentValue | Record<string, ScriptArgumentValue | undefined>
+
 export interface VariableInfo {
   name: string
   type: 'const' | 'let' | 'var'
-  init?: any
+  init?: ScriptVariableInitializer | undefined
   literalStringInitializer?: string
   isReactive: boolean
   macroType?: string
@@ -96,8 +99,8 @@ export interface FunctionInfo {
  */
 export interface ExportInfo {
   type: 'default' | 'named'
-  name?: string
-  value?: any
+  name?: string | undefined
+  value?: ScriptArgumentValue | undefined
 }
 
 /**
@@ -224,7 +227,7 @@ export class ScriptParser {
   /**
    * 处理导出声明
    */
-  private handleExportDeclaration(node: any, result: ScriptParseResult, type: 'default' | 'named'): void {
+  private handleExportDeclaration(node: ExportDefaultDeclaration | ExportNamedDeclaration, result: ScriptParseResult, type: 'default' | 'named'): void {
     result.exports.push(createExportInfo(node, result, type))
   }
 
@@ -242,7 +245,7 @@ export class ScriptParser {
   /**
    * 获取组件的 props 定义
    */
-  getPropsDefinition(result: ScriptParseResult): any {
+  getPropsDefinition(result: ScriptParseResult): ScriptArgumentValue {
     const definePropsCall = result.macros.get('defineProps')?.[0]
     return definePropsCall?.arguments[0] || {}
   }
@@ -250,7 +253,7 @@ export class ScriptParser {
   /**
    * 获取组件的 emits 定义
    */
-  getEmitsDefinition(result: ScriptParseResult): string[] {
+  getEmitsDefinition(result: ScriptParseResult): ScriptArgumentValue[] {
     const defineEmitsCall = result.macros.get('defineEmits')?.[0]
     const emitsArg = defineEmitsCall?.arguments[0]
 

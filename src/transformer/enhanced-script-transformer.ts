@@ -9,7 +9,6 @@ import type { CompilerOptions } from '@/types/compiler'
 import { logger } from '@/utils/logger'
 import { createDefaultPluginRegistry, PluginRegistry } from '@/plugins/registry'
 import { PluginManager } from '@/plugins/manager/plugin-manager'
-import type { ASTNode } from '@/types/ast'
 
 /**
  * 脚本转换结果
@@ -74,7 +73,7 @@ export class EnhancedScriptTransformer {
     // 初始化插件管理器
     await this.pluginManager.initialize(context)
 
-    const stats = {
+    const stats: EnhancedScriptTransformResult['stats'] = {
       processedNodes: 0,
       usedPlugins: 0,
       transformTime: 0,
@@ -161,7 +160,7 @@ export class EnhancedScriptTransformer {
   private async processImports(
     parseResult: ScriptParseResult,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     if (!parseResult.imports) return
 
@@ -178,7 +177,7 @@ export class EnhancedScriptTransformer {
   private async processVariables(
     parseResult: ScriptParseResult,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     for (const [name, variable] of parseResult.variables) {
       // 简化处理，直接添加到上下文
@@ -195,7 +194,7 @@ export class EnhancedScriptTransformer {
   private async processFunctions(
     parseResult: ScriptParseResult,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     for (const [name, func] of parseResult.functions) {
       // 简化处理，直接添加到上下文
@@ -210,15 +209,17 @@ export class EnhancedScriptTransformer {
   private async processMacros(
     parseResult: ScriptParseResult,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     for (const [name, macros] of parseResult.macros) {
       for (const macro of macros) {
         // 简化处理，根据宏类型添加到相应的上下文
         if (macro.name === 'defineProps') {
-          context.props = macro.arguments[0] || {}
+          const props: any = macro.arguments[0]
+          context.props = props || {}
         } else if (macro.name === 'defineEmits') {
-          context.emits = macro.arguments[0] || []
+          const emits: any = macro.arguments[0]
+          context.emits = emits || []
         }
         stats.processedNodes++
       }
@@ -229,9 +230,9 @@ export class EnhancedScriptTransformer {
    * 使用插件处理节点
    */
   private async processNodeWithPlugins(
-    node: any,
+    node: unknown,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     // 简化实现，暂时跳过插件处理
     stats.processedNodes++
@@ -240,7 +241,7 @@ export class EnhancedScriptTransformer {
   /**
    * 从值创建AST节点（简化版本）
    */
-  private createASTNodeFromValue(value: any, type?: string): any {
+  private createASTNodeFromValue<T>(value: T, type?: string): T {
     // 简化实现，直接返回值
     return value
   }
@@ -269,7 +270,7 @@ export class EnhancedScriptTransformer {
   /**
    * 添加自定义插件
    */
-  addPlugin(plugin: any) {
+  addPlugin(plugin: Parameters<PluginRegistry['registerPlugin']>[0]) {
     this.pluginRegistry.registerPlugin(plugin)
   }
 }

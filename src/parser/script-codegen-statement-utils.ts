@@ -4,29 +4,31 @@
  * 通过回调接收表达式生成逻辑，避免与 script-codegen-utils 形成循环依赖。
  */
 
-import type { ScriptCodegenVariables } from './script-codegen-node-utils.js'
+import type { ForStatement, IfStatement, Node, SwitchStatement, WhileStatement } from '@babel/types'
+
+import type { ScriptArgumentValue, ScriptCodegenVariables } from './script-codegen-node-utils.js'
 
 /**
  * 语句代码生成依赖的表达式回调。
  */
 export interface ScriptStatementCodegenContext {
   /** 生成表达式代码字符串。 */
-  generateCodeString: (node: any, variables?: ScriptCodegenVariables) => string
+  generateCodeString: (node: Node, variables?: ScriptCodegenVariables) => string
   /** 提取表达式参数值或可嵌入代码片段。 */
-  extractArgumentValue: (node: any, variables?: ScriptCodegenVariables) => any
+  extractArgumentValue: (node: Node, variables?: ScriptCodegenVariables) => ScriptArgumentValue
 }
 
 /**
  * 生成块级语句代码片段。
  */
 export function generateBlockStatementCode(
-  node: any,
+  node: Node,
   context: ScriptStatementCodegenContext,
   variables?: ScriptCodegenVariables
 ): string {
   if (node.type === 'BlockStatement') {
     const statements = node.body
-      .map((stmt: any) => generateStatementCode(stmt, context, variables))
+      .map(stmt => generateStatementCode(stmt, context, variables))
       .join('\n    ')
     return `{\n    ${statements}\n  }`
   }
@@ -37,7 +39,7 @@ export function generateBlockStatementCode(
  * 生成单条语句代码片段。
  */
 export function generateStatementCode(
-  node: any,
+  node: Node,
   context: ScriptStatementCodegenContext,
   variables?: ScriptCodegenVariables
 ): string {
@@ -48,9 +50,9 @@ export function generateStatementCode(
       return context.generateCodeString(node.expression, variables)
     case 'VariableDeclaration': {
       const declarations = node.declarations
-        .map((decl: any) => {
+        .map(decl => {
           const init = decl.init ? ` = ${context.generateCodeString(decl.init, variables)}` : ''
-          return `${decl.id.name}${init}`
+          return `${decl.id.type === 'Identifier' ? decl.id.name : undefined}${init}`
         })
         .join(', ')
       return `${node.kind} ${declarations}`
@@ -78,25 +80,25 @@ export function generateStatementCode(
 }
 
 function generateSwitchStatementCode(
-  node: any,
+  node: SwitchStatement,
   context: ScriptStatementCodegenContext,
   variables?: ScriptCodegenVariables
 ): string {
   const discriminant = context.extractArgumentValue(node.discriminant, variables)
-  const cases = node.cases.map((caseNode: any) => {
+  const cases = node.cases.map(caseNode => {
     if (caseNode.test) {
       // 对于 case 测试值，需要生成正确的代码字符串
       const test = caseNode.test.type === 'StringLiteral'
         ? JSON.stringify(caseNode.test.value)
         : context.extractArgumentValue(caseNode.test, variables)
       const consequent = caseNode.consequent
-        .map((stmt: any) => generateStatementCode(stmt, context, variables))
+        .map(stmt => generateStatementCode(stmt, context, variables))
         .join('\n      ')
       return `    case ${test}:\n      ${consequent}`
     }
 
     const consequent = caseNode.consequent
-      .map((stmt: any) => generateStatementCode(stmt, context, variables))
+      .map(stmt => generateStatementCode(stmt, context, variables))
       .join('\n      ')
     return `    default:\n      ${consequent}`
   }).join('\n')
@@ -105,7 +107,7 @@ function generateSwitchStatementCode(
 }
 
 function generateIfStatementCode(
-  node: any,
+  node: IfStatement,
   context: ScriptStatementCodegenContext,
   variables?: ScriptCodegenVariables
 ): string {
@@ -116,7 +118,7 @@ function generateIfStatementCode(
 }
 
 function generateForStatementCode(
-  node: any,
+  node: ForStatement,
   context: ScriptStatementCodegenContext,
   variables?: ScriptCodegenVariables
 ): string {
@@ -128,7 +130,7 @@ function generateForStatementCode(
 }
 
 function generateWhileStatementCode(
-  node: any,
+  node: WhileStatement,
   context: ScriptStatementCodegenContext,
   variables?: ScriptCodegenVariables
 ): string {

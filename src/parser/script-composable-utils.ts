@@ -119,12 +119,15 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
   let result: t.VariableDeclaration[] = []
   traverseAST(isolated, {
     FunctionDeclaration(copy) {
-      const lastStatement = copy.get('body').get('body').at(-1)!
+      const lastStatement = copy.get('body').get('body').at(-1)
+      if (!lastStatement) return fail('必须以返回静态对象的 return 语句结束')
       const vueCallees = new Set<t.Node>()
       const initializers = new Map<string, t.Expression>()
-      for (const statement of copy.node.body.body.slice(0, -1) as t.VariableDeclaration[]) {
+      for (const statement of copy.node.body.body.slice(0, -1)) {
+        if (!t.isVariableDeclaration(statement)) return fail('函数体只允许 const 声明和最终 return')
         for (const { id, init } of statement.declarations) {
-          initializers.set((id as t.Identifier).name, init!)
+          if (!t.isIdentifier(id) || !init) return fail('局部声明必须是简单标识符')
+          initializers.set(id.name, init)
           if (t.isCallExpression(init)) vueCallees.add(init.callee)
         }
       }
@@ -134,8 +137,8 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
       for (const name of locals.keys()) {
         const label = outputs.get(name)
         ids.set(name, label ? t.identifier(label) : program.scope.generateUidIdentifier(name))
-        const local = copy.scope.getBinding(name)!
-        if (local.constantViolations.length) {
+        const local = copy.scope.getBinding(name)
+        if (!local || local.constantViolations.length) {
           return fail('不支持重绑局部值')
         }
       }
@@ -173,25 +176,30 @@ function expandComposable(fn: ComposableFunction, pattern: t.ObjectPattern, call
         }
       })
 
-      for (const statement of copy.node.body.body as t.VariableDeclaration[]) {
+      for (const statement of copy.node.body.body) {
+        if (!t.isVariableDeclaration(statement)) return fail('函数体只允许 const 声明和最终 return')
         for (const declaration of statement.declarations) {
-          const name = (declaration.id as t.Identifier).name
+          if (!t.isIdentifier(declaration.id)) return fail('局部声明必须是简单标识符')
+          const name = declaration.id.name
           const init = initializers.get(name)
           const kind = locals.get(name)
           if (kind === 'ref') {
-            const value = t.isCallExpression(init) ? readStaticScriptValue(init.arguments[0]) : undefined
+            if (!t.isCallExpression(init)) return fail('响应式调用只接受一个初始值或无参 getter')
+            const value = readStaticScriptValue(init.arguments[0])
             if (value !== null && typeof value !== 'number' && typeof value !== 'boolean') {
               fail('composable 的 ref 初始值必须是静态数字、布尔值或 null')
             }
-            declaration.init = t.callExpression(t.cloneNode((init as t.CallExpression).callee), [t.valueToNode(value)])
+            declaration.init = t.callExpression(t.cloneNode(init.callee), [t.valueToNode(value)])
           } else if (kind === 'computed' && t.isCallExpression(init) &&
             t.isArrowFunctionExpression(init.arguments[0]) && init.arguments[0].params.length !== 0) {
             fail('computed getter 必须是无参箭头函数')
           }
-          declaration.id = ids.get(name)!
+          const id = ids.get(name)
+          if (!id) return fail('局部声明必须是简单标识符')
+          declaration.id = id
         }
+        result.push(statement)
       }
-      result = copy.node.body.body as t.VariableDeclaration[]
       copy.skip()
     }
   })

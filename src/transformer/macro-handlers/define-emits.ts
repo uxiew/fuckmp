@@ -2,7 +2,8 @@
  * defineEmits 宏处理器
  */
 
-import type { TransformContext, MacroHandler } from '@/types/index.js'
+import type { TransformContext } from '@/types/index.js'
+import type { ScriptMacroHandler, ScriptMacroHandlerNode } from '../script-macro-processing-utils.js'
 import { logger } from '@/utils/index.js'
 import type { EmitsDefinition } from './define-emits-utils.js'
 import {
@@ -25,7 +26,7 @@ export {
 /**
  * defineEmits 宏处理器
  */
-export const defineEmitsHandler: MacroHandler = (node: any, context: TransformContext) => {
+export const defineEmitsHandler: ScriptMacroHandler = (node: ScriptMacroHandlerNode, context: TransformContext) => {
   try {
     logger.debug(`处理 defineEmits 宏: ${context.filename}`)
 
@@ -36,7 +37,7 @@ export const defineEmitsHandler: MacroHandler = (node: any, context: TransformCo
     if (arg) {
       // 有参数，从参数中解析
       emitsDefinition = extractEmitsDefinition(arg)
-    } else if (node.typeParameters?.params?.length > 0) {
+    } else if (node.typeParameters?.params[0]) {
       // 没有参数，检查是否有 TypeScript 泛型
       const typeParam = node.typeParameters.params[0]
       emitsDefinition = extractTypeScriptEmits(typeParam)

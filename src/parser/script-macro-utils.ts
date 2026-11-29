@@ -2,16 +2,16 @@
  * Script 解析器宏信息提取工具。
  */
 
-import type { CallExpression, ObjectPattern } from '@babel/types'
+import type { ArrayPattern, CallExpression, Node, ObjectPattern } from '@babel/types'
 import * as t from '@babel/types'
-import { extractArgumentValue } from './script-codegen-utils.js'
-import { getStaticPropertyKey, readStaticDefault, readStaticScriptValue } from './script-static-value.js'
+import { extractArgumentValue, type ScriptCodegenVariables } from './script-codegen-utils.js'
+import { getStaticPropertyKey, readStaticDefault, readStaticScriptValue, type StaticValue } from './script-static-value.js'
 
 /**
  * 宏提取所需的最小解析上下文。
  */
 export interface ScriptMacroParseContext {
-  variables: Map<string, any>
+  variables: ScriptCodegenVariables
 }
 
 /**
@@ -20,11 +20,11 @@ export interface ScriptMacroParseContext {
 export function extractDefinePropsDestructureInfo(
   pattern: ObjectPattern,
   _result: ScriptMacroParseContext
-): Record<string, any> {
-  const defaults: Record<string, any> = {}
+): { defaults: Record<string, StaticValue>; aliases: Record<string, string> } {
+  const defaults: Record<string, StaticValue> = {}
   const aliases: Record<string, string> = {}
 
-  pattern.properties.forEach((property: any) => {
+  pattern.properties.forEach(property => {
     if (property.type !== 'ObjectProperty') return
 
     const propName = getObjectPropertyKey(property.key)
@@ -45,7 +45,7 @@ export function extractDefinePropsDestructureInfo(
 /**
  * 获取数组解构的第一个标识符，用于 defineModel tuple 返回值。
  */
-export function getArrayPatternFirstIdentifier(pattern: any): string {
+export function getArrayPatternFirstIdentifier(pattern: ArrayPattern): string {
   const firstElement = pattern.elements?.[0]
   return firstElement?.type === 'Identifier' ? firstElement.name : ''
 }
@@ -53,7 +53,7 @@ export function getArrayPatternFirstIdentifier(pattern: any): string {
 /**
  * 提取 withDefaults(defineProps(), defaults) 中的默认值。
  */
-export function extractWithDefaultsInfo(node: CallExpression, _result: ScriptMacroParseContext): Record<string, any> {
+export function extractWithDefaultsInfo(node: CallExpression, _result: ScriptMacroParseContext): { defaults: Record<string, StaticValue> } {
   const defaultsNode = node.arguments[1]
   return {
     defaults: extractDefaultsObject(defaultsNode)
@@ -67,7 +67,7 @@ export function extractDefineModelInfo(
   node: CallExpression,
   variableName: string,
   _result: ScriptMacroParseContext
-): Record<string, any> {
+): { property: string; variable: string; type: string; default: StaticValue | undefined; required: boolean } {
   const firstArg = node.arguments[0]
   const secondArg = node.arguments[1]
   const hasNamedModel = firstArg?.type === 'StringLiteral'
@@ -97,7 +97,7 @@ export function extractUseTemplateRefInfo(
   node: CallExpression,
   variableName: string,
   result: ScriptMacroParseContext
-): Record<string, any> {
+): { variable: string; ref: string } {
   const firstArg = node.arguments[0]
   const refName = firstArg ? extractArgumentValue(firstArg, result.variables) : variableName
 
@@ -110,7 +110,7 @@ export function extractUseTemplateRefInfo(
 /**
  * 获取对象属性 key。
  */
-function getObjectPropertyKey(key: any): string {
+function getObjectPropertyKey(key: Node): string {
   if (key.type === 'Identifier') return key.name
   if (key.type === 'StringLiteral' || key.type === 'NumericLiteral') return String(key.value)
   return ''
@@ -119,7 +119,7 @@ function getObjectPropertyKey(key: any): string {
 /**
  * 获取 defineProps 解构后的局部变量名。
  */
-function getDestructureLocalName(value: any): string {
+function getDestructureLocalName(value: Node): string {
   if (value.type === 'Identifier') return value.name
   if (value.type === 'AssignmentPattern' && value.left.type === 'Identifier') return value.left.name
   return ''
@@ -128,9 +128,9 @@ function getDestructureLocalName(value: any): string {
 /**
  * 提取 withDefaults 的对象字面量默认值。
  */
-function extractDefaultsObject(node: t.Node | undefined): Record<string, unknown> {
+function extractDefaultsObject(node: t.Node | undefined): Record<string, StaticValue> {
   if (!t.isObjectExpression(node)) return {}
-  const defaults: Record<string, any> = {}
+  const defaults: Record<string, StaticValue> = {}
   node.properties.forEach(property => {
     const key = t.isObjectProperty(property) ? getStaticPropertyKey(property) :
       t.isObjectMethod(property) && !property.computed && t.isIdentifier(property.key) ? property.key.name : undefined

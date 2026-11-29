@@ -9,11 +9,11 @@ const USE_TEMPLATE_REF_DEGRADE_REASON =
  * 创建 useTemplateRef 降级记录。
  */
 export function createUseTemplateRefDegradeRecord(
-  refName: string,
+  refName: string | undefined,
   variableName: string,
   previousRefs: string[] = []
 ): Record<string, any> {
-  const refs = Array.from(new Set([...previousRefs, refName].filter(Boolean)))
+  const refs = Array.from(new Set([...previousRefs, refName].filter((ref): ref is string => Boolean(ref))))
 
   return {
     unsupported: true,

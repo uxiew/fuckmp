@@ -7,7 +7,8 @@ import {
   logger
 } from '@/utils/index.js'
 import type { PathResolver } from '@/utils/index.js'
-import type { TransformContext, MacroHandler } from '@/types/index.js'
+import type { TransformContext } from '@/types/index.js'
+import type { VariableInfo } from '@/parser/script-parser.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import {
   definePropsHandler,
@@ -18,14 +19,14 @@ import {
   createLifecycleHandler
 } from './macro-handlers/index.js'
 import { applyPropAccessMappingsToScript, hasPropAccessMappings, registerPropNamespace } from './prop-access-mapping.js'
-import { parseScriptInitValue } from './script-value-utils.js'
+import { parseScriptInitValue, readInitializerRecord, readInitializerString } from './script-value-utils.js'
 import {
   applyDefineSlotsVariable,
   applyInjectVariable,
   applyUseIdVariable,
   applyUseTemplateRefVariable,
 } from './script-native-boundary-utils.js'
-import { processScriptMacros } from './script-macro-processing-utils.js'
+import { processScriptMacros, type ScriptMacroHandler } from './script-macro-processing-utils.js'
 import {
   applyDefineModelVariable,
   applyDefinePropsDestructureVariable,
@@ -44,7 +45,7 @@ export interface ScriptTransformResult {
   /** 生成的 JavaScript 代码 */
   js: string
   /** 组件配置 JSON */
-  json: Record<string, any>
+  json: Record<string, unknown>
   /** 转换上下文 */
   context: TransformContext
 }
@@ -53,7 +54,7 @@ export interface ScriptTransformResult {
  * Script 转换器类
  */
 export class ScriptTransformer {
-  private macroHandlers: Map<string, MacroHandler>
+  private macroHandlers: Map<string, ScriptMacroHandler>
   private pathResolver: PathResolver | null = null
 
   constructor() {
@@ -178,7 +179,7 @@ export class ScriptTransformer {
       if (variable.macroType === 'defineModel') {
         applyDefineModelVariable(variable, context)
       } else if (variable.macroType === 'defineProps') {
-        registerPropNamespace(context, variable.init?.variable || variable.name)
+        registerPropNamespace(context, readInitializerString(readInitializerRecord(variable.init).variable) || variable.name)
       } else if (variable.macroType === 'defineEmits') {
         // defineEmits 已在宏处理阶段写入 context.emits；这里仅擦除 setup 变量。
       } else if (variable.macroType === 'withDefaults') {
@@ -245,11 +246,11 @@ export class ScriptTransformer {
   /**
    * 将 withDefaults 的默认值合并到 defineProps 生成的 properties。
    */
-  private processWithDefaultsVariable(variable: any, context: TransformContext): void {
-    const defaults = variable.init?.defaults || {}
+  private processWithDefaultsVariable(variable: VariableInfo, context: TransformContext): void {
+    const defaults = readInitializerRecord(variable.init).defaults
 
     registerPropNamespace(context, variable.name)
-    mergePropDefaults(defaults, context)
+    mergePropDefaults(readInitializerRecord(defaults), context)
   }
 
   /**

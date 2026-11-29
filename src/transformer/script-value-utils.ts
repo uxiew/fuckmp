@@ -2,10 +2,25 @@
  * Script 转换值工具函数。
  */
 
+import type { Expression } from '@babel/types'
+import { identifier, objectProperty } from '@babel/types'
+
+function isInitializerRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function readInitializerRecord(value: unknown): Record<string, unknown> {
+  return isInitializerRecord(value) ? value : {}
+}
+
+export function readInitializerString(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined
+}
+
 /**
  * 将脚本初始值解析为可写入小程序 data / properties 的值。
  */
-export function parseScriptInitValue(value: any): any {
+export function parseScriptInitValue(value: unknown): unknown {
   if (typeof value !== 'string') {
     return value
   }
@@ -40,7 +55,7 @@ export function parseScriptInitValue(value: any): any {
 /**
  * 从运行时默认值推断小程序 property 构造函数。
  */
-export function inferConstructorFromValue(value: any): any {
+export function inferConstructorFromValue(value: unknown) {
   if (Array.isArray(value)) return Array
   if (typeof value === 'number') return Number
   if (typeof value === 'boolean') return Boolean
@@ -51,7 +66,7 @@ export function inferConstructorFromValue(value: any): any {
 /**
  * 将普通值转换为宏处理器可消费的 Babel 风格字面量节点。
  */
-export function createLiteralNodeFromValue(value: any): any {
+export function createLiteralNodeFromValue(value: unknown): Expression {
   if (typeof value === 'string') {
     return { type: 'StringLiteral', value }
   }
@@ -75,14 +90,11 @@ export function createLiteralNodeFromValue(value: any): any {
     }
   }
 
-  if (typeof value === 'object') {
+  if (value && typeof value === 'object') {
     return {
       type: 'ObjectExpression',
-      properties: Object.entries(value).map(([key, val]) => ({
-        type: 'ObjectProperty',
-        key: { type: 'Identifier', name: key },
-        value: createLiteralNodeFromValue(val)
-      }))
+      properties: Object.entries(value).map(([key, val]) =>
+        objectProperty(identifier(key), createLiteralNodeFromValue(val)))
     }
   }
 
@@ -92,7 +104,7 @@ export function createLiteralNodeFromValue(value: any): any {
 /**
  * 解析 JSON 或宽松对象 / 数组字面量，解析失败时保留原字符串。
  */
-function parseLooseLiteral(value: string): any {
+function parseLooseLiteral(value: string): unknown {
   try {
     return JSON.parse(value)
   } catch {

@@ -2,16 +2,19 @@
  * defineEmits 宏处理辅助函数。
  */
 
+import type { Node, TSCallSignatureDeclaration, TSFunctionType } from '@babel/types'
 import { logger } from '@/utils/index.js'
 
 /** Emits 定义类型。 */
-export type EmitsDefinition = string[] | Record<string, any>
+type EmitLiteral = string | number | boolean | null | undefined
+type EmitDefinitionValue = EmitLiteral | EmitLiteral[]
+export type EmitsDefinition = string[] | Record<string, EmitDefinitionValue>
 
 /** 事件信息。 */
 export interface EmitInfo {
   name: string
-  payload?: any[] | undefined
-  validator?: Function | undefined
+  payload?: unknown[] | undefined
+  validator?: 'function' | Function | undefined
 }
 
 export {
@@ -28,17 +31,16 @@ export {
 /**
  * 提取 emits 定义。
  */
-export function extractEmitsDefinition(node: any): EmitsDefinition {
+export function extractEmitsDefinition(node: Node): EmitsDefinition {
   if (node.type === 'ArrayExpression') {
     return node.elements
-      .filter((element: any) => element?.type === 'StringLiteral')
-      .map((element: any) => element.value)
+      .flatMap(element => element?.type === 'StringLiteral' ? [element.value] : [])
   }
 
   if (node.type === 'ObjectExpression') {
-    const emits: Record<string, any> = {}
+    const emits: Record<string, EmitDefinitionValue> = {}
 
-    node.properties.forEach((property: any) => {
+    node.properties.forEach(property => {
       if (property.type === 'ObjectProperty') {
         const key = getPropertyKey(property.key)
         const value = extractPropertyValue(property.value)
@@ -55,8 +57,8 @@ export function extractEmitsDefinition(node: any): EmitsDefinition {
 /**
  * 提取 TypeScript emits。
  */
-export function extractTypeScriptEmits(node: any): EmitsDefinition {
-  const emits: Record<string, any> = {}
+export function extractTypeScriptEmits(node: Node): EmitsDefinition {
+  const emits: Record<string, EmitDefinitionValue> = {}
 
   try {
     logger.debug(`解析 TypeScript emits 节点: ${node.type}`)
@@ -66,7 +68,7 @@ export function extractTypeScriptEmits(node: any): EmitsDefinition {
 
       const members = node.type === 'TSInterfaceDeclaration' ? node.body?.body : node.members
       if (members && Array.isArray(members)) {
-        members.forEach((member: any) => {
+        members.forEach(member => {
           if (member.type === 'TSPropertySignature') {
             const key = getPropertyKey(member.key)
             emits[key] = null
@@ -85,7 +87,7 @@ export function extractTypeScriptEmits(node: any): EmitsDefinition {
         logger.debug(`解析函数类型事件: ${eventName}`)
       })
     } else if (node.type === 'TSTypeReference') {
-      const typeName = node.typeName?.name || 'Unknown'
+      const typeName = node.typeName.type === 'Identifier' ? node.typeName.name : 'Unknown'
       logger.warn(`未解析的 TypeScript emits 类型引用: ${typeName}`)
     } else {
       logger.warn(`未支持的 TypeScript emits 类型: ${node.type}`)
@@ -100,9 +102,10 @@ export function extractTypeScriptEmits(node: any): EmitsDefinition {
 /**
  * 从 defineEmits 的 TypeScript 函数签名中提取事件名。
  */
-export function extractEventNamesFromSignature(node: any): string[] {
+export function extractEventNamesFromSignature(node: TSCallSignatureDeclaration | TSFunctionType): string[] {
   const firstParam = node.parameters?.[0]
-  const typeNode = firstParam?.typeAnnotation?.typeAnnotation
+  const annotation = firstParam && 'typeAnnotation' in firstParam ? firstParam.typeAnnotation : undefined
+  const typeNode = annotation?.type === 'TSTypeAnnotation' ? annotation.typeAnnotation : undefined
 
   return extractEventNamesFromTypeNode(typeNode)
 }
@@ -110,7 +113,7 @@ export function extractEventNamesFromSignature(node: any): string[] {
 /**
  * 从事件名参数类型中提取字符串字面量事件。
  */
-export function extractEventNamesFromTypeNode(node: any): string[] {
+export function extractEventNamesFromTypeNode(node: Node | undefined): string[] {
   if (!node) {
     return []
   }
@@ -120,7 +123,7 @@ export function extractEventNamesFromTypeNode(node: any): string[] {
   }
 
   if (node.type === 'TSUnionType') {
-    return node.types.flatMap((item: any) => extractEventNamesFromTypeNode(item))
+    return node.types.flatMap(item => extractEventNamesFromTypeNode(item))
   }
 
   return []
@@ -146,7 +149,7 @@ export function transformToEmitInfos(emits: EmitsDefinition): EmitInfo[] {
 }
 
 /** 获取属性键名。 */
-function getPropertyKey(node: any): string {
+function getPropertyKey(node: Node): string {
   if (node.type === 'Identifier') {
     return node.name
   }
@@ -157,8 +160,8 @@ function getPropertyKey(node: any): string {
 }
 
 /** 提取属性值。 */
-function extractPropertyValue(node: any): any {
-  switch (node.type) {
+function extractPropertyValue(node: Node): EmitDefinitionValue {
+  switch (node?.type) {
     case 'StringLiteral':
     case 'NumericLiteral':
     case 'BooleanLiteral':
@@ -169,15 +172,15 @@ function extractPropertyValue(node: any): any {
     case 'FunctionExpression':
       return 'function'
     case 'ArrayExpression':
-      return node.elements.map((el: any) => extractLiteralValue(el))
+      return node.elements.map(el => extractLiteralValue(el))
     default:
       return undefined
   }
 }
 
 /** 提取字面量值。 */
-function extractLiteralValue(node: any): any {
-  switch (node.type) {
+function extractLiteralValue(node: Node | null): EmitLiteral {
+  switch (node?.type) {
     case 'StringLiteral':
       return node.value
     case 'NumericLiteral':

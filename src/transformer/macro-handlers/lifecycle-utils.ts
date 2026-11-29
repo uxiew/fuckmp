@@ -2,13 +2,14 @@
  * 生命周期宏处理器纯函数工具。
  */
 
+import type { Node, ArrowFunctionExpression, FunctionExpression, MemberExpression, CallExpression, ObjectExpression, ArrayExpression, VariableDeclaration, IfStatement, ForStatement, WhileStatement } from '@babel/types'
 import { LIFECYCLE_MAP } from '@/types/index.js'
 import { logger } from '@/utils/index.js'
 
 /**
  * 从生命周期宏参数中提取可注入到小程序生命周期中的回调代码。
  */
-export function extractLifecycleCallback(node: any): string {
+export function extractLifecycleCallback(node: Node): string {
   if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
     return extractFunctionBody(node)
   }
@@ -110,10 +111,10 @@ function unwrapFunctionBody(source: string): string {
 /**
  * 提取函数体。
  */
-function extractFunctionBody(funcNode: any): string {
+function extractFunctionBody(funcNode: ArrowFunctionExpression | FunctionExpression): string {
   if (funcNode.body.type === 'BlockStatement') {
     return funcNode.body.body
-      .map((stmt: any) => generateStatementCode(stmt))
+      .map((stmt: Node) => generateStatementCode(stmt))
       .join('\n      ')
   }
 
@@ -123,7 +124,7 @@ function extractFunctionBody(funcNode: any): string {
 /**
  * 生成语句代码。
  */
-function generateStatementCode(stmt: any): string {
+function generateStatementCode(stmt: Node): string {
   switch (stmt.type) {
     case 'ExpressionStatement':
       return generateExpressionCode(stmt.expression)
@@ -137,7 +138,7 @@ function generateStatementCode(stmt: any): string {
     case 'ReturnStatement':
       return stmt.argument ? `return ${generateExpressionCode(stmt.argument)}` : 'return'
     case 'BlockStatement':
-      return stmt.body.map((s: any) => generateStatementCode(s)).join('\n      ')
+      return stmt.body.map(s => generateStatementCode(s)).join('\n      ')
     default:
       return `// 未支持的语句类型: ${stmt.type}`
   }
@@ -146,7 +147,7 @@ function generateStatementCode(stmt: any): string {
 /**
  * 生成表达式代码。
  */
-function generateExpressionCode(expr: any): string {
+function generateExpressionCode(expr: Node | null | undefined): string {
   if (!expr) return ''
 
   switch (expr.type) {
@@ -180,11 +181,11 @@ function generateExpressionCode(expr: any): string {
 /**
  * 生成成员表达式代码。
  */
-function generateMemberExpressionCode(expr: any): string {
+function generateMemberExpressionCode(expr: MemberExpression): string {
   const object = generateExpressionCode(expr.object)
   const property = expr.computed
     ? `[${generateExpressionCode(expr.property)}]`
-    : `.${expr.property.name}`
+    : `.${'name' in expr.property ? expr.property.name : undefined}`
 
   return `${object}${property}`
 }
@@ -192,17 +193,17 @@ function generateMemberExpressionCode(expr: any): string {
 /**
  * 生成调用表达式代码。
  */
-function generateCallExpressionCode(expr: any): string {
+function generateCallExpressionCode(expr: CallExpression): string {
   const callee = generateExpressionCode(expr.callee)
-  const args = expr.arguments.map((arg: any) => generateExpressionCode(arg)).join(', ')
+  const args = expr.arguments.map(arg => generateExpressionCode(arg)).join(', ')
   return `${callee}(${args})`
 }
 
 /**
  * 生成对象表达式代码。
  */
-function generateObjectExpressionCode(expr: any): string {
-  const properties = expr.properties.map((prop: any) => {
+function generateObjectExpressionCode(expr: ObjectExpression): string {
+  const properties = expr.properties.map(prop => {
     if (prop.type === 'ObjectProperty') {
       const key = prop.key.type === 'Identifier' ? prop.key.name : generateExpressionCode(prop.key)
       const value = generateExpressionCode(prop.value)
@@ -217,17 +218,17 @@ function generateObjectExpressionCode(expr: any): string {
 /**
  * 生成数组表达式代码。
  */
-function generateArrayExpressionCode(expr: any): string {
-  const elements = expr.elements.map((el: any) => el ? generateExpressionCode(el) : 'null')
+function generateArrayExpressionCode(expr: ArrayExpression): string {
+  const elements = expr.elements.map(el => el ? generateExpressionCode(el) : 'null')
   return `[${elements.join(', ')}]`
 }
 
 /**
  * 生成变量声明。
  */
-function generateVariableDeclaration(stmt: any): string {
-  const declarations = stmt.declarations.map((decl: any) => {
-    const id = decl.id.name
+function generateVariableDeclaration(stmt: VariableDeclaration): string {
+  const declarations = stmt.declarations.map(decl => {
+    const id = decl.id.type === 'Identifier' ? decl.id.name : undefined
     const init = decl.init ? generateExpressionCode(decl.init) : 'undefined'
     return `${id} = ${init}`
   })
@@ -238,7 +239,7 @@ function generateVariableDeclaration(stmt: any): string {
 /**
  * 生成 if 语句。
  */
-function generateIfStatement(stmt: any): string {
+function generateIfStatement(stmt: IfStatement): string {
   const test = generateExpressionCode(stmt.test)
   const consequent = generateStatementCode(stmt.consequent)
   const alternate = stmt.alternate ? generateStatementCode(stmt.alternate) : ''
@@ -253,7 +254,7 @@ function generateIfStatement(stmt: any): string {
 /**
  * 生成循环语句。
  */
-function generateLoopStatement(stmt: any): string {
+function generateLoopStatement(stmt: ForStatement | WhileStatement): string {
   return `// 循环语句暂不支持转换: ${stmt.type}`
 }
 

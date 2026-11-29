@@ -1,6 +1,8 @@
 import * as t from '@babel/types'
 
-import type { SetupStaticValue as StaticValue } from '@/types/compiler.js'
+import type { SetupStaticValue } from '@/types/compiler.js'
+
+export type StaticValue = SetupStaticValue
 
 export function readStaticScriptValue(node: t.Node | null | undefined): StaticValue | undefined {
   if (t.isNullLiteral(node)) return null

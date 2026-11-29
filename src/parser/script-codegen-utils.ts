@@ -4,6 +4,8 @@
  * 这些函数只依赖 AST 节点和可选变量上下文，不持有 ScriptParser 实例状态。
  */
 
+import type { ArrowFunctionExpression, AssignmentExpression, BinaryExpression, CallExpression, ConditionalExpression, FunctionDeclaration, FunctionExpression, LogicalExpression, MemberExpression, NewExpression, Node, TemplateLiteral, UnaryExpression, UpdateExpression } from '@babel/types'
+
 import {
   extractObjectExpressionValue,
   generateArrayExpressionCode,
@@ -20,7 +22,7 @@ import {
   quoteStringLiteral,
   transformVueIdentifier
 } from './script-codegen-node-utils.js'
-import type { ScriptCodegenVariables } from './script-codegen-node-utils.js'
+import type { ScriptArgumentValue, ScriptCodegenVariables } from './script-codegen-node-utils.js'
 import {
   generateBlockStatementCode
 } from './script-codegen-statement-utils.js'
@@ -36,7 +38,7 @@ const statementCodegenContext: ScriptStatementCodegenContext = {
 /**
  * 生成代码字符串（用于函数体等）。
  */
-export function generateCodeString(node: any, variables?: ScriptCodegenVariables): string {
+export function generateCodeString(node: Node, variables?: ScriptCodegenVariables): string {
   switch (node.type) {
     case 'StringLiteral':
       return quoteStringLiteral(node.value)
@@ -86,7 +88,7 @@ export function generateCodeString(node: any, variables?: ScriptCodegenVariables
 /**
  * 提取 AST 参数值。
  */
-export function extractArgumentValue(node: any, variables?: ScriptCodegenVariables): any {
+export function extractArgumentValue(node: Node, variables?: ScriptCodegenVariables): ScriptArgumentValue {
   switch (node.type) {
     case 'StringLiteral':
       return node.value
@@ -101,7 +103,7 @@ export function extractArgumentValue(node: any, variables?: ScriptCodegenVariabl
     case 'ThisExpression':
       return 'this'
     case 'ArrayExpression':
-      return node.elements.map((el: any) => el ? extractArgumentValue(el, variables) : null)
+      return node.elements.map(el => el ? extractArgumentValue(el, variables) : null)
     case 'ObjectExpression':
       return extractObjectExpressionValue(node, extractArgumentValue, variables)
     case 'ArrowFunctionExpression':
@@ -136,7 +138,7 @@ export function extractArgumentValue(node: any, variables?: ScriptCodegenVariabl
   }
 }
 
-function generateFunctionCode(node: any, variables?: ScriptCodegenVariables): string {
+function generateFunctionCode(node: ArrowFunctionExpression | FunctionDeclaration | FunctionExpression, variables?: ScriptCodegenVariables): string {
   const params = generateFunctionParamsCode(node)
 
   if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionDeclaration') {
@@ -149,13 +151,13 @@ function generateFunctionCode(node: any, variables?: ScriptCodegenVariables): st
   return `function(${params}) ${generateBlockStatementCode(node.body, statementCodegenContext, variables)}`
 }
 
-function generateCallExpressionCode(node: any, variables?: ScriptCodegenVariables): string {
+function generateCallExpressionCode(node: CallExpression, variables?: ScriptCodegenVariables): string {
   const callee = extractArgumentValue(node.callee, variables)
 
   // 对于Vue响应式API调用，直接返回参数内容
   if (!variables && typeof callee === 'string' && ['ref', 'reactive', 'computed'].includes(callee)) {
-    if (node.arguments.length > 0) {
-      const arg = node.arguments[0]
+    const arg = node.arguments[0]
+    if (arg) {
       // 对于 computed，如果参数是箭头函数，提取函数体
       if (callee === 'computed' && arg.type === 'ArrowFunctionExpression') {
         if (arg.body.type === 'BlockStatement') {
@@ -171,57 +173,57 @@ function generateCallExpressionCode(node: any, variables?: ScriptCodegenVariable
   // 特殊处理 emit 函数调用
   if (callee === 'this.triggerEvent' || (callee === 'emit' && !variables)) {
     const args = node.arguments
-      .map((arg: any) => generateCodeString(arg, variables))
+      .map(arg => generateCodeString(arg, variables))
       .join(', ')
     return `this.triggerEvent(${args})`
   }
 
   const args = node.arguments
-    .map((arg: any) => generateCodeString(arg, variables))
+    .map(arg => generateCodeString(arg, variables))
     .join(', ')
   return `${callee}(${args})`
 }
 
-function generateNewExpressionCode(node: any, variables?: ScriptCodegenVariables): string {
+function generateNewExpressionCode(node: NewExpression, variables?: ScriptCodegenVariables): string {
   return generateNodeNewExpressionCode(node, extractArgumentValue, variables)
 }
 
-function generateMemberExpressionCode(node: any, variables?: ScriptCodegenVariables): string {
+function generateMemberExpressionCode(node: MemberExpression, variables?: ScriptCodegenVariables): string {
   return generateNodeMemberExpressionCode(node, extractArgumentValue, variables)
 }
 
-function generateConditionalExpressionCode(node: any, variables?: ScriptCodegenVariables): string {
+function generateConditionalExpressionCode(node: ConditionalExpression, variables?: ScriptCodegenVariables): string {
   return generateTernaryExpressionCode(node, generateCodeString, variables)
 }
 
-function generateBinaryExpressionCode(node: any, variables?: ScriptCodegenVariables): string {
+function generateBinaryExpressionCode(node: BinaryExpression, variables?: ScriptCodegenVariables): string {
   return generateInfixExpressionCode(node, generateCodeString, variables)
 }
 
-function generateLogicalExpressionCode(node: any, variables?: ScriptCodegenVariables): string {
+function generateLogicalExpressionCode(node: LogicalExpression, variables?: ScriptCodegenVariables): string {
   return generateInfixExpressionCode(node, generateCodeString, variables)
 }
 
-function generateTemplateLiteral(node: any, variables?: ScriptCodegenVariables): string {
+function generateTemplateLiteral(node: TemplateLiteral, variables?: ScriptCodegenVariables): string {
   return generateTemplateLiteralCode(node, extractArgumentValue, variables)
 }
 
-function generateUpdateExpression(node: any, variables?: ScriptCodegenVariables): string {
+function generateUpdateExpression(node: UpdateExpression, variables?: ScriptCodegenVariables): string {
   return generateNodeUpdateExpressionCode(node, generateCodeString, variables)
 }
 
-function generateAssignmentExpression(node: any, variables?: ScriptCodegenVariables): string {
+function generateAssignmentExpression(node: AssignmentExpression, variables?: ScriptCodegenVariables): string {
   return generateNodeAssignmentExpressionCode(node, generateCodeString, variables)
 }
 
-function generateUnaryExpression(node: any, variables?: ScriptCodegenVariables): string {
+function generateUnaryExpression(node: UnaryExpression, variables?: ScriptCodegenVariables): string {
   return generateNodeUnaryExpressionCode(node, generateCodeString, variables)
 }
 
-function generateNewExpression(node: any, variables?: ScriptCodegenVariables): string {
+function generateNewExpression(node: NewExpression, variables?: ScriptCodegenVariables): string {
   return generateNodeNewExpressionCode(node, generateCodeString, variables)
 }
 
-function generateConditionalExpression(node: any, variables?: ScriptCodegenVariables): string {
+function generateConditionalExpression(node: ConditionalExpression, variables?: ScriptCodegenVariables): string {
   return generateTernaryExpressionCode(node, generateCodeString, variables)
 }
