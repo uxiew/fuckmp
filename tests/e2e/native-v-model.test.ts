@@ -7,6 +7,7 @@ import { join } from 'path'
 import { parse } from '@babel/parser'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import { createTestFile, getTestDir, readTestFile, removeTestFile } from '../setup.js'
+import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
 
 describe('defineModel + v-model 原生闭环', () => {
   let compiler: Vue3MiniprogramCompiler
@@ -97,11 +98,24 @@ const title = ref('initial title')
     expect(pageWxml).toContain('title="{{title}}"')
     expect(pageWxml).toContain('bind:update:title="_handleUpdate_title"')
 
-    // 父页面 update handler 应从 event.detail 回写 setData。
+    // 父页面 update handler 从 event.detail 回写 ref。
     expect(pageJs).toContain('_handleUpdate_content: function(event)')
     expect(pageJs).toContain('_handleUpdate_title: function(event)')
-    expect(pageJs).toContain('content: event.detail')
-    expect(pageJs).toContain('title: event.detail')
+    expect(pageJs).toContain('const value = event.detail')
+    expect(pageJs).toContain('this.content.value = value')
+    expect(pageJs).toContain('this.title.value = value')
+
+    const output = join(getTestDir(), 'output')
+    const child = await loadWeChatRegistration(output, 'components/ModelInput', 'Component')
+    const page = await loadWeChatRegistration(output, 'pages/ModelPage', 'Page')
+    const childInstance = createWeChatInstance(child.options)
+    const pageInstance = createWeChatInstance(page.options)
+    runWeChatLifecycle(childInstance, 'attached')
+    runWeChatLifecycle(pageInstance, 'onLoad')
+    dispatchWeChatEvent(childInstance, child.wxml, 'input', 'input', { value: 'from child' })
+    expect(childInstance.triggerEvent).toHaveBeenCalledWith('update:modelValue', 'from child')
+    dispatchWeChatEvent(pageInstance, page.wxml, 'model-input', 'update:modelValue', 'from child')
+    expect(pageInstance.content.value).toBe('from child')
   })
 
   it('应该把 defineModel tuple 解构与输入修饰符编译为原生 handler', async () => {
@@ -143,5 +157,78 @@ const [count, countModifiers] = defineModel<number>('count', { default: 0 })
     expect(childJs).toContain("this.triggerEvent('update:count', value)")
     expect(childJs).not.toContain('modelModifiers')
     expect(childJs).not.toContain('countModifiers')
+  })
+
+  it.each(['Page', 'Component'] as const)('%s 原生表单绑定写回响应式源并省略不支持的绑定', async register => {
+    const base = register === 'Page' ? 'pages/NativeForm' : 'components/NativeForm'
+    const file = base + '.vue'
+    const path = await createTestFile(file, `<template>
+  <view>
+    <input id="name" v-model="name" />
+    <textarea id="title" v-model.trim="form.title" />
+    <input id="computed" v-model.lazy.trim.number="writable" />
+    <input id="objectRef" v-model="objectRef.title" />
+    <radio-group id="radio" v-model="radio" />
+    <checkbox-group id="checks" v-model="checks" />
+    <picker id="picker" v-model.number="picker" />
+    <switch id="switch" v-model="enabled" />
+    <slider id="slider" v-model="slider" />
+    <input id="invalid" v-model="readonlyValue" />
+    <input id="unknown" v-model="unbound.title" />
+    <input id="modifier" v-model.extra="name" />
+    <input v-for="name in names" id="scoped" v-model="name.title" />
+  </view>
+</template>
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+const name = ref('')
+const names = ref([{ title: '' }])
+const form = reactive({ title: '' })
+const objectRef = ref({ title: '' })
+const number = ref(1)
+const radio = ref('')
+const checks = ref([])
+const picker = ref(0)
+const enabled = ref(false)
+const slider = ref(0)
+const readonlyValue = computed(() => name.value)
+const writable = computed({ get: () => number.value * 2, set: value => { number.value = value / 2 } })
+const hits = ref(0)
+watch(name, () => { hits.value++ })
+</script>`)
+    testFiles.push(file)
+    const warnings: Array<{ file: string; message: string; line?: number }> = []
+    await compiler.compileFile(path, warnings)
+    expect(warnings.filter(warning => warning.message.includes('v-model')).map(warning => [warning.file, warning.line]))
+      .toEqual([12, 13, 14, 15].map(line => [path, line]))
+
+    const { options, wxml } = await loadWeChatRegistration(join(getTestDir(), 'output'), base, register)
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    runWeChatLifecycle(instance, register === 'Page' ? 'onLoad' : 'attached')
+    const handlers = [...wxml.matchAll(/\bbind[^=\s]*="([^"]+)"/g)].map(match => match[1]!)
+    expect(handlers).toHaveLength(9)
+    for (const handler of handlers) expect(typeof instance[handler]).toBe('function')
+    expect(wxml).toContain('checked="{{enabled}}"')
+
+    const matrix = [
+      ['name', 'input', 'Alice'],
+      ['title', 'input', '  new title  '],
+      ['computed', 'blur', '  42  '],
+      ['objectRef', 'input', 'new object title'],
+      ['radio', 'change', 'b'],
+      ['checks', 'change', ['a', 'c']],
+      ['picker', 'change', '2'],
+      ['switch', 'change', true],
+      ['slider', 'change', 80]
+    ] as const
+    for (const [id, event, value] of matrix) dispatchWeChatEvent(instance, wxml, '#' + id, event, { value })
+    await flushWeChatWatchers()
+    expect(instance.data).toMatchObject({
+      name: 'Alice', form: { title: 'new title' }, writable: 42, number: 21,
+      objectRef: { title: 'new object title' }, radio: 'b', checks: ['a', 'c'], picker: 2,
+      enabled: true, slider: 80, readonlyValue: 'Alice', hits: 1
+    })
+    expect(setData.mock.calls.map(([patch]) => patch)).toContainEqual({ 'form.title': 'new title' })
   })
 })

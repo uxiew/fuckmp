@@ -21,9 +21,9 @@ describe('runtime reactivity codegen utils', () => {
 
     expect(code).toContain('function reactive(obj, context, name)')
     expect(code).toContain('const proxyCache = new WeakMap()')
-    expect(code).toContain("? `${key}.${[...path, prop].join('.')}`")
-    expect(code).toContain('context.setData({ [fullPath]: newValue })')
-    expect(code).toContain('context.setData({ [fullPath]: undefined })')
+    expect(code).toContain('[key, ...path, prop]')
+    expect(code).toContain("context.setData({ [segments.join('.')]: toNativeSetupData(value) })")
+    expect(code).toContain('publishMutation(undefined, target)')
   })
 
   it('生成 computed runtime 代码片段并保留只读和循环依赖保护', () => {

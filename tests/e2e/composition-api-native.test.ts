@@ -27,6 +27,71 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
+it.each(['ref', 'reactive'] as const)('%s 发布删除后的父对象，并对结构性数组操作只发布一次', async kind => {
+  const path = 'pages/collections/index'
+  const source = kind === 'ref' ? 'state.value' : 'state'
+  const { result, output } = await createTempProject({
+    'app.vue': '<template><view /></template>',
+    [path + '.vue']: `<template><view>{{ items }}{{ summary }}</view></template>
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+const state = ${kind}({ list: [3, 1, 2], form: { keep: 1, deep: { b: 2 } }, rows: [{ id: 1 }, { id: 2 }] })
+const summary = computed(() => ${source}.list.join(',') + ':' + (${source}.form.deep?.b ?? '-'))
+const items = computed(() => ${source}.rows)
+const hits = ref(0)
+watch(summary, () => { hits.value++ }, { flush: 'sync' })
+function push() { ${source}.list.push(4, 5) }
+function pop() { ${source}.list.pop() }
+function splice() { ${source}.list.splice(1, 2, 8) }
+function sort() { ${source}.list.sort((a, b) => a - b) }
+function reverse() { ${source}.list.reverse() }
+function shift() { ${source}.list.shift() }
+function unshift() { ${source}.list.unshift(1, 2) }
+function fill() { ${source}.list.fill(7, 1, 3) }
+function copyWithin() { ${source}.list.copyWithin(2, 0, 2) }
+function truncate() { ${source}.list.length = 0 }
+function remove() { delete ${source}.form.deep }
+function moveAndEdit() {
+  const first = ${source}.rows[0]
+  ${source}.rows.reverse()
+  first.id = 3
+}
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const { options } = await loadWeChatRegistration(output, path, 'Page')
+  const instance = createWeChatInstance(options)
+  const setData = instance.setData
+  const applyPatch = setData.getMockImplementation()!
+  setData.mockImplementation(patch => applyPatch(JSON.parse(JSON.stringify(patch))))
+  runWeChatLifecycle(instance, 'onLoad')
+  const operations = [
+    ['push', [3, 1, 2, 4, 5]], ['pop', [3, 1, 2, 4]], ['splice', [3, 8, 4]],
+    ['sort', [3, 4, 8]], ['reverse', [8, 4, 3]], ['shift', [4, 3]],
+    ['unshift', [1, 2, 4, 3]], ['fill', [1, 7, 7, 3]], ['copyWithin', [1, 7, 1, 7]],
+    ['truncate', []]
+  ] as const
+  const sourcePatches = () => setData.mock.calls.map(([patch]) => patch)
+    .filter(patch => Object.keys(patch).some(key => key.startsWith('state.')))
+  for (const [method, list] of operations) {
+    setData.mockClear()
+    instance[method]()
+    expect(sourcePatches(), method).toEqual([{ 'state.list': list }])
+    expect(instance.data.summary).toBe(list.join(',') + ':2')
+  }
+  setData.mockClear()
+  instance.remove()
+  expect(sourcePatches()).toEqual([{ 'state.form': { keep: 1 } }])
+  expect(instance.data.state.form).not.toHaveProperty('deep')
+  expect(instance.data.summary).toBe(':-')
+  expect(instance.data.hits).toBe(operations.length + 1)
+  setData.mockClear()
+  instance.moveAndEdit()
+  expect(sourcePatches()).toEqual([{ 'state.rows': [{ id: 2 }, { id: 1 }] }, { 'state.rows.1.id': 3 }])
+  expect(instance.data.items).toEqual([{ id: 2 }, { id: 3 }])
+})
+
 async function createTempProject(files: Record<string, string>) {
   const root = await mkdtemp(join(tmpdir(), 'fuckmp-composition-api-'))
   dirs.push(root)
@@ -599,7 +664,7 @@ function replace() { const old = form.value; form.value = { name: 'c', deep: { n
       const scenarios = [
         ['rename', [{ 'form.name': 'b' }, { summary: 'b11' }, { hits: 1 }]],
         ['nested', [{ 'form.deep.n': 3 }, { summary: 'b31' }, { hits: 2 }]],
-        ['push', [{ 'list.1': 2 }, { summary: 'b32' }, { hits: 3 }]],
+        ['push', [{ list: [1, 2] }, { summary: 'b32' }, { hits: 3 }]],
         ['shallowEdit', []],
         ['shallowReplace', [{ shallow: { name: 'c' } }, { shallowName: 'c' }]],
         ['aliasWrite', [{ 'state.x': 2 }, { 'state.y': 4 }, { 'state.user.name': 'b' }, { aliased: '6b' }]],

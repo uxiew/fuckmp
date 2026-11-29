@@ -131,7 +131,7 @@ describe('运行时 Proxy 响应式系统验证', () => {
     expect(runtimeCode).toContain('_dirty')
 
     // 验证包含条件更新（只在值真正改变时更新）
-    expect(runtimeCode).toContain('if (newValue !== oldValue)')
+    expect(runtimeCode).toContain('!Object.is(target[prop], oldValue)')
     expect(runtimeCode).toContain('const oldValue = target._value;')
 
     // 验证包含 Reflect API 的使用（更好的性能）
@@ -143,7 +143,7 @@ describe('运行时 Proxy 响应式系统验证', () => {
   it('应该正确处理 setData 集成', () => {
     // 验证所有响应式方法都正确集成了 setData
     expect(runtimeCode).toContain('target._context.setData({ [target._key]: toNativeSetupData(newValue) });')
-    expect(runtimeCode).toContain('context.setData({ [fullPath]: newValue });')
+    expect(runtimeCode).toContain("context.setData({ [segments.join('.')]: toNativeSetupData(value) });")
     expect(runtimeCode).toContain('target._context.setData({ [target._key]: _value });')
 
     // 验证初始化时也调用 setData
@@ -151,7 +151,7 @@ describe('运行时 Proxy 响应式系统验证', () => {
     expect(runtimeCode).toContain('context.setData({ [key]: toNativeSetupData(obj) });')
 
     // 验证删除属性时的 setData 处理
-    expect(runtimeCode).toContain('context.setData({ [fullPath]: undefined });')
+    expect(runtimeCode).toContain('publishMutation(undefined, target)')
   })
 
   it('应该包含完整的元数据支持', () => {

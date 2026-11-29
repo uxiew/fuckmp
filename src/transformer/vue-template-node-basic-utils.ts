@@ -108,13 +108,12 @@ function isStaticDatasetLiteral(value: string): boolean {
 export function transformVueTemplateComponentVModel(
   expression: string,
   result: TemplateTransformResult,
-  modelArg?: string
+  modelArg?: string,
+  handlerName = `_handleUpdate_${expression.replace(/\./g, '_')}`
 ): string[] {
   const propName = modelArg || 'modelValue'
   const attrName = propName === 'modelValue' ? 'model-value' : toKebabCase(propName)
   const updateEvent = propName === 'modelValue' ? 'update:modelValue' : `update:${propName}`
-  const handlerName = `_handleUpdate_${expression.replace(/\./g, '_')}`
-
   result.eventHandlers.set(handlerName, handlerName)
 
   return [

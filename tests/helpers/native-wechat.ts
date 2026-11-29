@@ -64,7 +64,7 @@ export function flushWeChatWatchers(): Promise<void> {
 export function dispatchWeChatEvent(instance: any, wxml: string, selector: string, type: string, detail?: unknown) {
   const element = parse(wxml).querySelector(selector)
   if (!element) throw new Error(`Missing event target: ${selector}`)
-  const handler = ['bind:', 'catch:', 'capture-bind:', 'capture-catch:']
+  const handler = ['bind:', 'bind', 'catch:', 'catch', 'capture-bind:', 'capture-catch:']
     .map(prefix => element.getAttribute(prefix + type)).find(Boolean)
   if (!handler) throw new Error(`Missing ${type} binding: ${selector}`)
   const dataset = Object.fromEntries(Object.entries(element.attributes).flatMap(([key, value]) => {

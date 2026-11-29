@@ -62,7 +62,7 @@ export class VueTemplateTransformer {
       } else {
         // 如果没有 AST，回退到字符串处理
         logger.warn(`无法获取 AST，使用字符串处理: ${context.filename}`)
-        result.wxml = transformVueTemplateFallbackString(parseResult.source)
+        result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
       }
 
       // 收集组件信息
@@ -89,12 +89,13 @@ export class VueTemplateTransformer {
     logger.warn(`使用完全回退处理: ${context.filename}`)
 
     const result: TemplateTransformResult = {
-      wxml: transformVueTemplateFallbackString(parseResult.source),
+      wxml: '',
       components: new Set(),
       eventHandlers: new Map(),
       customEventHandlers: new Set()
     }
 
+    result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
     return result
   }
 }

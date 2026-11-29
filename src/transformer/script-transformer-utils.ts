@@ -203,6 +203,7 @@ export function applyDefineModelVariable(variable: VariableInfo, context: Transf
     default: modelInfo.default,
     required: Boolean(modelInfo.required)
   }
+  if (variable.name !== propName) (context.propAliases ??= new Map()).set(variable.name, propName)
 
   const updateEvent = `update:${propName}`
   if (!context.emits.includes(updateEvent)) {

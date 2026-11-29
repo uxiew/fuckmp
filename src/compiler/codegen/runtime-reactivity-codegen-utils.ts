@@ -51,10 +51,7 @@ function createRefProxy(value, context, name, shallow) {
   let rawValue = value;
   function wrap(raw) {
     if (shallow || !isRefProxyTarget(raw)) return raw;
-    const proxy = createReactiveDataProxy(raw, context, key, (source, path) =>
-      target._value === proxy && path.reduce((parent, segment) => parent?.[segment], raw) === source,
-      isRefProxyTarget
-    );
+    const proxy = createReactiveDataProxy(raw, context, key, () => target._value === proxy, isRefProxyTarget);
     return proxy;
   }
   target._value = wrap(value);
@@ -124,51 +121,88 @@ function createRefProxy(value, context, name, shallow) {
 export function generateReactiveRuntimeCode(): string {
   return `
 // 创建 reactive (优化的 Proxy 实现)
+const reactiveArrayMutators = new Set([
+  'push', 'pop', 'splice', 'sort', 'reverse', 'shift', 'unshift', 'fill', 'copyWithin'
+]);
+
 function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
   canProxy = value => value && typeof value === 'object' && !(value instanceof Date)) {
   const proxyCache = new WeakMap();
+  const rawValues = new WeakMap();
 
-  function createProxy(target, path = []) {
+  function createProxy(target, getPath = () => []) {
     if (!canProxy(target)) return target;
 
     if (proxyCache.has(target)) {
       return proxyCache.get(target);
     }
 
+    const array = Array.isArray(target);
+    const mutations = new Map();
+    let mutationDepth = 0;
+    let arrayChanged = false;
+    function publish(prop, value) {
+      if (!isCurrent() || typeof context?.setData !== 'function') return;
+      const path = getPath();
+      if (!path) return;
+      const segments = prop === undefined ? [key, ...path] : [key, ...path, prop];
+      context.setData({ [segments.join('.')]: toNativeSetupData(value) });
+    }
+    function publishMutation(prop, value) {
+      if (mutationDepth) arrayChanged = true;
+      else if (prop === undefined || (array && prop === 'length')) publish(undefined, target);
+      else publish(prop, value);
+    }
+
     const proxy = new Proxy(target, {
       get(target, prop) {
         const value = target[prop];
+        if (array && reactiveArrayMutators.has(prop) && typeof value === 'function') {
+          const previous = mutations.get(prop);
+          if (previous?.method === value) return previous.wrapper;
+          const wrapper = function() {
+            if (this !== proxy) return Reflect.apply(value, this, arguments);
+            mutationDepth++;
+            try {
+              return Reflect.apply(value, proxy, arguments);
+            } finally {
+              if (--mutationDepth === 0 && arrayChanged) {
+                arrayChanged = false;
+                publish(undefined, target);
+              }
+            }
+          };
+          mutations.set(prop, { method: value, wrapper });
+          return wrapper;
+        }
         if (typeof prop === 'string' && canProxy(value)) {
-          return createProxy(value, [...path, prop]);
+          return createProxy(value, () => {
+            const path = getPath();
+            if (!path) return null;
+            if (target[prop] === value) return [...path, prop];
+            if (!array || !/^(0|[1-9]\\d*)$/.test(prop)) return null;
+            const index = Array.prototype.indexOf.call(target, value);
+            return index === -1 ? null : [...path, String(index)];
+          });
         }
         return value;
       },
       set(target, prop, newValue) {
-        if (typeof prop === 'string') {
-          const oldValue = target[prop];
-          if (newValue !== oldValue) {
-            target[prop] = newValue;
-            if (context && typeof context.setData === 'function' && isCurrent(target, path)) {
-              const fullPath = path.length > 0
-                ? \`\${key}.\${[...path, prop].join('.')}\`
-                : \`\${key}.\${prop}\`;
-              context.setData({ [fullPath]: newValue });
-            }
-          }
+        if (typeof prop !== 'string') return true;
+        const oldValue = target[prop];
+        const existed = Object.prototype.hasOwnProperty.call(target, prop);
+        const rawValue = rawValues.get(newValue) ?? newValue;
+        if (!Reflect.set(target, prop, rawValue)) return false;
+        if (!existed || !Object.is(target[prop], oldValue)) {
+          publishMutation(prop, target[prop]);
         }
         return true;
       },
       deleteProperty(target, prop) {
-        if (prop in target) {
-          delete target[prop];
-          if (context && typeof context.setData === 'function' && isCurrent(target, path)) {
-            const fullPath = path.length > 0
-              ? \`\${key}.\${[...path, prop].join('.')}\`
-              : \`\${key}.\${prop}\`;
-            context.setData({ [fullPath]: undefined });
-          }
-        }
-        return Reflect.deleteProperty(target, prop);
+        const existed = Object.prototype.hasOwnProperty.call(target, prop);
+        if (!Reflect.deleteProperty(target, prop)) return false;
+        if (existed && typeof prop === 'string') publishMutation(undefined, target);
+        return true;
       },
       ownKeys(target) {
         return Reflect.ownKeys(target);
@@ -179,6 +213,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     });
 
     proxyCache.set(target, proxy);
+    rawValues.set(proxy, target);
     return proxy;
   }
 

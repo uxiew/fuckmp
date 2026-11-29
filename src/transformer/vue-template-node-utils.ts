@@ -7,7 +7,7 @@
 import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
-import type { TemplateTransformResult } from './template-transformer.js'
+import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
 import type { TransformContext } from '@/types/index.js'
 import { applyPropAccessMappingsToTemplate } from './prop-access-mapping.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
@@ -235,16 +235,16 @@ export function transformVueTemplateVModel(
   result: TemplateTransformResult,
   modifiers: string[] = [],
   elementType?: string,
-  modelArg?: string
+  modelArg?: string,
+  target: NativeModelHandler['target'] = 'ref'
 ): string[] {
-  if (isCustomComponentTag(elementType)) {
-    return transformVueTemplateComponentVModel(expression, result, modelArg)
-  }
-
+  const custom = isCustomComponentTag(elementType)
   let handlerPrefix = '_handleInput'
-  let eventType = 'bindinput'
+  let eventType = modifiers.includes('lazy') ? 'bindblur' : 'bindinput'
 
-  if (elementType === 'radio-group') {
+  if (custom) {
+    handlerPrefix = '_handleUpdate'
+  } else if (elementType === 'radio-group') {
     handlerPrefix = '_handleRadio'
     eventType = 'bindchange'
   } else if (elementType === 'checkbox-group') {
@@ -253,17 +253,32 @@ export function transformVueTemplateVModel(
   } else if (elementType === 'picker') {
     handlerPrefix = '_handlePicker'
     eventType = 'bindchange'
+  } else if (elementType === 'switch' || elementType === 'slider') {
+    eventType = 'bindchange'
   } else if (modifiers.includes('number')) {
     handlerPrefix = '_handleNumberInput'
   } else if (modifiers.includes('trim')) {
     handlerPrefix = '_handleTrimInput'
   }
 
-  const inputHandler = `${handlerPrefix}_${expression.replace(/\./g, '_')}`
+  const binding = { path: expression, target, detailValue: !custom,
+    trim: modifiers.includes('trim'), number: modifiers.includes('number') }
+  const handlers = result.modelHandlers ??= new Map()
+  const base = `${handlerPrefix}_${expression.replace(/\./g, '_')}`
+  let inputHandler = base
+  for (let suffix = 2; result.eventHandlers.has(inputHandler); suffix++) {
+    const existing = handlers.get(inputHandler)
+    if (existing && existing.path === binding.path && existing.target === target &&
+      existing.detailValue === binding.detailValue && existing.trim === binding.trim &&
+      existing.number === binding.number) break
+    inputHandler = `${base}_${suffix}`
+  }
+  handlers.set(inputHandler, binding)
+  if (custom) return transformVueTemplateComponentVModel(expression, result, modelArg, inputHandler)
   result.eventHandlers.set(inputHandler, inputHandler)
 
   return [
-    `value="{{${expression}}}"`,
+    `${elementType === 'switch' ? 'checked' : 'value'}="{{${expression}}}"`,
     `${eventType}="${inputHandler}"`
   ]
 }
@@ -271,10 +286,15 @@ export function transformVueTemplateVModel(
 /**
  * 在 Vue 模板 AST 不可用时执行保守字符串回退转换。
  */
-export function transformVueTemplateFallbackString(source: string): string {
+export function transformVueTemplateFallbackString(source: string, result: TemplateTransformResult): string {
   logger.warn(`使用字符串回退处理`)
 
   let wxml = source
+  wxml = wxml.replace(/\sv-model(?=[:.\s=/>])[^\s=/>]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g, (match, offset: number) => {
+    const line = source.slice(0, offset + match.indexOf('v-model')).split('\n').length
+    ;(result.modelWarnings ??= []).push({ message: '模板降级: 无法分析 v-model 绑定', line })
+    return ''
+  })
 
   const tagReplacements = [
     ['<div', '<view'],

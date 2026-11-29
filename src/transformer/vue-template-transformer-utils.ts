@@ -7,7 +7,7 @@ import { isExpression, type Expression } from '@babel/types'
 import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
-import type { TemplateTransformResult } from './template-transformer.js'
+import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
 import {
   extractVueTemplateExpression,
   extractWxmlTemplateExpression,
@@ -35,9 +35,11 @@ export type VueTemplateChildRenderer = (node: VueTemplateNode) => string
 export function transformVueTemplateASTNode(
   node: VueTemplateNode,
   result: TemplateTransformResult,
-  context: TransformContext
+  context: TransformContext,
+  scopedNames: ReadonlySet<string> = new Set()
 ): string {
   if (!node) return ''
+  const renderChild = (child: VueTemplateNode) => transformVueTemplateASTNode(child, result, context, scopedNames)
 
   switch (node.type) {
     case 1: // ELEMENT
@@ -45,7 +47,8 @@ export function transformVueTemplateASTNode(
         node,
         result,
         context,
-        child => transformVueTemplateASTNode(child, result, context)
+        renderChild,
+        scopedNames
       )
     case 2: // TEXT
       return transformVueTemplateTextNode(node)
@@ -58,32 +61,38 @@ export function transformVueTemplateASTNode(
           if (typeof child === 'string') {
             return child === ' + ' ? '' : child
           }
-          return typeof child === 'symbol' ? '' : transformVueTemplateASTNode(child, result, context)
+          return typeof child === 'symbol' ? '' : renderChild(child)
         }).join('')
       }
       return ''
     case 12: // TEXT_CALL - compileTemplate 包装的文本节点
       if (node.content) {
-        return transformVueTemplateASTNode(node.content, result, context)
+        return renderChild(node.content)
       }
       return ''
     case 9: // IF
       return transformVueTemplateIfNode(
         node,
         context,
-        child => transformVueTemplateASTNode(child, result, context)
+        renderChild
       )
-    case 11: // FOR
+    case 11: { // FOR
+      const names = new Set(scopedNames)
+      for (const alias of [node.valueAlias, node.keyAlias]) {
+        const name = alias?.loc?.source ?? getSimpleVueExpression(alias)
+        if (name) names.add(name)
+      }
       return transformVueTemplateForNode(
         node,
         context,
-        child => transformVueTemplateASTNode(child, result, context)
+        child => transformVueTemplateASTNode(child, result, context, names)
       )
+    }
     case 3: // COMMENT
       return ''
     case 0: // ROOT
     case 10: // IF_BRANCH
-      return node.children.map(child => transformVueTemplateASTNode(child, result, context)).join('')
+      return node.children.map(renderChild).join('')
     default:
       return ''
   }
@@ -182,7 +191,8 @@ export function transformVueTemplateElementNode(
   node: VueTemplateElement,
   result: TemplateTransformResult,
   context: TransformContext,
-  renderChild: VueTemplateChildRenderer
+  renderChild: VueTemplateChildRenderer,
+  scopedNames?: ReadonlySet<string>
 ): string {
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
@@ -193,7 +203,7 @@ export function transformVueTemplateElementNode(
   }
 
   const tagName = transformVueTemplateTagName(node.tag)
-  const attributes = transformVueTemplateElementProps(node.props || [], result, context, node.tag)
+  const attributes = transformVueTemplateElementProps(node.props || [], result, context, node.tag, scopedNames)
   const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
   const children = html?.type === 7 && html.exp
     ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
@@ -232,7 +242,8 @@ export function transformVueTemplateElementProps(
   props: VueTemplateProp[],
   result: TemplateTransformResult,
   context: TransformContext,
-  tagName?: string
+  tagName?: string,
+  scopedNames?: ReadonlySet<string>
 ): string {
   const attrs: string[] = []
   let staticClass = ''
@@ -270,7 +281,7 @@ export function transformVueTemplateElementProps(
         return
       }
 
-      const transformed = transformVueTemplateDirective(prop, result, context, tagName)
+      const transformed = transformVueTemplateDirective(prop, result, context, tagName, scopedNames)
       if (Array.isArray(transformed)) {
         attrs.push(...transformed)
       } else if (transformed) {
@@ -301,7 +312,8 @@ export function transformVueTemplateDirective(
   directive: VueTemplateDirective,
   result: TemplateTransformResult,
   context: TransformContext,
-  tagName?: string
+  tagName?: string,
+  scopedNames?: ReadonlySet<string>
 ): string | string[] | null {
   const name = directive.name
   const arg = resolveStaticDirectiveArgument(directive.arg)
@@ -310,6 +322,7 @@ export function transformVueTemplateDirective(
     : ''
 
   if (isDynamicDirectiveArgument(directive.arg) && !arg && ['bind', 'on', 'model'].includes(name)) {
+    if (name === 'model') return warnModel(result, directive, '不支持动态参数')
     recordUnsupportedTemplateFeatures(context, `dynamic v-${name} argument`)
     return null
   }
@@ -360,11 +373,20 @@ export function transformVueTemplateDirective(
 
     case 'model': {
       const modifiers = (directive.modifiers || []).map(readModifier)
-      if (!/^[\w$]+(?:\.[\w$]+)*$/.test(exp) || exp === 'null') {
-        recordUnsupportedTemplateFeatures(context, 'non-native v-model target')
-        return null
+      const custom = isCustomComponentTag(tagName)
+      const textInput = tagName === 'input' || tagName === 'textarea'
+      if (!custom && !textInput && !['radio-group', 'checkbox-group', 'picker', 'switch', 'slider'].includes(tagName ?? '')) {
+        return warnModel(result, directive, `不支持标签 <${tagName}>`)
       }
-      return transformVueTemplateVModel(exp, result, modifiers, tagName, arg)
+      if ((!custom && arg) || modifiers.some(modifier => !['trim', 'number'].includes(modifier) &&
+        !(textInput && modifier === 'lazy'))) {
+        return warnModel(result, directive, '不支持此参数或修饰符')
+      }
+      const rawRoot = (directive.exp?.loc?.source ?? getSimpleVueExpression(directive.exp))?.trim().split(/[.\s]/)[0]
+      const target = rawRoot && !scopedNames?.has(rawRoot) ? resolveModelTarget(exp, context) : undefined
+      if (!target) return warnModel(result, directive, '目标不是可写的原生数据路径')
+      if (custom && arg && !/^[\w-]+$/.test(arg)) return warnModel(result, directive, '不支持此参数')
+      return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, target)
     }
 
     case 'html':
@@ -378,6 +400,22 @@ export function transformVueTemplateDirective(
       recordUnsupportedTemplateFeatures(context, `v-${name}`)
       return null
   }
+}
+
+function warnModel(result: TemplateTransformResult, directive: VueTemplateDirective, reason: string): null {
+  (result.modelWarnings ??= []).push({ message: `模板降级: v-model ${reason}`, line: directive.loc?.start.line ?? 1 })
+  return null
+}
+
+function resolveModelTarget(path: string, context: TransformContext): NativeModelHandler['target'] | undefined {
+  if (!/^[a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*$/.test(path)) return undefined
+  const [root, member] = path.split('.')
+  if (!root) return undefined
+  const type = context.reactiveVariables?.get(root)?.type
+  if (type === 'ref' || (type === 'reactive' && member)) return type
+  if (type === 'computed' && !member && context.computed[root]?.setter) return type
+  if (!member && Object.hasOwn(context.props, root) && context.emits.includes(`update:${root}`)) return 'model'
+  return undefined
 }
 
 function readModifier(modifier: string | { content: string }): string {

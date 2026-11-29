@@ -8,63 +8,24 @@ import type { TransformContext } from '@/types/compiler.js'
 /**
  * 生成页面模板派生的事件处理器。
  */
-export function generatePageTemplateHandlers(templateResult?: TemplateTransformResult): Record<string, string> {
+export function generateNativeModelHandlers(templateResult?: TemplateTransformResult): Record<string, string> {
   const handlers: Record<string, string> = {}
 
-  templateResult?.eventHandlers.forEach((_handlerCode, handlerName) => {
-    if (!handlerName.startsWith('_handleUpdate_')) {
-      return
-    }
-
-    const fieldName = handlerName.replace('_handleUpdate_', '')
+  templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number }, handlerName) => {
+    const [root, ...segments] = path.split('.')
+    const write = target === 'model'
+      ? `this.setData({ ${path}: value })
+    this.triggerEvent('update:${path}', value)`
+      : `this.${target === 'reactive' ? path : [root, 'value', ...segments].join('.')} = value`
     handlers[handlerName] = `function(event) {
-    this.setData({
-      ${fieldName}: event.detail
-    })
-    this._updateComputed()
+    ${trim || number ? 'let' : 'const'} value = event.detail${detailValue ? '.value' : ''}${trim ? `
+    if (typeof value === 'string') value = value.trim()` : ''}${number ? `
+    if (typeof value === 'string') {
+      const parsed = parseFloat(value)
+      if (!Number.isNaN(parsed)) value = parsed
+    }` : ''}
+    ${write}
   }`
-  })
-
-  return handlers
-}
-
-/**
- * 生成组件模板派生的事件处理器。
- */
-export function generateComponentTemplateHandlers(
-  templateResult: TemplateTransformResult | undefined,
-  emits: string[] = []
-): Record<string, string> {
-  const handlers: Record<string, string> = {}
-
-  templateResult?.eventHandlers.forEach((handlerCode, handlerName) => {
-    if (handlerName.startsWith('_handleInput_')) {
-      const fieldName = handlerName.replace('_handleInput_', '')
-      handlers[handlerName] = generateInputHandler(fieldName, 'event.detail.value', emits)
-    } else if (handlerName.startsWith('_handleNumberInput_')) {
-      const fieldName = handlerName.replace('_handleNumberInput_', '')
-      handlers[handlerName] = generateInputHandler(fieldName, 'parseFloat(event.detail.value) || 0', emits)
-    } else if (handlerName.startsWith('_handleTrimInput_')) {
-      const fieldName = handlerName.replace('_handleTrimInput_', '')
-      handlers[handlerName] = generateInputHandler(fieldName, 'event.detail.value.trim()', emits)
-    } else if (handlerName.startsWith('_handleRadio_')) {
-      const fieldName = handlerName.replace('_handleRadio_', '')
-      handlers[handlerName] = generateInputHandler(fieldName, 'event.detail.value', emits)
-    } else if (handlerName.startsWith('_handleCheckbox_')) {
-      const fieldName = handlerName.replace('_handleCheckbox_', '')
-      handlers[handlerName] = generateInputHandler(fieldName, 'event.detail.value', emits)
-    } else if (handlerName.startsWith('_handlePicker_')) {
-      const fieldName = handlerName.replace('_handlePicker_', '')
-      handlers[handlerName] = generateInputHandler(fieldName, 'event.detail.value', emits)
-    } else if (handlerName.startsWith('_handleUpdate_')) {
-      const fieldName = handlerName.replace('_handleUpdate_', '')
-      handlers[handlerName] = `function(event) {
-    this.setData({
-      ${fieldName}: event.detail
-    })
-    this._updateComputed()
-  }`
-    }
   })
 
   return handlers
@@ -122,29 +83,4 @@ export function generateComputedRuntimeMethods(computed: TransformContext['compu
   }`
 
   return methods
-}
-
-/**
- * 生成单个输入类处理器。
- */
-function generateInputHandler(fieldName: string, valueExpression: string, emits: string[]): string {
-  return `function(event) {
-    const value = ${valueExpression}
-    this.setData({
-      ${fieldName}: value
-    })${generateModelTrigger(fieldName, emits)}
-    this._updateComputed()
-  }`
-}
-
-/**
- * 为 defineModel 对应输入处理器补充 update:* 事件。
- */
-function generateModelTrigger(fieldName: string, emits: string[]): string {
-  const eventName = `update:${fieldName}`
-  if (!emits.includes(eventName)) {
-    return ''
-  }
-
-  return `\n    this.triggerEvent('${eventName}', value)`
 }

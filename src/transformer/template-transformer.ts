@@ -42,6 +42,16 @@ export interface TemplateTransformResult {
   /** 绑定在自定义组件上的直传事件处理方法，payload 来自微信原生 event.detail */
   customEventHandlers?: Set<string>
   datasetEventHandlers?: Set<string>
+  modelHandlers?: Map<string, NativeModelHandler>
+  modelWarnings?: Array<{ message: string; line: number }>
+}
+
+export interface NativeModelHandler {
+  path: string
+  target: 'ref' | 'reactive' | 'computed' | 'model'
+  detailValue: boolean
+  trim: boolean
+  number: boolean
 }
 
 /**
