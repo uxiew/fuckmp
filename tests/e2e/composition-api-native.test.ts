@@ -30,6 +30,133 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
+it('静态展开 composable 的具名函数、局部调用与作用域遮蔽', async () => {
+  const path = 'pages/composable-functions/index'
+  const { result, output } = await createTempProject({
+    [path + '.vue']: `<template><view>{{ first }} {{ second }}</view></template>
+<script setup>
+import { ref } from 'vue'
+function useCounter(seed) {
+  function increment(count) { add(count + seed) }
+  const count = ref(seed)
+  function add(step) { count.value += step }
+  return { count, increment }
+}
+const { count: first, increment: incrementFirst } = useCounter(2)
+const { count: second, increment: incrementSecond } = useCounter(5)
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const { options, js } = await loadWeChatRegistration(output, path, 'Page')
+  expect(js).not.toContain('useCounter')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  instance.incrementFirst(1)
+  instance.incrementSecond(2)
+  await flushWeChatWatchers()
+  expect(instance.data).toMatchObject({ first: 5, second: 12 })
+  expect(instance.viewData).toEqual(instance.data)
+})
+
+it('为注入值不能直接作为 watch 源报告原因、文件和行号', async () => {
+  const path = 'pages/injected-watch/index'
+  const { result, output } = await createTempProject({
+    [path + '.vue']: `<template><view>{{ injected }}</view></template>
+<script setup>
+import { inject, watch as observe } from 'vue'
+const injected = inject('theme', 'light')
+observe(injected, () => console.log('unsupported injected watch'))
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([expect.objectContaining({
+    file: expect.stringMatching(/pages\/injected-watch\/index\.vue$/),
+    line: 5,
+    message: expect.stringContaining('原生 inject 读取的是透传值，不是可订阅的 ref 或 reactive 对象')
+  })])
+  const { js } = await loadWeChatRegistration(output, path, 'Page')
+  expect(js).not.toContain('unsupported injected watch')
+})
+
+it('deep watcher 观察同一 flush 内的加键再删键，不影响浅监听或其他对象', async () => {
+  const path = 'pages/transient-shape/index'
+  const { result, output } = await createTempProject({
+    [path + '.vue']: `<template><view>{{ calls }} {{ unrelated }} {{ shallow }}</view></template>
+<script setup>
+import { reactive, ref, watch } from 'vue'
+const state = reactive({ nested: { stable: 1 }, other: { stable: 2 } })
+const calls = ref([])
+const unrelated = ref(0)
+const shallow = ref(0)
+watch(() => state.nested, (next, prev) => {
+  calls.value.push([Object.keys(next).join(), Object.keys(prev).join()])
+}, { deep: true })
+watch(() => state.other, () => { unrelated.value++ }, { deep: true })
+watch(() => state.nested, () => { shallow.value++ })
+function edit() { state.nested.temp = true; delete state.nested.temp }
+function sameValue() { state.nested.stable = 1 }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const { options } = await loadWeChatRegistration(output, path, 'Page')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  instance.edit()
+  expect(instance.data.calls).toEqual([])
+  await flushWeChatWatchers()
+  expect(instance.data).toMatchObject({ calls: [['stable', 'stable']], unrelated: 0, shallow: 0 })
+  instance.sameValue()
+  await flushWeChatWatchers()
+  expect(instance.data.calls).toHaveLength(1)
+  expect(instance.viewData).toEqual(instance.data)
+})
+
+it.each(['Page', 'Component'] as const)('%s 卸载后释放 pending 和所有 inFlight 的 nextTick', async register => {
+  const path = register === 'Page' ? 'pages/dispose/index' : 'components/Dispose'
+  const { result, output } = await createTempProject({
+    [path + '.vue']: `<template><view>{{ n }}</view></template>
+<script setup>
+import { ref } from 'vue'
+const n = ref(0)
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const { options } = await loadWeChatRegistration(output, path, register)
+  const instance = createWeChatInstance(options)
+  const nativeSetData = instance.setData
+  const callbacks: Array<() => void> = []
+  nativeSetData.mockImplementation((_, callback) => { if (callback) callbacks.push(callback) })
+  runWeChatLifecycle(instance, register === 'Page' ? 'onLoad' : 'attached')
+  await Promise.resolve()
+  const first = vi.fn()
+  const second = vi.fn()
+  const pending = vi.fn()
+  const nativeAck = vi.fn()
+  void instance._nextTick(first)
+  instance.setData({ n: 1 }, nativeAck)
+  await Promise.resolve()
+  void instance._nextTick(second)
+  instance.setData({ n: 2 })
+  void instance._nextTick(pending)
+  expect(callbacks).toHaveLength(2)
+  expect(first).not.toHaveBeenCalled()
+  expect(second).not.toHaveBeenCalled()
+  expect(pending).not.toHaveBeenCalled()
+  runWeChatLifecycle(instance, register === 'Page' ? 'onUnload' : 'detached')
+  await flushWeChatWatchers()
+  expect(first).toHaveBeenCalledOnce()
+  expect(second).toHaveBeenCalledOnce()
+  expect(pending).toHaveBeenCalledOnce()
+  expect(nativeSetData).toHaveBeenCalledTimes(2)
+  for (const acknowledge of callbacks) acknowledge()
+  const after = vi.fn()
+  await instance._nextTick(after)
+  expect(after).toHaveBeenCalledOnce()
+  expect(nativeAck).not.toHaveBeenCalled()
+})
+
 it('pre watcher 抛异常仍发布同批的普通值、派生值和 watcher 写入', async () => {
   const path = 'pages/batch-error/index'
   const { result, output } = await createTempProject({

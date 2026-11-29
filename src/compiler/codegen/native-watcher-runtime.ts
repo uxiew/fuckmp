@@ -5,8 +5,8 @@ const nativeWatcherMethods = {
     var proto = Object.getPrototypeOf(value);
     return proto === null || proto === Object.prototype;
   },
-  _watcherKey(val, entry) {
-    if (entry.deep) return nativeStructuralSnapshot(val);
+  _watcherKey(val, entry, shapeVersions) {
+    if (entry.deep) return nativeStructuralSnapshot(val, undefined, shapeVersions);
     if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(val)) {
       return val.slice();
     }
@@ -59,7 +59,8 @@ const nativeWatcherMethods = {
         var entry = this.__watcherEntries[i];
         if (!entry.active) continue;
         var initialVal = entry.getter.call(this);
-        entry.prevKey = this._watcherKey(initialVal, entry);
+        entry.shapeVersions = entry.deep ? new Map() : undefined;
+        entry.prevKey = this._watcherKey(initialVal, entry, entry.shapeVersions);
         entry.prev = entry.deep ? nativeStructuralSnapshot(entry.prevKey) : initialVal;
         entry.triggerVersions = this._watcherTriggerVersions(entry);
         if (entry.kind === 'watchEffect' && entry.flush === 'post') {
@@ -122,9 +123,20 @@ const nativeWatcherMethods = {
           var entry = this.__watcherEntries[i];
           if (!entry.active || entry.flush !== phase) continue;
           var nextVal = entry.getter.call(this);
-          var nextKey = this._watcherKey(nextVal, entry);
+          var shapeVersions = entry.deep ? new Map() : undefined;
+          var nextKey = this._watcherKey(nextVal, entry, shapeVersions);
+          var shapeChanged = false;
+          if (shapeVersions) {
+            for (const [target, version] of shapeVersions) {
+              if (entry.shapeVersions.has(target) && entry.shapeVersions.get(target) !== version) {
+                shapeChanged = true;
+                break;
+              }
+            }
+            entry.shapeVersions = shapeVersions;
+          }
           var triggerVersions = this._watcherTriggerVersions(entry);
-          if (entry.pendingInitial || triggerVersions.some((version, i) => version !== entry.triggerVersions[i]) ||
+          if (entry.pendingInitial || shapeChanged || triggerVersions.some((version, i) => version !== entry.triggerVersions[i]) ||
               this._watcherChanged(entry, nextVal, nextKey)) {
             entry.pendingInitial = false;
             this._flushWatcherCleanups(entry);

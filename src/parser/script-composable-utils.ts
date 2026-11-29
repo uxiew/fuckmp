@@ -197,9 +197,13 @@ function expandComposable(
 
   const locals = new Map<string, ComposableKind>()
   for (const statement of body.body.slice(0, -1)) {
+    if (t.isFunctionDeclaration(statement) && statement.id && !statement.async && !statement.generator) {
+      locals.set(statement.id.name, 'method')
+      continue
+    }
     if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression) &&
       watcherNames.has(getComposableVueApi(statement.expression, program.scope, target.vueAliases) ?? '')) continue
-    if (!t.isVariableDeclaration(statement, { kind: 'const' })) return fail('函数体只允许 const 声明、顶层 watcher 注册和最终 return')
+    if (!t.isVariableDeclaration(statement, { kind: 'const' })) return fail('函数体只允许 const 声明、同步函数声明、顶层 watcher 注册和最终 return')
     for (const { id, init } of statement.declarations) {
       if (!t.isIdentifier(id) || !init) return fail('局部声明必须是简单标识符')
       const kind = t.isCallExpression(init)
@@ -259,6 +263,7 @@ function expandComposable(
         watcherCalls.add(watcher)
       }
       for (const statement of copy.node.body.body.slice(0, -1)) {
+        if (t.isFunctionDeclaration(statement)) continue
         if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression)) {
           registerWatcher(statement.expression)
           continue
@@ -342,6 +347,15 @@ function expandComposable(
       })
 
       for (const statement of copy.node.body.body) {
+        if (t.isFunctionDeclaration(statement) && statement.id) {
+          const id = ids.get(statement.id.name)
+          if (!id) return fail('函数声明必须是具名同步函数')
+          const method = t.functionExpression(null, statement.params, statement.body)
+          if (statement.returnType) method.returnType = statement.returnType
+          if (statement.typeParameters) method.typeParameters = statement.typeParameters
+          result.push(t.variableDeclaration('const', [t.variableDeclarator(id, method)]))
+          continue
+        }
         if (t.isExpressionStatement(statement)) {
           result.push(statement)
           continue

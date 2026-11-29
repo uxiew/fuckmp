@@ -165,6 +165,14 @@ function createPage(pageConfig) {
     if (this.__computedReady) this._updateComputed();
   };
   pageConfig._nextTick = nativeNextTick;
+  const originalOnUnload = pageConfig.onUnload;
+  pageConfig.onUnload = function() {
+    try {
+      return originalOnUnload?.apply(this, arguments);
+    } finally {
+      disposeNativeData(this);
+    }
+  };
 
   return pageConfig;
 }
@@ -185,6 +193,14 @@ function createComponent(componentConfig) {
     if (this.__computedReady) this._updateComputed();
   };
   (componentConfig.methods || (componentConfig.methods = {}))._nextTick = nativeNextTick;
+  const originalDetached = lifetimes.detached || componentConfig.detached;
+  lifetimes.detached = function() {
+    try {
+      return originalDetached?.apply(this, arguments);
+    } finally {
+      disposeNativeData(this);
+    }
+  };
 
   return componentConfig;
 }

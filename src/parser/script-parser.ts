@@ -17,7 +17,7 @@ import { collectSetupInitializers } from './script-setup-initializers.js'
 import type { SetupInitializer } from '@/types/compiler.js'
 import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
-import { omitNestedWatchers } from './script-watcher-utils.js'
+import { omitInjectedWatchSources, omitNestedWatchers } from './script-watcher-utils.js'
 import {
   createExportInfo,
   createFunctionInfo,
@@ -134,6 +134,7 @@ export class ScriptParser {
       const compositionWarnings = lowerCompositionApiHelpers(ast, shallowRefs)
       compositionWarnings.push(...omitNestedWatchers(ast))
       lowerMacroReferences(ast, filename)
+      compositionWarnings.push(...omitInjectedWatchSources(ast))
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 

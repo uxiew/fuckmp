@@ -58,7 +58,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 ### 静态 composable 边界
 
-支持同一 SFC 内或通过相对路径导入的本地 `.ts`/`.js` 模块中以 `useXxx` 命名的顶层同步函数/箭头函数。实参是静态标量，函数体只允许简单 `const` 声明、顶层静态 watcher 注册和末尾返回局部绑定的对象。局部绑定支持静态初始值的 `ref`/`shallowRef`/`reactive`、无参箭头 `computed` 和同步箭头方法；不支持捕获外部状态、第三方包 composable 或保留运行时调用，违反契约直接报错。每次静态调用拥有独立状态和 watcher。
+支持同一 SFC 内或通过相对路径导入的本地 `.ts`/`.js` 模块中以 `useXxx` 命名的顶层同步函数/箭头函数。实参是静态标量，函数体只允许简单 `const` 声明、具名同步函数声明、顶层静态 watcher 注册和末尾返回局部绑定的对象。局部绑定支持静态初始值的 `ref`/`shallowRef`/`reactive`、无参箭头 `computed` 和同步方法；不支持捕获外部状态、第三方包 composable 或保留运行时调用，违反契约直接报错。每次静态调用拥有独立状态和 watcher。
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
 

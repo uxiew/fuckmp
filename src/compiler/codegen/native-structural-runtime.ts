@@ -1,11 +1,17 @@
 export const nativeStructuralRuntime = `
+const nativeShapeVersions = new WeakMap();
+
 function nativeIsDate(value) {
   return value instanceof Date || Object.prototype.toString.call(value) === '[object Date]';
 }
 
-function nativeStructuralSnapshot(value, seen = new WeakMap()) {
+function nativeStructuralSnapshot(value, seen = new WeakMap(), shapeVersions) {
   if (value === null || typeof value !== 'object') return value;
   if (seen.has(value)) return seen.get(value);
+  if (shapeVersions && proxyTargets.has(value)) {
+    const raw = __fmpComposition.toRaw(value);
+    shapeVersions.set(raw, nativeShapeVersions.get(raw) || 0);
+  }
   if (nativeIsDate(value)) {
     const date = new Date(Date.prototype.getTime.call(value));
     seen.set(value, date);
@@ -15,7 +21,7 @@ function nativeStructuralSnapshot(value, seen = new WeakMap()) {
   seen.set(value, copy);
   for (const key of Object.keys(value)) {
     Object.defineProperty(copy, key, {
-      value: nativeStructuralSnapshot(value[key], seen), enumerable: true, writable: true, configurable: true
+      value: nativeStructuralSnapshot(value[key], seen, shapeVersions), enumerable: true, writable: true, configurable: true
     });
   }
   return copy;

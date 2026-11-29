@@ -44,6 +44,34 @@ export function omitNestedWatchers(ast: t.File): Array<{ api: string; message: s
   return warnings
 }
 
+export function omitInjectedWatchSources(ast: t.File): ReturnType<typeof omitNestedWatchers> {
+  const warnings: ReturnType<typeof omitNestedWatchers> = []
+  traverseAST(ast, {
+    CallExpression(path) {
+      if (path.getFunctionParent() || getVueCallName(path.node, path.scope) !== 'watch') return
+      const source = path.node.arguments[0]
+      const sources = t.isArrayExpression(source) ? source.elements : [source]
+      const injected = sources.find(node => {
+        if (!t.isIdentifier(node)) return false
+        const declaration = path.scope.getBinding(node.name)?.path
+        if (!declaration?.isVariableDeclarator() || !isSetupDeclaration(declaration.parentPath)) return false
+        const init = declaration.node.init
+        return t.isCallExpression(init) && getVueCallName(init, declaration.scope) === 'inject'
+      })
+      if (!t.isIdentifier(injected)) return
+      const line = path.node.loc?.start.line
+      warnings.push({
+        api: 'watch',
+        message: `已省略注入监听源 "${injected.name}"：原生 inject 读取的是透传值，不是可订阅的 ref 或 reactive 对象`,
+        ...(line !== undefined && { line })
+      })
+      if (path.parentPath.isExpressionStatement()) path.parentPath.remove()
+      else path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
+    }
+  })
+  return warnings
+}
+
 export function extractNativeWatchers(ast: t.File, filename: string): NativeWatcherSpec[] {
   const refLikeNames = new Set<string>()
   const reactiveNames = new Set<string>()

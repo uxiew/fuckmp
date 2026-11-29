@@ -198,6 +198,9 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
         const existed = Object.prototype.hasOwnProperty.call(target, prop);
         const rawValue = rawValues.get(newValue) ?? newValue;
         if (!Reflect.set(target, prop, rawValue)) return false;
+        if (!existed && nativeHasOwn(target, prop)) {
+          nativeShapeVersions.set(target, (nativeShapeVersions.get(target) || 0) + 1);
+        }
         if (!existed || !Object.is(target[prop], oldValue)) {
           publishMutation(prop, target[prop]);
         }
@@ -206,7 +209,10 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
       deleteProperty(target, prop) {
         const existed = Object.prototype.hasOwnProperty.call(target, prop);
         if (!Reflect.deleteProperty(target, prop)) return false;
-        if (existed && typeof prop === 'string') publishMutation(undefined, target);
+        if (existed && typeof prop === 'string') {
+          nativeShapeVersions.set(target, (nativeShapeVersions.get(target) || 0) + 1);
+          publishMutation(undefined, target);
+        }
         return true;
       },
       ownKeys(target) {

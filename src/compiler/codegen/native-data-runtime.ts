@@ -8,7 +8,7 @@ function nativeHasOwn(value, key) {
 function nativeNextTick(callback) {
   const batch = nativeDataBatches.get(this);
   const ready = batch?.pending?.done || batch?.inFlight?.done ||
-    (typeof wx !== 'undefined' && typeof wx.nextTick === 'function'
+    (!batch?.disposed && typeof wx !== 'undefined' && typeof wx.nextTick === 'function'
       ? new Promise(resolve => wx.nextTick(resolve))
       : Promise.resolve());
   return typeof callback === 'function' ? ready.then(callback) : ready.then(() => {});
@@ -29,9 +29,16 @@ function scheduleNativeData(instance) {
   let acknowledge;
   const done = new Promise(finish => { resolve = finish; });
   const rendered = new Promise(finish => { acknowledge = finish; });
-  const batch = { paths: new Map(), computed: new Set(), callbacks: [], done, rendered };
+  const batch = { paths: new Map(), computed: new Set(), callbacks: [], done, rendered, release };
+  function release(newer) {
+    if (!state.batches.delete(batch)) return;
+    acknowledge();
+    resolve(newer?.done);
+  }
+  state.batches.add(batch);
   state.pending = batch;
   Promise.resolve().then(() => {
+    if (!state.batches.has(batch)) return;
     try {
       if (batch.pre && !instance.__watchersStopped) {
         try {
@@ -40,6 +47,7 @@ function scheduleNativeData(instance) {
           console.error('原生 pre watcher 执行失败:', error);
         }
       }
+      if (!state.batches.has(batch)) return;
       state.pending = null;
       const previous = state.inFlight;
       state.inFlight = batch;
@@ -56,6 +64,7 @@ function scheduleNativeData(instance) {
         values.push([path, toNativeSetupData(value, new WeakSet(), true) ?? null]);
       }
       const complete = () => {
+        if (!state.batches.has(batch)) return;
         let newer;
         try {
           if (batch.post && !instance.__watchersStopped) {
@@ -68,12 +77,14 @@ function scheduleNativeData(instance) {
               instance._runWatchers('post');
             }
           }
-          for (const callback of batch.callbacks) callback.call(instance);
+          for (const callback of batch.callbacks) {
+            if (!state.batches.has(batch)) break;
+            callback.call(instance);
+          }
         } finally {
           state.postDepth = undefined;
           if (state.inFlight === batch) state.inFlight = null;
-          acknowledge();
-          resolve(newer?.done);
+          release(newer);
         }
       };
       if (state.setData && values.length) {
@@ -90,8 +101,7 @@ function scheduleNativeData(instance) {
     } catch (error) {
       if (state.pending === batch) state.pending = null;
       if (state.inFlight === batch) state.inFlight = null;
-      acknowledge();
-      resolve();
+      release();
       throw error;
     }
   });
@@ -100,6 +110,7 @@ function scheduleNativeData(instance) {
 
 function queueNativeWatchers(instance) {
   const state = nativeDataBatches.get(instance);
+  if (state.disposed) return;
   const entries = instance.__watcherEntries;
   const pre = entries.some(entry => entry.active && entry.flush === 'pre');
   let post = entries.some(entry => entry.active && entry.flush === 'post');
@@ -118,8 +129,9 @@ function queueNativeWatchers(instance) {
 }
 
 function queueNativeData(instance, patch, callback, computed = false) {
-  const data = instance.data || (instance.data = {});
   const state = nativeDataBatches.get(instance);
+  if (state.disposed) return;
+  const data = instance.data || (instance.data = {});
   const batch = scheduleNativeData(instance);
   const changes = [];
   for (const [key, value] of Object.entries(patch || {})) {
@@ -175,8 +187,14 @@ function queueNativeData(instance, patch, callback, computed = false) {
 }
 
 function initializeNativeData(instance) {
-  if (nativeDataBatches.has(instance)) return;
-  nativeDataBatches.set(instance, { setData: instance.setData, published: new Map(), pending: null, inFlight: null });
+  const state = nativeDataBatches.get(instance);
+  if (state) {
+    state.disposed = false;
+    return;
+  }
+  nativeDataBatches.set(instance, {
+    setData: instance.setData, published: new Map(), batches: new Set(), pending: null, inFlight: null, disposed: false
+  });
   instance._nextTick = nativeNextTick;
   if (typeof instance.setData !== 'function') return;
   instance.setData = function(patch, callback) {
@@ -185,5 +203,15 @@ function initializeNativeData(instance) {
   instance._setComputedData = function(patch) {
     queueNativeData(this, patch, undefined, true);
   };
+}
+
+function disposeNativeData(instance) {
+  const state = nativeDataBatches.get(instance);
+  if (!state) return;
+  state.disposed = true;
+  state.pending = null;
+  state.inFlight = null;
+  state.published.clear();
+  for (const batch of state.batches) batch.release();
 }
 `
