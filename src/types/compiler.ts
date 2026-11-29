@@ -165,6 +165,7 @@ export interface TransformContext {
   /** 静态父子组件范围映射的 provide 声明 */
   providedValues?: Record<string, {
     key: string
+    packetKey: string
     valueKind: 'reactive' | 'static'
     expression: string
     staticValue?: unknown
@@ -173,8 +174,8 @@ export interface TransformContext {
   injectedValues?: Record<string, {
     key: string
     variable: string
-    propName: string
-    defaultValue?: unknown
+    packetKey: string
+    defaultValue?: SetupStaticValue
   }>
   /** 原生目标下降级的模板能力 */
   templateUnsupported?: Record<string, unknown> & { capabilities?: string[] }

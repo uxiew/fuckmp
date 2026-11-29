@@ -27,6 +27,7 @@ import {
   applyUseTemplateRefVariable,
 } from './script-native-boundary-utils.js'
 import { applyNativeProvideInject } from './script-provide-inject-transformer.js'
+import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
 import { applyNativeWatchers } from './script-watcher-transformer.js'
 import { processScriptMacros, type ScriptMacroHandler } from './script-macro-processing-utils.js'
 import {
@@ -119,10 +120,10 @@ export class ScriptTransformer {
 
       // 处理变量声明
       this.processVariables(parseResult, context)
-      const reservedProp = Object.keys(context.props).find(name => /^__inject_/i.test(name))
+      const reservedProp = Object.keys(context.props).find(name => name.replace(/-/g, '').toLowerCase() === NATIVE_INJECT_PROPERTY.toLowerCase())
       if (reservedProp) {
         const location = (parseResult.macros.get('defineProps') ?? parseResult.macros.get('defineModel'))?.[0]?.location
-        throw new Error(`${filename}:${location ?? '?'}: 属性 ${reservedProp} 使用了保留的 provide/inject 前缀 __inject_`)
+        throw new Error(`${filename}:${location ?? '?'}: 属性 ${reservedProp} 是保留的 provide/inject 属性`)
       }
       if (!parseResult.nativeMacroReferencesLowered) this.processLifecyclePropAliases(context)
 

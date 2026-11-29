@@ -2,11 +2,12 @@
  * Script parser AST 信息构造工具。
  */
 
-import type { CallExpression, ExportDefaultDeclaration, ExportNamedDeclaration, FunctionDeclaration, ImportDeclaration, VariableDeclarator } from '@babel/types'
+import { isArrowFunctionExpression, isFunctionExpression, type CallExpression, type ExportDefaultDeclaration, type ExportNamedDeclaration, type FunctionDeclaration, type ImportDeclaration, type VariableDeclarator } from '@babel/types'
 import { VUE3_MACROS } from '@/types/index.js'
 import { isCallExpression, isIdentifier } from '@/utils/index.js'
 import { extractArgumentValue, generateCodeString } from './script-codegen-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
+import { printNativeFunction } from './native-function-codegen.js'
 import {
   extractDefineModelInfo,
   extractDefinePropsDestructureInfo,
@@ -25,7 +26,7 @@ import type {
 } from './script-parser.js'
 
 export type VariableDeclarationKind = 'const' | 'let' | 'var'
-export type ScriptParserContext = Pick<ScriptParseResult, 'variables'>
+export type ScriptParserContext = Pick<ScriptParseResult, 'variables' | 'filename'>
 
 /** 根据 import declaration 构造 parser 的导入信息。 */
 export function createImportInfo(node: ImportDeclaration): ImportInfo {
@@ -65,7 +66,8 @@ export function createImportInfo(node: ImportDeclaration): ImportInfo {
 export function createVueMacroCall(
   node: CallExpression,
   variables: ScriptParserContext['variables'],
-  calleeName = isIdentifier(node.callee) ? node.callee.name : null
+  calleeName = isIdentifier(node.callee) ? node.callee.name : null,
+  filename?: string
 ): MacroCall | undefined {
   if (!calleeName || !Object.values(VUE3_MACROS).some(name => name === calleeName)) {
     return undefined
@@ -73,7 +75,9 @@ export function createVueMacroCall(
 
   return {
     name: calleeName,
-    arguments: node.arguments.map(arg => extractArgumentValue(arg, variables)),
+    arguments: node.arguments.map(arg => filename && (isArrowFunctionExpression(arg) || isFunctionExpression(arg))
+      ? printNativeFunction(arg, filename, calleeName === 'computed')
+      : extractArgumentValue(arg, variables)),
     location: node.loc ? `${node.loc.start.line}:${node.loc.start.column}` : 'unknown',
     typeParameters: node.typeParameters,
     ...(calleeName === 'defineProps' && node.arguments[0] && { runtimeArgument: node.arguments[0] })
@@ -142,7 +146,7 @@ export function createVariableInfoFromDeclarator(
 }
 
 /** 根据函数声明构造 parser 的函数信息。 */
-export function createFunctionInfo(node: FunctionDeclaration, variables?: ScriptParserContext['variables']): FunctionInfo | undefined {
+export function createFunctionInfo(node: FunctionDeclaration, variables?: ScriptParserContext['variables'], filename?: string): FunctionInfo | undefined {
   if (!node.id || !isIdentifier(node.id)) {
     return undefined
   }
@@ -152,7 +156,9 @@ export function createFunctionInfo(node: FunctionDeclaration, variables?: Script
     params: node.params.map(param => isIdentifier(param) ? param.name : 'unknown'),
     isAsync: node.async,
     isArrow: false,
-    ...(!node.async && !node.generator && { body: generateCodeString(node, variables) })
+    ...((filename || (!node.async && !node.generator)) && {
+      body: filename ? printNativeFunction(node, filename) : generateCodeString(node, variables)
+    })
   }
 }
 
@@ -182,12 +188,20 @@ function createMacroVariableInit(
   }
 
   if (!isCallExpression(init)) {
-    return { initValue: extractArgumentValue(init, result.variables), isReactive: false }
+    return {
+      initValue: result.filename && (isArrowFunctionExpression(init) || isFunctionExpression(init))
+        ? printNativeFunction(init, result.filename, true)
+        : extractArgumentValue(init, result.variables),
+      isReactive: false
+    }
   }
 
   if (calleeName === 'ref' || calleeName === 'reactive' || calleeName === 'computed') {
+    const argument = init.arguments[0]
     return {
-      initValue: init.arguments[0] ? extractArgumentValue(init.arguments[0], result.variables) : undefined,
+      initValue: result.filename && (isArrowFunctionExpression(argument) || isFunctionExpression(argument))
+        ? printNativeFunction(argument, result.filename, true)
+        : argument ? extractArgumentValue(argument, result.variables) : undefined,
       isReactive: true,
       macroType: calleeName
     }

@@ -9,6 +9,7 @@
 
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { runInNewContext } from 'node:vm'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
@@ -44,6 +45,15 @@ async function createTempProject(files: Record<string, string>) {
   })
   const result = await compiler.compile()
   return { root, src, output, result }
+}
+
+function readInjectionPacket(wxml: string, data: Record<string, unknown>): Record<string, unknown> {
+  const module = { exports: {} }
+  const wxs = wxml.match(/<wxs module="fmpInjection">([^]*?)<\/wxs>/)?.[1]
+  if (wxs) runInNewContext(wxs, { module })
+  const binding = wxml.match(/fmp-inject="{{(.*?)}}"/)?.[1]
+  if (!binding) throw new Error('Missing native injection binding')
+  return runInNewContext(binding, { ...data, fmpInjection: module.exports })
 }
 
 describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
@@ -106,6 +116,7 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
 
     // 第一次变更：触发 count watcher（先执行旧 cleanup）、once watcher、多源 watcher
     dispatchWeChatEvent(instance, wxml, '#inc', 'tap')
+    await Promise.resolve()
     expect(instance.data.count).toBe(2)
     expect(instance.data.cleanups).toBe(1)
     expect(instance.data.onceCount).toBe(1)
@@ -114,11 +125,13 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
 
     // 第二次变更：once watcher 不再触发；cleanup 再次执行
     dispatchWeChatEvent(instance, wxml, '#inc', 'tap')
+    await Promise.resolve()
     expect(instance.data.onceCount).toBe(1)
     expect(instance.data.cleanups).toBe(2)
 
     // reactive 字段变更：触发多源 watcher
     dispatchWeChatEvent(instance, wxml, '#rename', 'tap')
+    await Promise.resolve()
     expect(instance.data.log).toContain('multi:3:a->3:b')
 
     // 调用 stop 句柄：立刻执行 cleanup 且后续 count 变更不再触发 stopCount
@@ -126,6 +139,7 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     expect(instance.data.cleanups).toBe(3)
     const logLenAfterStop = instance.data.log.length
     dispatchWeChatEvent(instance, wxml, '#inc', 'tap')
+    await Promise.resolve()
     expect(instance.data.log.slice(logLenAfterStop)).not.toContain('3->4')
     expect(instance.data.log.slice(logLenAfterStop)).toContain('multi:3:b->4:b')
 
@@ -133,6 +147,7 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     runWeChatLifecycle(instance, 'onUnload')
     const logLenAfterUnload = instance.data.log.length
     dispatchWeChatEvent(instance, wxml, '#inc', 'tap')
+    await Promise.resolve()
     expect(instance.data.log.length).toBe(logLenAfterUnload)
   })
 
@@ -181,6 +196,7 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     expect(instance.data.disposed).toBe(0)
 
     dispatchWeChatEvent(instance, wxml, '#bump', 'tap')
+    await Promise.resolve()
     expect(instance.data.summary).toBe('init:4')
     expect(instance.data.disposed).toBe(1)
 
@@ -188,6 +204,7 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     instance.properties.title = 'updated'
     instance.data.title = 'updated'
     options.observers.title.call(instance)
+    await Promise.resolve()
     expect(instance.data.summary).toBe('updated:4')
     expect(instance.data.propHistory).toEqual(['init->updated'])
 
@@ -371,16 +388,15 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     expect(result.warnings).toEqual([])
 
     const parent = await loadWeChatRegistration(output, 'pages/host/index', 'Page')
-    expect(parent.wxml).toContain('__inject_theme="{{theme}}"')
-    expect(parent.wxml).toContain('__inject_theme_2d_mode="contrast"')
-    expect(parent.wxml).toContain('__inject_theme_5f_mode="automatic"')
+    const packet = readInjectionPacket(parent.wxml, createWeChatInstance(parent.options).data)
+    expect(packet).toEqual({ k_theme: 'dark', k_theme_2d_mode: 'contrast', k_theme_5f_mode: 'automatic' })
     expect(await readFile(join(output, 'runtime-injection.js'), 'utf8')).not.toContain('function attachNativeWatchers')
 
     const child = await loadWeChatRegistration(output, 'components/ThemedBox', 'Component')
-    expect(child.options.properties.__inject_raw.type).toBeNull()
+    expect(child.options.properties.fmpInject.type.name).toBe('Object')
 
     // 传入父组件 provide 值
-    const withParent = createWeChatInstance(child.options, { __inject_theme: 'dark', __inject_raw: 42 })
+    const withParent = createWeChatInstance(child.options, { fmpInject: { ...packet, k_raw: 42 } })
     runWeChatLifecycle(withParent, 'attached')
     expect(withParent.data.theme).toBe('dark')
     expect(withParent.data.initial).toBe('dark!')
@@ -389,8 +405,8 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     expect(withParent.data.label).toBe('used:dark')
 
     // 模拟父组件更新 theme
-    withParent.properties.__inject_theme = 'solarized'
-    child.options.observers.__inject_theme.call(withParent)
+    withParent.properties.fmpInject = { ...packet, k_theme: 'solarized' }
+    child.options.observers.fmpInject.call(withParent)
     expect(withParent.data.theme).toBe('solarized')
 
     // 未传入时回退到 inject 默认值
@@ -406,11 +422,142 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     const { result } = await createTempProject({
       'components/Conflict.vue': `<template><view /></template>
         <script setup lang="ts">
-        defineProps<{ __inject_theme: string }>()
+        defineProps<{ fmpInject: string }>()
         </script>`
     })
 
-    expect(result.errors.map(error => error.message).join('\n')).toContain('属性 __inject_theme 使用了保留的 provide/inject 前缀')
+    expect(result.errors.map(error => error.message).join('\n')).toContain('属性 fmpInject 是保留的 provide/inject 属性')
+  })
+
+  it('透传祖先注入并保留最近 provider；插槽中的组件明确降级', async () => {
+    const { result, output } = await createTempProject({
+      'pages/tree/index.vue': `<template>
+  <Mid>
+    <Leaf id="slotted" />
+  </Mid>
+</template>
+<script setup>
+import { provide } from 'vue'
+import Mid from '../../components/Mid.vue'
+import Leaf from '../../components/Leaf.vue'
+provide('theme', 'dark')
+provide('size', 3)
+</script>`,
+      'components/Mid.vue': `<template><Leaf /><slot /></template>
+<script setup>
+import { provide } from 'vue'
+import Leaf from './Leaf.vue'
+provide('size', 9)
+</script>`,
+      'components/Leaf.vue': `<template><view>{{ theme }} {{ size }}</view></template>
+<script setup>
+import { inject } from 'vue'
+const theme = inject('theme', 'none')
+const size = inject('size')
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([expect.objectContaining({ file: expect.stringContaining('pages/tree/index.vue'), line: 3, message: expect.stringContaining('插槽') })])
+    const page = await loadWeChatRegistration(output, 'pages/tree/index', 'Page')
+    const mid = await loadWeChatRegistration(output, 'components/Mid', 'Component')
+    const leaf = await loadWeChatRegistration(output, 'components/Leaf', 'Component')
+    expect(page.wxml).not.toMatch(/<leaf[^>]*fmp-inject/i)
+    const parentPacket = readInjectionPacket(page.wxml, createWeChatInstance(page.options).data)
+    const midInstance = createWeChatInstance(mid.options, { fmpInject: parentPacket })
+    const childPacket = readInjectionPacket(mid.wxml, midInstance.data)
+    const instance = createWeChatInstance(leaf.options, { fmpInject: childPacket })
+    runWeChatLifecycle(instance, 'attached')
+    expect(instance.data).toMatchObject({ theme: 'dark', size: 9 })
+  })
+
+  it('合并 watcher 刷新，浅比较集合 getter 并报告递归上限', async () => {
+    const { result, output } = await createTempProject({
+      'pages/batch/index.vue': `<template><button id="two" @click="two" /></template>
+<script setup>
+import { ref, watch, onMounted } from 'vue'
+const n = ref(1)
+const m = ref(2)
+const other = ref(0)
+const loop = ref(0)
+const log = ref([])
+const sync = ref([])
+function record(s) { log.value = [...log.value, s] }
+function two() { n.value++; n.value++ }
+watch(() => [n.value, m.value], (next, prev) => record(prev[0] + '->' + next[0]))
+watch(() => ({ n: n.value }), next => record('obj:' + next.n), { flush: 'post' })
+watch(n, next => { sync.value = [...sync.value, next] }, { flush: 'sync' })
+watch(loop, value => { if (value < 100) loop.value++ })
+onMounted(() => { watch(m, () => record('nested')) })
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: expect.stringContaining('pages/batch/index.vue'), line: 16, message: expect.stringContaining('嵌套 watcher')
+    }))
+    const { options, js, wxml } = await loadWeChatRegistration(output, 'pages/batch/index', 'Page')
+    expect(js).not.toContain('watch(m')
+    const instance = createWeChatInstance(options)
+    runWeChatLifecycle(instance, 'onLoad')
+    runWeChatLifecycle(instance, 'onReady')
+    instance.other.value++
+    await Promise.resolve()
+    expect(instance.data.log).toEqual([])
+    dispatchWeChatEvent(instance, wxml, '#two', 'tap')
+    expect(instance.data.sync).toEqual([2, 3])
+    expect(instance.data.log).toEqual([])
+    await Promise.resolve()
+    expect(instance.data.log).toEqual(['1->3', 'obj:3'])
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      instance.loop.value++
+      await Promise.resolve()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('16'))
+      expect(instance.data.loop).toBe(17)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('保留方法体语法、普通回调的 this 与同名局部绑定', async () => {
+    const { result, output } = await createTempProject({
+      'pages/syntax/index.vue': `<template><button id="go" @click="go" /></template>
+<script setup lang="ts">
+import { ref } from 'vue'
+const n = ref(0)
+const list = ref([1])
+function go() {
+  const { length: len } = list.value
+  n.value = list.value?.length ?? 0
+  list.value = [...list.value, /a+/.test('aa') ? 2 : 3]
+  for (const v of list.value) n.value += v
+  try { (() => { throw Error('test') })?.() } catch { n.value += len }
+  list.value.forEach(function(v: number) { n.value += v })
+  const local = function(n: { value: number }) { return n.value }
+  n.value += local({ value: 10 })
+}
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    const { options, js, wxml } = await loadWeChatRegistration(output, 'pages/syntax/index', 'Page')
+    expect(js).not.toContain('[OptionalMemberExpression]')
+    const instance = createWeChatInstance(options)
+    runWeChatLifecycle(instance, 'onLoad')
+    dispatchWeChatEvent(instance, wxml, '#go', 'tap')
+    expect(instance.data.n).toBe(18)
+    expect(instance.data.list).toEqual([1, 2])
+  })
+
+  it('无法转成 JS 的方法节点会报告 SFC 文件和行号', async () => {
+    const { result } = await createTempProject({
+      'pages/unsupported/index.vue': `<template><view /></template>
+<script setup lang="ts">
+function unsupported() {
+  enum State { Init }
+  return State.Init
+}
+</script>`
+    })
+    expect(result.errors.map(error => error.message).join('\n')).toMatch(/pages\/unsupported\/index\.vue:4: .*TSEnumDeclaration/)
   })
 
   it('对不支持的 Composition API 输出显式 warning 而不污染原生 data', async () => {

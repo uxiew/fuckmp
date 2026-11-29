@@ -1,5 +1,10 @@
 export const nativeWatcherRuntime = `
 const nativeWatcherMethods = {
+  _watcherPlainObject(value) {
+    if (!value || typeof value !== 'object') return false;
+    var proto = Object.getPrototypeOf(value);
+    return proto === null || proto === Object.prototype;
+  },
   _watcherSnapshot(val, deep) {
     if (!deep || val === null || typeof val !== 'object') return val;
     try {
@@ -8,16 +13,19 @@ const nativeWatcherMethods = {
       return val;
     }
   },
-  _watcherKey(val, deep, isMulti) {
-    if (deep) {
+  _watcherKey(val, entry) {
+    if (entry.deep) {
       try {
         return JSON.stringify(val);
       } catch (e) {
         return String(val);
       }
     }
-    if (isMulti && Array.isArray(val)) {
+    if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(val)) {
       return val.slice();
+    }
+    if (entry.shallowResult && this._watcherPlainObject(val)) {
+      return Object.assign(Object.create(null), val);
     }
     return val;
   },
@@ -25,12 +33,18 @@ const nativeWatcherMethods = {
     if (entry.deep) {
       return nextKey !== entry.prevKey;
     }
-    if (entry.isMultiSource && Array.isArray(nextKey) && Array.isArray(entry.prevKey)) {
+    if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(nextKey) && Array.isArray(entry.prevKey)) {
       if (nextKey.length !== entry.prevKey.length) return true;
       for (var i = 0; i < nextKey.length; i++) {
         if (!Object.is(nextKey[i], entry.prevKey[i])) return true;
       }
       return false;
+    }
+    if (entry.shallowResult && this._watcherPlainObject(nextKey) && this._watcherPlainObject(entry.prevKey)) {
+      var keys = Object.keys(nextKey);
+      return keys.length !== Object.keys(entry.prevKey).length || keys.some(function(key) {
+        return !Object.prototype.hasOwnProperty.call(entry.prevKey, key) || !Object.is(nextKey[key], entry.prevKey[key]);
+      });
     }
     return !Object.is(nextVal, entry.prev);
   },
@@ -54,11 +68,7 @@ const nativeWatcherMethods = {
       var origSetData = this.setData;
       this.setData = function() {
         var res = origSetData.apply(this, arguments);
-        if (this.__watchersRunning) {
-          this.__watchersDirty = true;
-        } else {
-          this._runWatchers();
-        }
+        this._queueWatchers();
         return res;
       };
     }
@@ -69,8 +79,11 @@ const nativeWatcherMethods = {
         if (!entry.active) continue;
         var initialVal = entry.getter.call(this);
         entry.prev = this._watcherSnapshot(initialVal, entry.deep);
-        entry.prevKey = this._watcherKey(initialVal, entry.deep, entry.isMultiSource);
-        if (entry.kind === 'watchEffect') {
+        entry.prevKey = this._watcherKey(initialVal, entry);
+        if (entry.kind === 'watchEffect' && entry.flush === 'post') {
+          entry.pendingInitial = true;
+          this._queueWatchers();
+        } else if (entry.kind === 'watchEffect') {
           var regEffect = (function(targetEntry) {
             return function(fn) { if (typeof fn === 'function') targetEntry.cleanups.push(fn); };
           })(entry);
@@ -95,10 +108,26 @@ const nativeWatcherMethods = {
     }
     if (this.__watchersDirty) {
       this.__watchersDirty = false;
-      this._runWatchers();
+      this._queueWatchers();
     }
   },
-  _runWatchers() {
+  _queueWatchers() {
+    if (!this.__watcherEntries || this.__watchersStopped) return;
+    if (this.__watchersRunning) {
+      this.__watchersDirty = true;
+      return;
+    }
+    this._runWatchers('sync');
+    if (this.__watchersQueued || !this.__watcherEntries.some(function(entry) {
+      return entry.active && entry.flush !== 'sync';
+    })) return;
+    this.__watchersQueued = true;
+    Promise.resolve().then(() => {
+      this.__watchersQueued = false;
+      if (!this.__watchersStopped) this._runWatchers('queued');
+    });
+  },
+  _runWatchers(phase) {
     if (!this.__watcherEntries || this.__watchersRunning) {
       if (this.__watchersRunning) this.__watchersDirty = true;
       return;
@@ -116,10 +145,11 @@ const nativeWatcherMethods = {
         }
         for (var i = 0; i < this.__watcherEntries.length; i++) {
           var entry = this.__watcherEntries[i];
-          if (!entry.active) continue;
+          if (!entry.active || (phase === 'sync' && entry.flush !== 'sync')) continue;
           var nextVal = entry.getter.call(this);
-          var nextKey = this._watcherKey(nextVal, entry.deep, entry.isMultiSource);
-          if (this._watcherChanged(entry, nextVal, nextKey)) {
+          var nextKey = this._watcherKey(nextVal, entry);
+          if (entry.pendingInitial || this._watcherChanged(entry, nextVal, nextKey)) {
+            entry.pendingInitial = false;
             this._flushWatcherCleanups(entry);
             var oldVal = entry.prev;
             entry.prev = this._watcherSnapshot(nextVal, entry.deep);
@@ -141,6 +171,10 @@ const nativeWatcherMethods = {
           }
         }
       } while (this.__watchersDirty && passes < 16);
+      if (this.__watchersDirty) {
+        this.__watchersDirty = false;
+        console.warn('原生 watcher 更新达到 16 轮上限，已中止本次刷新');
+      }
     } finally {
       this.__watchersRunning = false;
     }
@@ -153,6 +187,7 @@ const nativeWatcherMethods = {
     this._flushWatcherCleanups(entry);
   },
   _stopAllWatchers() {
+    this.__watchersStopped = true;
     if (!this.__watcherEntries) return;
     for (var i = 0; i < this.__watcherEntries.length; i++) {
       this._stopWatcher(i);

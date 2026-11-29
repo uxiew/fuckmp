@@ -17,6 +17,7 @@ import { collectSetupInitializers } from './script-setup-initializers.js'
 import type { SetupInitializer } from '@/types/compiler.js'
 import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
+import { omitNestedWatchers } from './script-watcher-utils.js'
 import {
   createExportInfo,
   createFunctionInfo,
@@ -29,6 +30,7 @@ import {
  * Script 解析结果
  */
 export interface ScriptParseResult {
+  filename?: string
   /** AST */
   ast: File
   /** 导入的模块 */
@@ -125,12 +127,14 @@ export class ScriptParser {
       const ast = parseScript(content)
       lowerLocalComposables(ast, filename)
       const compositionWarnings = lowerCompositionApiHelpers(ast, filename)
+      compositionWarnings.push(...omitNestedWatchers(ast))
       lowerMacroReferences(ast, filename)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果
       const result: ScriptParseResult = {
+        filename,
         ast,
         imports: new Map(),
         macros: new Map(),
@@ -205,7 +209,7 @@ export class ScriptParser {
    */
   private handleCallExpression(path: NodePath<CallExpression>, result: ScriptParseResult): void {
     const name = getVueCallName(path.node, path.scope)
-    const macroCall = createVueMacroCall(path.node, result.variables, name)
+    const macroCall = createVueMacroCall(path.node, result.variables, name, result.filename)
     if (!macroCall) return
 
     if (!result.macros.has(macroCall.name)) {
@@ -232,7 +236,7 @@ export class ScriptParser {
    * 处理函数声明
    */
   private handleFunctionDeclaration(node: FunctionDeclaration, result: ScriptParseResult): void {
-    const functionInfo = createFunctionInfo(node, result.variables)
+    const functionInfo = createFunctionInfo(node, result.variables, result.filename)
     if (functionInfo) {
       result.functions.set(functionInfo.name, functionInfo)
     }

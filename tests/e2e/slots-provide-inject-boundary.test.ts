@@ -118,8 +118,7 @@ provide('accent', 'emerald')
     const runtime = await readTestFile('output/runtime-injection.js')
 
     expect(() => parse(childJs, { sourceType: 'script' })).not.toThrow()
-    expect(parentWxml).toContain('__inject_theme="{{currentTheme}}"')
-    expect(parentWxml).toContain('__inject_accent="emerald"')
+    expect(parentWxml).toContain(`fmp-inject="{{fmpInjection.merge(null, [['k_theme', currentTheme], ['k_accent', fmpProvide_k_accent]])}}"`)
 
     const runtimeModule = { exports: {} }
     let childOptions: any
@@ -129,11 +128,9 @@ provide('accent', 'emerald')
       Component: (config: any) => { childOptions = config }
     })
 
-    expect(childOptions.properties.__inject_theme.type.name).toBe('String')
-    expect(childOptions.properties.__inject_theme.value).toBe('light')
-    expect(childOptions.properties.__inject_accent.type.name).toBe('String')
-    expect(childOptions.properties.__inject_accent.value).toBe('blue')
-    expect(typeof childOptions.observers?.__inject_theme).toBe('function')
+    expect(childOptions.properties.fmpInject.type.name).toBe('Object')
+    expect(childOptions.properties.fmpInject.value).toEqual({})
+    expect(typeof childOptions.observers?.fmpInject).toBe('function')
   })
 
   it('应该对动态/Symbol key 及页面级 inject 保持显式 provide/inject 降级记录', async () => {

@@ -16,6 +16,7 @@ export async function loadWeChatRegistration(output: string, path: string, regis
   const module = { exports: {} }
   const registration = vi.fn()
   const context = createContext({
+    console,
     module,
     [register]: registration,
     require(id: string) {

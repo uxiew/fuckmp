@@ -5,9 +5,10 @@
 
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
-import { generateCode, traverseAST } from '@/utils/index.js'
+import { traverseAST } from '@/utils/index.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
+import { printNativeFunction } from './native-function-codegen.js'
 
 export interface NativeWatcherSpec {
   kind: 'watch' | 'watchEffect'
@@ -18,13 +19,31 @@ export interface NativeWatcherSpec {
   deep: boolean
   once: boolean
   isMultiSource: boolean
+  shallowResult: boolean
+  flush: 'pre' | 'post' | 'sync'
   observedProps: string[]
   stopHandle?: string
 }
 
 const WATCH_APIS = new Set(['watch', 'watchEffect', 'watchPostEffect', 'watchSyncEffect'])
 
-export function extractNativeWatchers(ast: t.File, _filename: string): NativeWatcherSpec[] {
+export function omitNestedWatchers(ast: t.File): Array<{ api: string; message: string; line?: number }> {
+  const warnings: ReturnType<typeof omitNestedWatchers> = []
+  traverseAST(ast, {
+    CallExpression(path) {
+      if (!path.getFunctionParent()) return
+      const api = getVueCallName(path.node, path.scope)
+      if (!api || !WATCH_APIS.has(api)) return
+      const line = path.node.loc?.start.line
+      warnings.push({ api, message: '已省略嵌套 watcher；原生映射只支持 setup 顶层注册', ...(line !== undefined && { line }) })
+      if (path.parentPath.isExpressionStatement()) path.parentPath.remove()
+      else path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
+    }
+  })
+  return warnings
+}
+
+export function extractNativeWatchers(ast: t.File, filename: string): NativeWatcherSpec[] {
   const refLikeNames = new Set<string>()
   const reactiveNames = new Set<string>()
   const specs: NativeWatcherSpec[] = []
@@ -73,8 +92,8 @@ export function extractNativeWatchers(ast: t.File, _filename: string): NativeWat
         if (!apiName || !WATCH_APIS.has(apiName)) continue
 
         const spec = apiName === 'watch'
-          ? parseWatchCall(callPath, refLikeNames, reactiveNames, stopHandle)
-          : parseWatchEffectCall(callPath, apiName as 'watchEffect' | 'watchPostEffect' | 'watchSyncEffect', refLikeNames, reactiveNames, stopHandle)
+          ? parseWatchCall(callPath, refLikeNames, reactiveNames, filename, stopHandle)
+          : parseWatchEffectCall(callPath, apiName as 'watchEffect' | 'watchPostEffect' | 'watchSyncEffect', refLikeNames, reactiveNames, filename, stopHandle)
 
         if (!spec) {
           // 无法安全静态映射的形态留在 AST 中，交由既有显式降级路径处理
@@ -122,6 +141,7 @@ function parseWatchCall(
   callPath: NodePath<t.CallExpression>,
   refLikeNames: Set<string>,
   reactiveNames: Set<string>,
+  filename: string,
   stopHandle?: string
 ): NativeWatcherSpec | null {
   const args = callPath.node.arguments
@@ -136,11 +156,11 @@ function parseWatchCall(
   if (!opts) return null
 
   const observedProps = new Set<string>()
-  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, observedProps)
+  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, observedProps, filename)
   if (!parsedSource) return null
 
   const clonedCallback = cloneAndRewriteCleanup(callbackNode, callPath.scope, refLikeNames)
-  const printedCallback = generateCode(clonedCallback).code
+  const printedCallback = printNativeFunction(clonedCallback, filename)
   const callbackCode = `function(__newVal, __oldVal, __onCleanup) { return (${printedCallback}).call(this, __newVal, __oldVal, __onCleanup); }`
 
   return {
@@ -152,6 +172,8 @@ function parseWatchCall(
     deep: opts.deep || parsedSource.implicitDeep,
     once: opts.once,
     isMultiSource: parsedSource.isMultiSource,
+    shallowResult: t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode),
+    flush: opts.flush,
     observedProps: Array.from(observedProps),
     ...(stopHandle && { stopHandle })
   }
@@ -162,6 +184,7 @@ function parseWatchEffectCall(
   apiName: 'watchEffect' | 'watchPostEffect' | 'watchSyncEffect',
   refLikeNames: Set<string>,
   reactiveNames: Set<string>,
+  filename: string,
   stopHandle?: string
 ): NativeWatcherSpec | null {
   const args = callPath.node.arguments
@@ -273,7 +296,7 @@ function parseWatchEffectCall(
   }
 
   const clonedEffect = cloneAndRewriteCleanup(effectNode, callPath.scope, refLikeNames)
-  const printedEffect = generateCode(clonedEffect).code
+  const printedEffect = printNativeFunction(clonedEffect, filename)
   const callbackCode = `function(__onCleanup) { return (${printedEffect}).call(this, __onCleanup); }`
   const sourceGetterCode = `function() { return [${deps.join(', ')}]; }`
 
@@ -286,6 +309,8 @@ function parseWatchEffectCall(
     deep: opts.deep || implicitDeep,
     once: opts.once,
     isMultiSource: true,
+    shallowResult: false,
+    flush: apiName === 'watchSyncEffect' ? 'sync' : apiName === 'watchPostEffect' ? 'post' : opts.flush,
     observedProps: Array.from(observedProps),
     ...(stopHandle && { stopHandle })
   }
@@ -295,7 +320,8 @@ function buildWatchSourceGetter(
   sourceNode: t.Node,
   refLikeNames: Set<string>,
   reactiveNames: Set<string>,
-  observedProps: Set<string>
+  observedProps: Set<string>,
+  filename: string
 ): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean } | null {
   if (t.isIdentifier(sourceNode)) {
     if (refLikeNames.has(sourceNode.name)) {
@@ -318,7 +344,7 @@ function buildWatchSourceGetter(
   if (t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode)) {
     const normalized = rewriteRefValueAccesses(t.cloneNode(sourceNode, true), refLikeNames)
     collectObservedPropsFromNode(normalized, observedProps)
-    const printed = generateCode(normalized).code
+    const printed = printNativeFunction(normalized, filename)
     return {
       getterCode: `function() { return (${printed}).call(this); }`,
       implicitDeep: false,
@@ -331,7 +357,7 @@ function buildWatchSourceGetter(
     let implicitDeep = false
     for (const el of sourceNode.elements) {
       if (!el || t.isSpreadElement(el)) return null
-      const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, observedProps)
+      const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, observedProps, filename)
       if (!single || single.isMultiSource) return null
       if (single.implicitDeep) implicitDeep = true
       elementExprs.push(`(${single.getterCode}).call(this)`)
@@ -367,9 +393,9 @@ function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>):
 
 function parseWatchOptions(
   optionsNode?: t.Node
-): { immediate: boolean; deep: boolean; once: boolean } | null {
+): { immediate: boolean; deep: boolean; once: boolean; flush: NativeWatcherSpec['flush'] } | null {
   if (!optionsNode) {
-    return { immediate: false, deep: false, once: false }
+    return { immediate: false, deep: false, once: false, flush: 'pre' }
   }
   const value = readStaticScriptValue(optionsNode)
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -379,10 +405,13 @@ function parseWatchOptions(
   if ('onTrack' in record || 'onTrigger' in record) {
     return null
   }
+  const flush = record.flush ?? 'pre'
+  if (flush !== 'pre' && flush !== 'post' && flush !== 'sync') return null
   return {
     immediate: Boolean(record.immediate),
     deep: Boolean(record.deep),
-    once: Boolean(record.once)
+    once: Boolean(record.once),
+    flush
   }
 }
 

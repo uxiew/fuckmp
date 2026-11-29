@@ -14,6 +14,7 @@ import {
   type CompilerStyleTransformerLike
 } from './compiler-style-utils.js'
 import type { ScriptParser, TemplateParser } from '@/parser/index.js'
+import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
 
@@ -73,7 +74,11 @@ export async function parseAndTransformSfcSections(
     const scriptParseResult = await dependencies.scriptParser.parseScript(
       parseResult.script.content,
       context.filename
-    )
+    ).catch(error => {
+      if (!(error instanceof NativeFunctionCodegenError) || error.line === undefined) throw error
+      const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+      throw new NativeFunctionCodegenError(start + error.line - 1, error.detail, context.filename, error)
+    })
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,
       context.filename,

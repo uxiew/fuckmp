@@ -2,6 +2,8 @@
  * 对象字面量序列化纯 helper。
  */
 
+import { parseExpression } from '@babel/parser'
+
 const MINI_PROGRAM_TYPE_CONSTRUCTORS = ['String', 'Number', 'Boolean', 'Object', 'Array'] as const
 
 export class LiteralOptionValue {
@@ -87,7 +89,7 @@ export function isSerializerFunctionString(str: string): boolean {
   if (!str || typeof str !== 'string') return false
 
   if (str.includes('=>')) return true
-  if (str.startsWith('function')) return true
+  if (/^(?:async\s+)?function\b/.test(str)) return true
 
   if (str.includes('{') && str.includes('}')) {
     return str.includes('return') || str.includes('if') || str.includes('for') || str.includes('while')
@@ -176,34 +178,19 @@ export function convertArrowFunctionToRegular(functionStr: string): string {
 
   const trimmed = functionStr.trim()
 
-  if (trimmed.startsWith('function')) {
+  if (/^(?:async\s+)?function\b/.test(trimmed) || !trimmed.includes('=>')) return functionStr
+  try {
+    const arrow = parseExpression(trimmed)
+    if (arrow.type !== 'ArrowFunctionExpression') return functionStr
+    const params = arrow.params.map(param => trimmed.slice(param.start!, param.end!)).join(', ')
+    const body = trimmed.slice(arrow.body.start!, arrow.body.end!)
+    const prefix = `${arrow.async ? 'async ' : ''}function(${params})`
+    return arrow.body.type === 'BlockStatement'
+      ? `${prefix} ${body}`
+      : `${prefix} { return ${body} }`
+  } catch {
     return functionStr
   }
-
-  const topLevelArrowStart = /^(?:async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/s
-  if (!topLevelArrowStart.test(trimmed)) {
-    return functionStr
-  }
-
-  const arrowFunctionRegex = /^(?:async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(.+)$/s
-  const match = trimmed.match(arrowFunctionRegex)
-
-  if (match && match[1] && match[2]) {
-    let params = match[1].trim()
-    const body = match[2].trim()
-
-    if (params.startsWith('(') && params.endsWith(')')) {
-      params = params.slice(1, -1)
-    }
-
-    if (!body.startsWith('{')) {
-      return `function(${params}) { return ${body} }`
-    }
-
-    return `function(${params}) ${body}`
-  }
-
-  return functionStr
 }
 
 /**

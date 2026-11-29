@@ -1,21 +1,15 @@
-/**
- * 静态父子组件范围的 provide / inject 原生转换工具。
- */
-
-import type { NativeInjectSpec, NativeProvideSpec } from '@/parser/script-provide-inject-utils.js'
-import { provideInjectPropName } from '@/parser/script-provide-inject-utils.js'
+import {
+  NATIVE_INJECT_ATTRIBUTE,
+  NATIVE_INJECT_PROPERTY,
+  buildNativeInjectRead,
+  type NativeInjectSpec,
+  type NativeProvideSpec
+} from '@/parser/script-provide-inject-utils.js'
 import type { TransformContext } from '@/types/index.js'
+import { kebabCase } from '@/generator/shared-generator-utils.js'
 
-function inferMiniProgramPropType(value: unknown): string {
-  if (typeof value === 'string') return 'String'
-  if (typeof value === 'number') return 'Number'
-  if (typeof value === 'boolean') return 'Boolean'
-  if (Array.isArray(value)) return 'Array'
-  return 'Object'
-}
-
-function toKebabCase(name: string): string {
-  return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+export function enableInjectionPacket(context: TransformContext): void {
+  context.props[NATIVE_INJECT_PROPERTY] = { type: Object, default: {} }
 }
 
 export function applyNativeProvideInject(
@@ -27,90 +21,77 @@ export function applyNativeProvideInject(
     const providedValues = context.providedValues ??= Object.create(null) as NonNullable<TransformContext['providedValues']>
     for (const item of provides) {
       let expression = item.expression
-      if (item.valueKind === 'static' && (typeof item.staticValue !== 'string' || item.staticValue.includes('{{'))) {
-        let dataKey = provideInjectPropName(item.key).replace(/^__inject_/, '__provide_')
+      if (item.valueKind === 'static') {
+        let dataKey = `fmpProvide_${item.packetKey}`
         while (Object.hasOwn(context.data, dataKey) || context.setupInitializers?.has(dataKey)) dataKey += '_'
         context.data[dataKey] = item.staticValue
         expression = dataKey
       }
-      providedValues[item.key] = {
-        key: item.key,
-        valueKind: item.valueKind,
-        expression,
-        ...(item.staticValue !== undefined && { staticValue: item.staticValue })
-      }
+      providedValues[item.packetKey] = { ...item, expression }
     }
   }
 
-  if (injects?.length && !context.isPage) {
-    const injectedValues = context.injectedValues ??= Object.create(null) as NonNullable<TransformContext['injectedValues']>
-    let needsInitialSync = false
-
-    for (const inj of injects) {
-      injectedValues[inj.variable] = inj
-      context.props[inj.propName] = {
-        type: inj.defaultValue === undefined ? null : inferMiniProgramPropType(inj.defaultValue),
-        default: inj.defaultValue !== undefined ? inj.defaultValue : null,
-        required: false
-      }
-      context.computed[inj.variable] = {
-        getter: `return this.properties.${inj.propName}`
-      }
-      context.reactiveVariables?.set(inj.variable, {
-        name: inj.variable,
-        type: 'computed',
-        initialValue: `() => this.properties.${inj.propName}`
-      })
-      context.watch[inj.propName] = `function() {
-    if (typeof this._updateComputed === 'function') {
-      this._updateComputed();
-    }
-    if (typeof this._runWatchers === 'function') {
-      this._runWatchers();
-    }
+  if (!injects?.length || context.isPage) return
+  enableInjectionPacket(context)
+  const injectedValues = context.injectedValues ??= Object.create(null) as NonNullable<TransformContext['injectedValues']>
+  for (const inj of injects) {
+    injectedValues[inj.variable] = inj
+    const expression = buildNativeInjectRead(inj)
+    context.computed[inj.variable] = { getter: `return ${expression}` }
+    context.reactiveVariables?.set(inj.variable, {
+      name: inj.variable,
+      type: 'computed',
+      initialValue: `() => ${expression}`
+    })
+  }
+  context.watch[NATIVE_INJECT_PROPERTY] = `function() {
+    if (typeof this._updateComputed === 'function') this._updateComputed();
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
   }`
-      needsInitialSync = true
-    }
-
-    if (needsInitialSync) {
-      context.lifecycle.attached = context.lifecycle.attached
-        ? `if (typeof this._updateComputed === 'function') { this._updateComputed(); }\n${context.lifecycle.attached}`
-        : 'if (typeof this._updateComputed === \'function\') { this._updateComputed(); }'
-    }
-  }
+  const sync = "if (typeof this._updateComputed === 'function') { this._updateComputed(); }"
+  context.lifecycle.attached = [sync, context.lifecycle.attached].filter(Boolean).join('\n')
 }
 
-/**
- * 将父组件/页面中静态 provide 的值作为原生属性透传到模板中已注册的子组件标签上。
- */
 export function injectProvidedAttrsToWxml(
   wxml: string,
-  providedValues: NonNullable<TransformContext['providedValues']>,
-  components: TransformContext['components']
-): string {
-  const entries = Object.values(providedValues)
-  if (!entries.length || !components.size) return wxml
+  context: TransformContext
+): { wxml: string; skipped: Map<string, number> } {
+  const tagNames = new Set(Array.from(context.components.keys()).flatMap(name => [name, kebabCase(name)]))
+  const skipped = new Map<string, number>()
+  const entries = Object.values(context.providedValues ?? {})
+  if (!tagNames.size) return { wxml, skipped }
 
-  const tagNames = new Set<string>()
-  for (const name of components.keys()) {
-    tagNames.add(name)
-    tagNames.add(toKebabCase(name))
-  }
-
-  const attrsList = entries.map(entry => {
-    const propName = provideInjectPropName(entry.key)
-    const attrValue = entry.valueKind === 'static' && typeof entry.staticValue === 'string' && !entry.expression
-      ? entry.staticValue.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      : `{{${entry.expression}}}`
-    return { propName, rendered: `${propName}="${attrValue}"` }
-  })
-
-  return wxml.replace(/<!--[\s\S]*?-->|<(\w[\w-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\s*(\/?)>/g, (match, name: string | undefined, attrs: string, close: string) => {
-    if (!name || !tagNames.has(name)) return match
-    const tokens = attrs.match(/"[^"]*"|'[^']*'|[^\s"'=]+|=/g) ?? []
-    const toAdd = attrsList
-      .filter(({ propName }) => !tokens.some((token, index) => token === propName && tokens[index - 1] !== '='))
-      .map(({ rendered }) => rendered)
-    return toAdd.length ? `<${name}${attrs} ${toAdd.join(' ')}${close}>` : match
-  })
+  const entriesArgs = entries.map(entry => `['${entry.packetKey}', ${entry.expression}]`)
+  const expression = entries.length
+    ? `fmpInjection.merge(${context.isPage ? 'null' : NATIVE_INJECT_PROPERTY}, [${entriesArgs.join(', ')}])`
+    : NATIVE_INJECT_PROPERTY
+  const stack: string[] = []
+  let insertions = 0
+  const output = wxml.replace(/<!--[\s\S]*?-->|<wxs\b(?:[^"'<>]|"[^"]*"|'[^']*')*?(?<!\/)>[\s\S]*?<\/wxs\s*>|<\/?(\w[\w-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\s*(\/?)>/g,
+    (match, tag: string | undefined, attrs: string, close: string, offset: number) => {
+      if (!tag) return match
+      if (match.startsWith('</')) {
+        const index = stack.lastIndexOf(tag)
+        if (index !== -1) stack.length = index
+        return match
+      }
+      const isComponent = tagNames.has(tag)
+      const inSlot = stack.some(ancestor => tagNames.has(ancestor))
+      if (!close) stack.push(tag)
+      if (!isComponent) return match
+      if (inSlot) {
+        if (!skipped.has(tag)) skipped.set(tag, offset)
+        return match
+      }
+      if (context.isPage && !entries.length) return match
+      const tokens = attrs.match(/"[^"]*"|'[^']*'|[^\s"'=]+|=/g) ?? []
+      if (tokens.some((token, index) => token === NATIVE_INJECT_ATTRIBUTE && tokens[index - 1] !== '=')) {
+        if (!skipped.has(tag)) skipped.set(tag, offset)
+        return match
+      }
+      insertions++
+      return `<${tag}${attrs} ${NATIVE_INJECT_ATTRIBUTE}="{{${expression}}}"${close}>`
+    })
+  const merge = '<wxs module="fmpInjection">function merge(parent, own) { var result = {}; if (parent) { for (var k in parent) result[k] = parent[k]; } for (var i = 0; i < own.length; i++) result[own[i][0]] = own[i][1]; return result; } module.exports = { merge: merge };</wxs>\n'
+  return { wxml: insertions && entries.length ? merge + output : output, skipped }
 }

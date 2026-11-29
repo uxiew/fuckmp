@@ -23,6 +23,8 @@ export function applyNativeWatchers(
       deep: ${spec.deep},
       once: ${spec.once},
       isMultiSource: ${spec.isMultiSource},
+      shallowResult: ${spec.shallowResult},
+      flush: ${JSON.stringify(spec.flush)},
       active: true,
       cleanups: [],
       prev: undefined,
@@ -64,7 +66,7 @@ export function applyNativeWatchers(
     }
     for (const prop of allObservedProps) {
       if (!context.watch[prop]) {
-        context.watch[prop] = `function() {\n    if (typeof this._runWatchers === 'function') {\n      this._runWatchers();\n    }\n  }`
+        context.watch[prop] = `function() {\n    if (typeof this._queueWatchers === 'function') {\n      this._queueWatchers();\n    }\n  }`
       }
     }
   }

@@ -115,10 +115,11 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 ### `provide` / `inject`
 
-在可静态确定的父子组件范围内（静态字符串 key 的 `provide('key', reactiveOrStaticValue)` 与组件侧 `inject('key', staticDefault?)`），编译器将其**原生映射**为父模板 WXML 属性透传（`__inject_*`）与子组件原生 `Component.properties` + `observers` 同步：
+静态字符串 key 的 `provide('key', reactiveOrStaticValue)` 与组件侧 `inject('key', staticDefault?)` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
 - 支持响应式 `ref`/`reactive`/`computed` 透传与静态字面量默认值回退。
-- `__inject_` 是编译器保留的属性前缀；在 `defineProps` 中声明该前缀会报错，避免父级透传值覆盖用户属性。
+- 普通组件链透传祖先属性，同名值以最近的提供方为准。插槽内容的提供方无法通过此属性可靠还原：省略注入绑定，并报告文件和行号。
+- `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。
 - 不生成 `di` runtime 模块，不引入完整 Vue 实例树。
 - 动态 key、Symbol key、动态工厂默认值及页面级 `inject` 保持**明确降级**，输出 `provide/inject 降级` 注释与编译 warning，不让 `inject()` 落入 `data`。
 
@@ -130,6 +131,8 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 - 不恢复旧版页面内联 `setInterval` 轮询式 `watch` helper，也不引入完整 Vue 响应式运行时。
 - 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
+- 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。getter 返回的数组及普通对象浅比较。达到 16 轮更新上限会发出运行时警告。
+- 嵌套 watcher 不会注册，并会报告文件和行号。
 - 无法静态追踪的形态（动态 source 表达式、含 `onTrack`/`onTrigger` 的动态 options、无静态响应式依赖的 `watchEffect`、顶层独立 `onWatcherCleanup`）保持**明确降级**，输出 `watch/watchEffect 降级` 注释与编译 warning。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts`。

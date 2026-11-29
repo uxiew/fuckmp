@@ -12,6 +12,8 @@ export type CompiledRuntimeRecord = {
   config: Record<string, unknown>
   context: TransformContext
   template?: TemplateTransformResult
+  renderedWxml?: { content: string; source: string; line: number }
+  injectionWxml?: string
 }
 
 /**
@@ -28,6 +30,7 @@ export interface CollectCompiledRuntimeRecordOptions {
   generateResult: { json: Record<string, unknown> }
   /** 模板转换结果。 */
   template?: TemplateTransformResult
+  renderedWxml?: CompiledRuntimeRecord['renderedWxml']
   /** 应用入口的全局 WXSS。 */
   appStyles?: string
   /** 当前 app 配置记录。 */
@@ -43,6 +46,7 @@ export interface CollectCompiledRuntimeRecordOptions {
  */
 export function collectCompiledRuntimeRecord(options: CollectCompiledRuntimeRecordOptions): AppRuntimeRecord {
   const record = createCompiledRuntimeRecord(options.generateResult, options.context, options.template)
+  if (options.renderedWxml) record.renderedWxml = options.renderedWxml
 
   options.compiledPages.delete(options.filePath)
   options.compiledComponents.delete(options.filePath)

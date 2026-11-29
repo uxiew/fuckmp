@@ -126,6 +126,9 @@ export function transformComputedGetter(
     return 'return null'
   }
 
+  if (parseResult.nativeMacroReferencesLowered) return normalizeComputedGetter(getter, new Set(
+    Array.from(parseResult.variables).filter(([, variable]) => variable.macroType === 'ref').map(([name]) => name)
+  ))
   let transformedGetter = normalizeComputedGetter(getter)
 
   const reactiveVars = new Set<string>()
@@ -143,9 +146,7 @@ export function transformComputedGetter(
     transformedGetter = transformedGetter.replace(bareAccessRegex, `this.data.${varName}`)
   })
 
-  return parseResult.nativeMacroReferencesLowered
-    ? transformedGetter
-    : applyPropAccessMappingsToScript(transformedGetter, context)
+  return applyPropAccessMappingsToScript(transformedGetter, context)
 }
 
 /**

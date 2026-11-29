@@ -4,7 +4,7 @@
 
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
-import { injectProvidedAttrsToWxml } from '@/transformer/script-provide-inject-transformer.js'
+import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
@@ -101,6 +101,7 @@ export class Vue3MiniprogramCompiler {
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     await this.compileSourceFile(filePath, warnings)
     const { input, output } = this.configManager.getOptions()
+    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, warnings, filePath)
     await performRuntimeInjection({
       inputRoot: input,
       outputRoot: output,
@@ -140,13 +141,6 @@ export class Vue3MiniprogramCompiler {
 
       // 解析和转换各个部分
       const results = await this.parseAndTransform(parseResult, context)
-      if (results.template?.wxml && context.providedValues && context.components.size > 0) {
-        results.template.wxml = injectProvidedAttrsToWxml(
-          results.template.wxml,
-          context.providedValues,
-          context.components
-        )
-      }
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
         ...(context.templateUnsupported?.capabilities ?? []).map((capability: string) => ({ message: `模板降级: ${capability}` })),
@@ -167,6 +161,13 @@ export class Vue3MiniprogramCompiler {
         context,
         generateResult,
         ...(results.template && { template: results.template }),
+        ...('wxml' in generateResult && context.components.size > 0 && {
+          renderedWxml: {
+            content: generateResult.wxml,
+            source: parseResult.template?.content ?? '',
+            line: parseResult.descriptor.template?.loc.start.line ?? 1
+          }
+        }),
         ...(isApp && {
           appStyles: results.styles.map(style => style?.wxss).filter(Boolean).join('\n\n')
         }),
@@ -229,7 +230,7 @@ export class Vue3MiniprogramCompiler {
       await compileFilesWithResult(vueFiles, result, filePath => this.compileSourceFile(filePath, result.warnings))
 
       try {
-        await this.refreshProjectOutputs()
+        await this.refreshProjectOutputs(result.warnings)
       } catch (error) {
         if (!(error instanceof RuntimeInjectionError)) throw error
         result.errors.push(createCompileError(options.output, error))
@@ -251,8 +252,9 @@ export class Vue3MiniprogramCompiler {
   }
 
   /** 刷新依赖全局编译状态的项目级输出文件。 */
-  async refreshProjectOutputs(): Promise<void> {
+  async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
     const options = this.configManager.getOptions()
+    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, warnings)
 
     await refreshProjectOutputFiles({
       inputRoot: options.input,

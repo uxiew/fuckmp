@@ -10,11 +10,12 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
   const propBindings = new Map<Binding, { property?: string }>()
   const methodBindings = new Set<Binding>()
   const reactiveBindings = new Set<Binding>()
+  const refBindings = new Set<Binding>()
   const staticBindings = new Set<Binding>()
 
   traverseAST(ast, {
     FunctionDeclaration(path) {
-      if (!isSetupDeclaration(path) || !path.node.id || path.node.async || path.node.generator) return
+      if (!isSetupDeclaration(path) || !path.node.id) return
       const binding = path.parentPath.scope.getBinding(path.node.id.name)
       if (binding) methodBindings.add(binding)
     },
@@ -55,6 +56,7 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
       if (!binding) return
 
       if (t.isIdentifier(id) && (macro === 'reactive' || macro === 'computed')) reactiveBindings.add(binding)
+      if (t.isIdentifier(id) && macro === 'ref') refBindings.add(binding)
       if (macro === 'defineEmits' && t.isIdentifier(id)) emitBindings.add(binding)
       if (macro === 'defineModel') {
         const name = init.arguments[0]
@@ -73,14 +75,15 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
           ? t.memberExpression(t.thisExpression(), t.identifier('properties'))
           : modelData(prop.property))
       } else if (binding && path.getFunctionParent()) {
-        if (reactiveBindings.has(binding)) {
+        if (reactiveBindings.has(binding) || refBindings.has(binding)) {
           path.replaceWith(t.memberExpression(t.thisExpression(), t.identifier(path.node.name)))
         } else if (staticBindings.has(binding)) {
           path.replaceWith(modelData(path.node.name))
         }
       }
     },
-    CallExpression(path) {
+    'CallExpression|OptionalCallExpression'(path) {
+      if (!path.isCallExpression() && !path.isOptionalCallExpression()) return
       const callee = path.node.callee
       if (!t.isIdentifier(callee)) return
 

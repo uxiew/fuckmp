@@ -9,12 +9,14 @@
 
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
-import { isPageComponent, traverseAST } from '@/utils/index.js'
+import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
+import type { SetupStaticValue } from '@/types/compiler.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
 
 export interface NativeProvideSpec {
   key: string
+  packetKey: string
   valueKind: 'reactive' | 'static'
   expression: string
   staticValue?: unknown
@@ -23,12 +25,31 @@ export interface NativeProvideSpec {
 export interface NativeInjectSpec {
   key: string
   variable: string
-  propName: string
-  defaultValue?: unknown
+  packetKey: string
+  defaultValue?: SetupStaticValue
 }
 
-export function provideInjectPropName(key: string): string {
-  return `__inject_${key.replace(/[^a-zA-Z0-9]/gu, char => `_${char.codePointAt(0)!.toString(16)}_`)}`
+export const NATIVE_INJECT_ATTRIBUTE = 'fmp-inject'
+export const NATIVE_INJECT_PROPERTY = 'fmpInject'
+
+function injectionPacketKey(key: string): string {
+  return `k_${key.replace(/[^a-zA-Z0-9]/gu, char => `_${char.codePointAt(0)!.toString(16)}_`)}`
+}
+
+function nativeInjectRead(spec: NativeInjectSpec): t.ConditionalExpression {
+  const packet = t.memberExpression(
+    t.memberExpression(t.thisExpression(), t.identifier('properties')),
+    t.identifier(NATIVE_INJECT_PROPERTY)
+  )
+  return t.conditionalExpression(
+    t.binaryExpression('in', t.stringLiteral(spec.packetKey), t.logicalExpression('||', packet, t.objectExpression([]))),
+    t.memberExpression(t.cloneNode(packet), t.identifier(spec.packetKey)),
+    spec.defaultValue === undefined ? t.nullLiteral() : t.valueToNode(spec.defaultValue)
+  )
+}
+
+export function buildNativeInjectRead(spec: NativeInjectSpec): string {
+  return generateCode(nativeInjectRead(spec)).code
 }
 
 export function extractNativeProvideInject(
@@ -92,10 +113,7 @@ export function extractNativeProvideInject(
       if (injectBindings.size > 0) {
         for (const [binding, spec] of injectBindings) {
           for (const refPath of binding.referencePaths) {
-            const propAccess = t.memberExpression(
-              t.memberExpression(t.thisExpression(), t.identifier('properties')),
-              t.identifier(spec.propName)
-            )
+            const propAccess = nativeInjectRead(spec)
             const parent = refPath.parentPath
             if (
               parent?.isMemberExpression() &&
@@ -137,6 +155,7 @@ function parseProvideCall(
   if (t.isIdentifier(valueNode) && reactiveNames.has(valueNode.name)) {
     return {
       key,
+      packetKey: injectionPacketKey(key),
       valueKind: 'reactive',
       expression: valueNode.name
     }
@@ -146,6 +165,7 @@ function parseProvideCall(
   if (staticValue !== undefined) {
     return {
       key,
+      packetKey: injectionPacketKey(key),
       valueKind: 'static',
       expression: '',
       staticValue
@@ -164,7 +184,7 @@ function parseInjectCall(
   const key = readStaticScriptValue(keyNode)
   if (typeof key !== 'string' || !key) return null
 
-  let defaultValue: unknown = undefined
+  let defaultValue: SetupStaticValue | undefined
   if (defaultNode) {
     const parsedDefault = readStaticScriptValue(defaultNode)
     if (parsedDefault === undefined) {
@@ -176,7 +196,7 @@ function parseInjectCall(
   return {
     key,
     variable,
-    propName: provideInjectPropName(key),
+    packetKey: injectionPacketKey(key),
     ...(defaultValue !== undefined && { defaultValue })
   }
 }
