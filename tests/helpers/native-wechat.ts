@@ -41,31 +41,39 @@ export async function loadWeChatRegistration(
 
 const pendingRenders = new Set<Promise<void>>()
 
+function applyNativePatch(data: Record<string, unknown>, patch: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(patch)) {
+    const parts = [...key.matchAll(/\[(\d+)\]|([^.[\]]+)/g)].map(([, index, prop]) =>
+      index === undefined ? prop! : Number(index))
+    const parent = parts.slice(0, -1).reduce((target, part, index) => {
+      const array = typeof parts[index + 1] === 'number'
+      const child = target[part]
+      if (!child || typeof child !== 'object' || Array.isArray(child) !== array) {
+        return (target[part] = array ? [] : {})
+      }
+      return child as Record<string, unknown>
+    }, data)
+    parent[parts.at(-1)!] = structuredClone(value)
+  }
+}
+
 export function createWeChatInstance(options: any, props: Record<string, unknown> = {}, onRender?: () => void) {
   const properties = {
     ...Object.fromEntries(Object.entries<{ value: unknown }>(options.properties ?? {}).map(([key, prop]) => [key, prop.value])),
     ...props
   }
+  const data = { ...structuredClone(typeof options.data === 'function' ? options.data() : options.data), ...properties }
+  const viewData = structuredClone(data)
   const instance = {
     ...options,
     ...options.methods,
-    data: { ...structuredClone(typeof options.data === 'function' ? options.data() : options.data), ...properties },
+    data,
+    viewData,
     properties,
     triggerEvent: vi.fn(),
     setData: vi.fn((patch: Record<string, unknown>, callback?: () => void) => {
-      for (const [key, value] of Object.entries(patch)) {
-        const parts = [...key.matchAll(/\[(\d+)\]|([^.[\]]+)/g)].map(([, index, prop]) =>
-          index === undefined ? prop! : Number(index))
-        const parent = parts.slice(0, -1).reduce((data, part, index) => {
-          const array = typeof parts[index + 1] === 'number'
-          const child = data[part]
-          if (!child || typeof child !== 'object' || Array.isArray(child) !== array) {
-            data[part] = array ? [] : {}
-          }
-          return data[part]
-        }, instance.data)
-        parent[parts.at(-1)!] = structuredClone(value)
-      }
+      if (instance.setData === setData) applyNativePatch(data, patch)
+      applyNativePatch(viewData, patch)
       if (callback) {
         const render = new Promise<void>(resolve => {
           setImmediate(() => {
@@ -82,6 +90,7 @@ export function createWeChatInstance(options: any, props: Record<string, unknown
       }
     })
   }
+  const { setData } = instance
   return instance
 }
 

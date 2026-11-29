@@ -15,8 +15,7 @@ function nativeNextTick(callback) {
 }
 
 function nativeDataPath(parts) {
-  return parts.reduce((path, part, index) => index === 0 ? part :
-    /^\\d+$/.test(part) ? path + '[' + part + ']' : path + '.' + part, '');
+  return parts.map(part => part.notation).join('');
 }
 
 function nativeDataContains(parent, child) {
@@ -34,14 +33,20 @@ function scheduleNativeData(instance) {
   state.pending = batch;
   Promise.resolve().then(() => {
     try {
-      if (batch.pre && !instance.__watchersStopped) instance._runWatchers('pre');
+      if (batch.pre && !instance.__watchersStopped) {
+        try {
+          instance._runWatchers('pre');
+        } catch (error) {
+          console.error('原生 pre watcher 执行失败:', error);
+        }
+      }
       state.pending = null;
       const previous = state.inFlight;
       state.inFlight = batch;
       const values = [];
       const snapshots = new Map();
       for (const [path, parts] of batch.paths) {
-        const value = parts.reduce((entry, part) => entry?.[part], instance.data);
+        const value = parts.reduce((entry, part) => entry?.[part.key], instance.data);
         if (batch.computed.has(path)) {
           const next = nativeComputedSnapshot(value);
           if (next !== unsafeComputedSnapshot && state.published.has(path) &&
@@ -118,19 +123,20 @@ function queueNativeData(instance, patch, callback, computed = false) {
   const batch = scheduleNativeData(instance);
   const changes = [];
   for (const [key, value] of Object.entries(patch || {})) {
-    const parts = key.match(/[^.[\\]]+/g);
-    if (!parts) continue;
+    const parts = Array.from(key.matchAll(/\\[(\\d+)\\]|\\.?([^.[\\]]+)/g), ([notation, index, property]) =>
+      ({ notation, key: index ?? property, indexed: index !== undefined }));
+    if (!parts.length) continue;
     let parent = data;
     for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i];
+      const part = parts[i].key;
       if (!nativeHasOwn(parent, part) || !parent[part] || typeof parent[part] !== 'object') {
         Object.defineProperty(parent, part, {
-          value: /^\\d+$/.test(parts[i + 1]) ? [] : {}, writable: true, enumerable: true, configurable: true
+          value: parts[i + 1].indexed ? [] : {}, writable: true, enumerable: true, configurable: true
         });
       }
       parent = parent[part];
     }
-    const field = parts[parts.length - 1];
+    const field = parts[parts.length - 1].key;
     changes.push(nativeDataPath(parts));
     if (value === undefined && parts.length > 1) {
       delete parent[field];
@@ -138,7 +144,7 @@ function queueNativeData(instance, patch, callback, computed = false) {
     } else {
       Object.defineProperty(parent, field, { value: value === undefined ? null : value, writable: true,
         enumerable: field !== 'length' || !Array.isArray(parent), configurable: field !== 'length' || !Array.isArray(parent) });
-      if (parts.length > 1 && field === 'length') parts.pop();
+      if (parts.length > 1 && field === 'length' && Array.isArray(parent)) parts.pop();
     }
     const path = nativeDataPath(parts);
     if (computed) batch.computed.add(path);

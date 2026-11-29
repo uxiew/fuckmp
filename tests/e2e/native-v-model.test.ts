@@ -289,6 +289,7 @@ watch(first, () => { hits.value++ })
     expect(instance.data.rows).toEqual([{ txt: 42 }, { txt: 'trimmed' }])
     expect(instance.data.groups).toEqual([{ rows: [{ txt: 'c' }] }, { rows: [{ txt: 'new nested' }, { txt: 'new alias' }] }])
     expect(instance.data.hits).toBe(1)
+    expect(instance.viewData).toEqual(instance.data)
     expect(setData).toHaveBeenCalledTimes(1)
     expect(setData.mock.calls[0]?.[0]).toMatchObject({
       'rows[1].txt': 'trimmed',
