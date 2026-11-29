@@ -46,6 +46,7 @@ export function applyDefineOptionsMacro(macroCall: MacroCall, context: Transform
 export function applyWatcherMacro(macroCall: MacroCall, context: TransformContext): void {
   const previousApis = Array.isArray(context.watcherEffects?.apis) ? context.watcherEffects.apis : []
   context.watcherEffects = createWatcherDegradeRecord(macroCall.name, previousApis)
+  recordMacroWarning(context, macroCall, 'watch/watchEffect 降级')
 }
 
 /**
@@ -59,7 +60,16 @@ export function applyProvideInjectMacro(macroCall: MacroCall, context: Transform
     context.provideInject || {}
   )
 
-  logger.warn(`${macroCall.name} 已在原生小程序目标下降级: ${context.filename}`)
+  recordMacroWarning(context, macroCall, 'provide/inject 降级')
+}
+
+function recordMacroWarning(context: TransformContext, macroCall: MacroCall, label: string): void {
+  const line = Number(macroCall.location?.split(':')[0])
+  const warnings = context.scriptWarnings ??= []
+  warnings.push({
+    message: `${label}: ${macroCall.name}`,
+    ...(Number.isInteger(line) && { line })
+  })
 }
 
 /**

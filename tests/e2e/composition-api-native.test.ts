@@ -7,7 +7,7 @@
  * - 不支持 Composition API 的显式 warning 降级边界
  */
 
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -93,6 +93,8 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     expect(js).not.toContain('watch(count')
     expect(js).toContain('_initWatchers')
     expect(js).toContain('_stopAllWatchers')
+    expect(js).not.toContain('function attachNativeWatchers')
+    expect(await readFile(join(output, 'runtime-injection.js'), 'utf8')).toContain('function attachNativeWatchers')
 
     const instance = createWeChatInstance(options)
     runWeChatLifecycle(instance, 'onLoad')
@@ -338,6 +340,10 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
 
         const theme = inject('theme', 'light')
         const label = ref('')
+        const initial = ref(theme + '!')
+        const dashed = inject('theme-mode', 'auto')
+        const underscored = inject('theme_mode', 'default')
+        const raw = inject('raw')
         function read() {
           label.value = 'used:' + theme
         }
@@ -346,7 +352,7 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
       'pages/host/index.vue': `
         <template>
           <view>
-            <ThemedBox />
+            <ThemedBox v-if="1 > 0" />
           </view>
         </template>
         <script setup lang="ts">
@@ -355,6 +361,8 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
 
         const theme = ref('dark')
         provide('theme', theme)
+        provide('theme-mode', 'contrast')
+        provide('theme_mode', 'automatic')
         </script>
       `
     })
@@ -364,13 +372,19 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
 
     const parent = await loadWeChatRegistration(output, 'pages/host/index', 'Page')
     expect(parent.wxml).toContain('__inject_theme="{{theme}}"')
+    expect(parent.wxml).toContain('__inject_theme_2d_mode="contrast"')
+    expect(parent.wxml).toContain('__inject_theme_5f_mode="automatic"')
+    expect(await readFile(join(output, 'runtime-injection.js'), 'utf8')).not.toContain('function attachNativeWatchers')
 
     const child = await loadWeChatRegistration(output, 'components/ThemedBox', 'Component')
+    expect(child.options.properties.__inject_raw.type).toBeNull()
 
     // 传入父组件 provide 值
-    const withParent = createWeChatInstance(child.options, { __inject_theme: 'dark' })
+    const withParent = createWeChatInstance(child.options, { __inject_theme: 'dark', __inject_raw: 42 })
     runWeChatLifecycle(withParent, 'attached')
     expect(withParent.data.theme).toBe('dark')
+    expect(withParent.data.initial).toBe('dark!')
+    expect(withParent.data.raw).toBe(42)
     dispatchWeChatEvent(withParent, child.wxml, '#read', 'tap')
     expect(withParent.data.label).toBe('used:dark')
 
@@ -383,6 +397,20 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     const withDefault = createWeChatInstance(child.options)
     runWeChatLifecycle(withDefault, 'attached')
     expect(withDefault.data.theme).toBe('light')
+    expect(withDefault.data.initial).toBe('light!')
+    expect(withDefault.data.dashed).toBe('auto')
+    expect(withDefault.data.underscored).toBe('default')
+  })
+
+  it('拒绝与依赖注入属性命名空间冲突的用户 prop', async () => {
+    const { result } = await createTempProject({
+      'components/Conflict.vue': `<template><view /></template>
+        <script setup lang="ts">
+        defineProps<{ __inject_theme: string }>()
+        </script>`
+    })
+
+    expect(result.errors.map(error => error.message).join('\n')).toContain('属性 __inject_theme 使用了保留的 provide/inject 前缀')
   })
 
   it('对不支持的 Composition API 输出显式 warning 而不污染原生 data', async () => {
@@ -427,6 +455,10 @@ describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
     expect(warningMessages.some(m => m.includes('useAttrs'))).toBe(true)
     expect(warningMessages.some(m => m.includes('onErrorCaptured'))).toBe(true)
     expect(warningMessages.some(m => m.includes('provide/inject 降级'))).toBe(true)
+    for (const warning of result.warnings.filter(w => /Composition API 降级|provide\/inject 降级/.test(w.message))) {
+      expect(warning.file).toContain('pages/unsupported/index.vue')
+      expect(warning.line).toBeGreaterThan(0)
+    }
 
     const { options } = await loadWeChatRegistration(output, 'pages/unsupported/index', 'Page')
     expect(options.data).toEqual({ ok: 'yes' })

@@ -153,14 +153,15 @@ export interface TransformContext {
   /** 原生目标下降级的 defineSlots 类型宏 */
   defineSlots?: Record<string, unknown>
   /** 原生目标下降级的 watcher 副作用 API */
-  watcherEffects?: Record<string, unknown> & { apis?: string[] }
+  watcherEffects?: Record<string, unknown>
+  nativeWatcherEntries?: string
   scriptWarnings?: Array<{ message: string; line?: number }>
   /** 原生目标下降级的模板引用 */
   templateRefs?: Record<string, unknown> & { refs?: string[]; variables?: string[] }
   /** 原生目标下编译为稳定 data id 的 useId 调用 */
   useIds?: Record<string, unknown>
   /** 原生目标下降级的 provide/inject 调用 */
-  provideInject?: Record<string, unknown> & { apis?: string[] }
+  provideInject?: Record<string, unknown>
   /** 静态父子组件范围映射的 provide 声明 */
   providedValues?: Record<string, {
     key: string

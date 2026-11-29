@@ -28,8 +28,7 @@ export interface NativeInjectSpec {
 }
 
 export function provideInjectPropName(key: string): string {
-  const sanitized = key.replace(/[^a-zA-Z0-9_]/g, '_')
-  return `__inject_${sanitized}`
+  return `__inject_${key.replace(/[^a-zA-Z0-9]/gu, char => `_${char.codePointAt(0)!.toString(16)}_`)}`
 }
 
 export function extractNativeProvideInject(
@@ -93,7 +92,6 @@ export function extractNativeProvideInject(
       if (injectBindings.size > 0) {
         for (const [binding, spec] of injectBindings) {
           for (const refPath of binding.referencePaths) {
-            if (!refPath.getFunctionParent()) continue
             const propAccess = t.memberExpression(
               t.memberExpression(t.thisExpression(), t.identifier('properties')),
               t.identifier(spec.propName)

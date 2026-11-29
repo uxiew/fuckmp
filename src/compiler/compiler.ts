@@ -150,8 +150,6 @@ export class Vue3MiniprogramCompiler {
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
         ...(context.templateUnsupported?.capabilities ?? []).map((capability: string) => ({ message: `模板降级: ${capability}` })),
-        ...(context.watcherEffects?.apis ?? []).map((api: string) => ({ message: `watch/watchEffect 降级: ${api}` })),
-        ...(context.provideInject?.apis ?? []).map((api: string) => ({ message: `provide/inject 降级: ${api}` })),
         ...(context.scriptWarnings ?? []).map(({ message, line }) =>
           line === undefined ? { message } : { message, line: scriptStart + line - 1 })
       ]

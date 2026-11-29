@@ -41,6 +41,10 @@ export function mergeScriptTransformContext(
     target.watcherEffects = scriptContext.watcherEffects
   }
 
+  if (scriptContext.nativeWatcherEntries) {
+    target.nativeWatcherEntries = scriptContext.nativeWatcherEntries
+  }
+
   if (scriptContext.scriptWarnings) {
     target.scriptWarnings = scriptContext.scriptWarnings
   }

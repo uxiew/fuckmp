@@ -91,13 +91,14 @@ export class CodeGenerator {
   /**
    * 生成运行时注入文件
    */
-  generateRuntimeInjection(bundleResult: BundleResult, featureUsage: Vue3FeatureUsage): GeneratedFile {
+  generateRuntimeInjection(bundleResult: BundleResult, featureUsage: Vue3FeatureUsage, hasNativeWatchers = false): GeneratedFile {
     logger.info('生成运行时注入文件...')
 
     const content = this.runtimeInjectionGenerator.generateRuntimeInjectionCode(
       bundleResult,
       featureUsage,
-      generateCodeFileHeader(this.config, this.options)
+      generateCodeFileHeader(this.config, this.options),
+      hasNativeWatchers
     )
 
     return {
@@ -116,18 +117,20 @@ export class CodeGenerator {
     // 提取应用上下文（如果存在）
     const context = appData?.context
     const appOptions = context ? this.optionsGenerator.generateAppOptions(context) : '{}'
+    const hasNativeWatchers = Boolean(context?.nativeWatcherEntries)
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { initVue3Runtime, createApp, initializeSetupVariables } = require('./${this.getRuntimePath()}');
+const { initVue3Runtime, createApp, initializeSetupVariables${hasNativeWatchers ? ', attachNativeWatchers' : ''} } = require('./${this.getRuntimePath()}');
 
 // 应用选项
 ${generateNativeComments(context, '应用')}const appOptions = ${appOptions};
+${hasNativeWatchers ? 'attachNativeWatchers(appOptions);' : ''}
 
 // 应用实例
 App({
-  ...(appOptions._reactiveVariables ? appOptions : {}),
+  ...(appOptions._reactiveVariables${hasNativeWatchers ? ' || appOptions._createWatcherEntries' : ''} ? appOptions : {}),
   onLaunch(options) {
     try {
       // 初始化Vue3运行时（同步）
@@ -271,7 +274,9 @@ Component(createComponent(componentOptions));
     const files: GeneratedFile[] = []
 
     // 生成运行时注入文件
-    files.push(this.generateRuntimeInjection(bundleResult, featureUsage))
+    const hasNativeWatchers = [appConfig, ...pages.values(), ...components.values()]
+      .some(source => source?.context?.nativeWatcherEntries)
+    files.push(this.generateRuntimeInjection(bundleResult, featureUsage, hasNativeWatchers))
 
     // 生成运行时配置文件
     if (!this.options.runtimeDirectory) files.push(this.generateRuntimeConfig(featureUsage))

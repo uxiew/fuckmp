@@ -21,7 +21,7 @@ import {
 } from './native-template-handler-generator'
 
 type SetupContext = Partial<Pick<TransformContext,
-  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers'
+  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries'
 >>
 
 /**
@@ -48,6 +48,7 @@ export class MiniProgramOptionsGenerator {
 
       // Vue 组件方法
       ...this.generateMethods(context.methods),
+      ...createWatcherEntryOptions(context),
 
       // Vue 计算属性
       ...createComputedOptions(context.computed),
@@ -60,7 +61,9 @@ export class MiniProgramOptionsGenerator {
     }
 
     const setup = serializeSetupVariables(context)
-    if (setup.some(variable => 'initialize' in variable)) options._reactiveVariables = setup
+    if (setup.some(variable => 'initialize' in variable) || context.nativeWatcherEntries) {
+      options._reactiveVariables = setup
+    }
     return this.serializer.stringifyWithFunctions(filterInvalidOptions(options))
   }
 
@@ -77,6 +80,7 @@ export class MiniProgramOptionsGenerator {
 
         // Vue 组件方法（页面方法直接放在根级别）
         ...this.generateMethods(context.methods, templateResult),
+        ...createWatcherEntryOptions(context),
 
         // 模板派生事件处理器
         ...generatePageTemplateHandlers(templateResult),
@@ -133,7 +137,8 @@ export class MiniProgramOptionsGenerator {
         ...this.generateMethods(context.methods, templateResult),
         ...generateComponentEmitMethods(context.emits ?? []),
         ...generateComponentTemplateHandlers(templateResult, context.emits),
-        ...generateComputedRuntimeMethods(context.computed)
+        ...generateComputedRuntimeMethods(context.computed),
+        ...createWatcherEntryOptions(context)
       },
 
       // Vue 监听器
@@ -192,6 +197,12 @@ type SetupVariable = {
   type: ReactiveVariableInfo['type'] | 'data'
   initialValue?: unknown
   initialize?: ExecutableOptionValue
+}
+
+function createWatcherEntryOptions(context: SetupContext): Record<string, ExecutableOptionValue> {
+  return context.nativeWatcherEntries
+    ? { _createWatcherEntries: new ExecutableOptionValue(context.nativeWatcherEntries) }
+    : {}
 }
 
 function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariables' | 'setupInitializers'>): SetupVariable[] {

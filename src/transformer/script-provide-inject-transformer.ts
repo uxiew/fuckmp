@@ -24,15 +24,16 @@ export function applyNativeProvideInject(
   context: TransformContext
 ): void {
   if (provides?.length) {
-    context.providedValues ??= {}
+    const providedValues = context.providedValues ??= Object.create(null) as NonNullable<TransformContext['providedValues']>
     for (const item of provides) {
       let expression = item.expression
-      if (item.valueKind === 'static' && typeof item.staticValue !== 'string') {
-        const dataKey = `__provide_${item.key.replace(/[^a-zA-Z0-9_]/g, '_')}`
+      if (item.valueKind === 'static' && (typeof item.staticValue !== 'string' || item.staticValue.includes('{{'))) {
+        let dataKey = provideInjectPropName(item.key).replace(/^__inject_/, '__provide_')
+        while (Object.hasOwn(context.data, dataKey) || context.setupInitializers?.has(dataKey)) dataKey += '_'
         context.data[dataKey] = item.staticValue
         expression = dataKey
       }
-      context.providedValues[item.key] = {
+      providedValues[item.key] = {
         key: item.key,
         valueKind: item.valueKind,
         expression,
@@ -42,13 +43,13 @@ export function applyNativeProvideInject(
   }
 
   if (injects?.length && !context.isPage) {
-    context.injectedValues ??= {}
+    const injectedValues = context.injectedValues ??= Object.create(null) as NonNullable<TransformContext['injectedValues']>
     let needsInitialSync = false
 
     for (const inj of injects) {
-      context.injectedValues[inj.key] = inj
+      injectedValues[inj.variable] = inj
       context.props[inj.propName] = {
-        type: inferMiniProgramPropType(inj.defaultValue),
+        type: inj.defaultValue === undefined ? null : inferMiniProgramPropType(inj.defaultValue),
         default: inj.defaultValue !== undefined ? inj.defaultValue : null,
         required: false
       }
@@ -58,7 +59,7 @@ export function applyNativeProvideInject(
       context.reactiveVariables?.set(inj.variable, {
         name: inj.variable,
         type: 'computed',
-        initialValue: `return this.properties.${inj.propName}`
+        initialValue: `() => this.properties.${inj.propName}`
       })
       context.watch[inj.propName] = `function() {
     if (typeof this._updateComputed === 'function') {
@@ -98,24 +99,18 @@ export function injectProvidedAttrsToWxml(
 
   const attrsList = entries.map(entry => {
     const propName = provideInjectPropName(entry.key)
-    const attrValue = entry.valueKind === 'static' && typeof entry.staticValue === 'string'
-      ? entry.staticValue.replace(/"/g, '&quot;')
+    const attrValue = entry.valueKind === 'static' && typeof entry.staticValue === 'string' && !entry.expression
+      ? entry.staticValue.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       : `{{${entry.expression}}}`
     return { propName, rendered: `${propName}="${attrValue}"` }
   })
 
-  let output = wxml
-  for (const tag of tagNames) {
-    const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const tagRegex = new RegExp(`<(${escaped})(\\s[^<>]*?)?(\\s*/?)>`, 'g')
-    output = output.replace(tagRegex, (_match, name: string, rawAttrs: string = '', close: string) => {
-      const toAdd = attrsList
-        .filter(({ propName }) => !new RegExp(`\\b${propName}\\s*=`).test(rawAttrs))
-        .map(({ rendered }) => rendered)
-      if (!toAdd.length) return _match
-      return `<${name}${rawAttrs} ${toAdd.join(' ')}${close}>`
-    })
-  }
-
-  return output
+  return wxml.replace(/<!--[\s\S]*?-->|<(\w[\w-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\s*(\/?)>/g, (match, name: string | undefined, attrs: string, close: string) => {
+    if (!name || !tagNames.has(name)) return match
+    const tokens = attrs.match(/"[^"]*"|'[^']*'|[^\s"'=]+|=/g) ?? []
+    const toAdd = attrsList
+      .filter(({ propName }) => !tokens.some((token, index) => token === propName && tokens[index - 1] !== '='))
+      .map(({ rendered }) => rendered)
+    return toAdd.length ? `<${name}${attrs} ${toAdd.join(' ')}${close}>` : match
+  })
 }

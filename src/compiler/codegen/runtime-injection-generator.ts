@@ -8,6 +8,7 @@
 import type { BundleResult } from '../runtime-bundler'
 import type { RuntimeInjectionConfig, Vue3FeatureUsage } from '../runtime-injector'
 import { buildRuntimeConfig, buildSelfContainedRuntimeCode } from './runtime-injection-utils.js'
+import { nativeWatcherRuntime } from './native-watcher-runtime.js'
 
 /**
  * 生成 runtime 注入文件内容。
@@ -21,7 +22,8 @@ export class RuntimeInjectionGenerator {
   generateRuntimeInjectionCode(
     bundleResult: BundleResult,
     featureUsage: Vue3FeatureUsage,
-    fileHeader: string
+    fileHeader: string,
+    hasNativeWatchers = false
   ): string {
     // 根据检测到的特性使用情况生成运行时配置
     const runtimeConfig = JSON.stringify(
@@ -125,11 +127,13 @@ function initializeSetupVariables(instance, variables) {
     }
   }
 }
+${hasNativeWatchers ? nativeWatcherRuntime : ''}
 
 /**
  * 创建页面
  */
 function createPage(pageConfig) {
+  ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
   // 处理页面的响应式变量
   if (pageConfig._reactiveVariables) {
     const originalOnLoad = pageConfig.onLoad || function() {};
@@ -154,6 +158,7 @@ function createPage(pageConfig) {
  * 创建组件
  */
 function createComponent(componentConfig) {
+  ${hasNativeWatchers ? 'attachNativeWatchers(componentConfig.methods);' : ''}
   // 处理组件的响应式变量
   if (componentConfig._reactiveVariables) {
     const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
@@ -192,7 +197,7 @@ module.exports = {
   createPage,
   createComponent,
   initializeSetupVariables,
-  createApp
+  createApp${hasNativeWatchers ? ',\n  attachNativeWatchers' : ''}
 };
 
 // 全局注册（可选）

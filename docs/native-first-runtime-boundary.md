@@ -118,6 +118,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 在可静态确定的父子组件范围内（静态字符串 key 的 `provide('key', reactiveOrStaticValue)` 与组件侧 `inject('key', staticDefault?)`），编译器将其**原生映射**为父模板 WXML 属性透传（`__inject_*`）与子组件原生 `Component.properties` + `observers` 同步：
 
 - 支持响应式 `ref`/`reactive`/`computed` 透传与静态字面量默认值回退。
+- `__inject_` 是编译器保留的属性前缀；在 `defineProps` 中声明该前缀会报错，避免父级透传值覆盖用户属性。
 - 不生成 `di` runtime 模块，不引入完整 Vue 实例树。
 - 动态 key、Symbol key、动态工厂默认值及页面级 `inject` 保持**明确降级**，输出 `provide/inject 降级` 注释与编译 warning，不让 `inject()` 落入 `data`。
 
@@ -128,6 +129,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 对可静态追踪的 `watch`（`ref`/`reactive`/getter/多源数组，支持 `immediate`/`deep`/`once`）、`watchEffect`/`watchPostEffect`/`watchSyncEffect` 与回调内 `onWatcherCleanup`/`onCleanup`，编译器将其**原生映射**为 `setData` 后的依赖快照比较 + 组件 props 原生 `observers` + `stop()` 句柄，并在 `onUnload`（Page）/ `detached`（Component）自动停止并执行清理回调：
 
 - 不恢复旧版页面内联 `setInterval` 轮询式 `watch` helper，也不引入完整 Vue 响应式运行时。
+- 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
 - 无法静态追踪的形态（动态 source 表达式、含 `onTrack`/`onTrigger` 的动态 options、无静态响应式依赖的 `watchEffect`、顶层独立 `onWatcherCleanup`）保持**明确降级**，输出 `watch/watchEffect 降级` 注释与编译 warning。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts`。

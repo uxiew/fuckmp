@@ -119,6 +119,11 @@ export class ScriptTransformer {
 
       // 处理变量声明
       this.processVariables(parseResult, context)
+      const reservedProp = Object.keys(context.props).find(name => /^__inject_/i.test(name))
+      if (reservedProp) {
+        const location = (parseResult.macros.get('defineProps') ?? parseResult.macros.get('defineModel'))?.[0]?.location
+        throw new Error(`${filename}:${location ?? '?'}: 属性 ${reservedProp} 使用了保留的 provide/inject 前缀 __inject_`)
+      }
       if (!parseResult.nativeMacroReferencesLowered) this.processLifecyclePropAliases(context)
 
       // 处理函数声明

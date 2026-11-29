@@ -159,7 +159,9 @@ export function createPropertyOptions(props?: TransformContext['props']): Record
   const result: Record<string, { type: string; value: unknown }> = {}
   Object.entries(props).forEach(([name, prop]) => {
     result[name] = {
-      type: mapVueTypeToMiniProgram(typeof prop === 'function' ? undefined : prop.type),
+      type: typeof prop !== 'function' && prop.type === null
+        ? 'null'
+        : mapVueTypeToMiniProgram(typeof prop === 'function' ? undefined : prop.type),
       value: typeof prop === 'function' ? undefined : prop.default
     }
   })
