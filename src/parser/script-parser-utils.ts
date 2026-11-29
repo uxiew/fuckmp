@@ -8,6 +8,7 @@ import { isCallExpression, isIdentifier } from '@/utils/index.js'
 import { extractArgumentValue, generateCodeString } from './script-codegen-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
 import { printNativeFunction } from './native-function-codegen.js'
+import { readNativeComputed } from './script-native-computed.js'
 import {
   extractDefineModelInfo,
   extractDefinePropsDestructureInfo,
@@ -130,7 +131,12 @@ export function createVariableInfoFromDeclarator(
   }
 
   const name = declarator.id.name
-  const macroInit = createMacroVariableInit(declarator.init, name, result, calleeName)
+  const nativeComputed = calleeName === 'computed' && declarator.init && isCallExpression(declarator.init) && result.filename
+    ? readNativeComputed(declarator.init, result.filename)
+    : undefined
+  const macroInit = nativeComputed
+    ? { initValue: nativeComputed.getter, isReactive: true, macroType: 'computed' }
+    : createMacroVariableInit(declarator.init, name, result, calleeName)
   const initializer = declarator.init
   const staticInitializer = initializer && isCallExpression(initializer)
     ? calleeName === 'ref' || calleeName === 'reactive' ? readStaticScriptValue(initializer.arguments[0]) : undefined
@@ -140,6 +146,8 @@ export function createVariableInfoFromDeclarator(
     type: kind,
     init: macroInit.initValue,
     ...(calleeName === 'computed' && declarator.loc && { line: declarator.loc.start.line }),
+    ...(nativeComputed?.setter !== undefined && { computedSetter: nativeComputed.setter }),
+    ...(nativeComputed?.warning !== undefined && { computedWarning: nativeComputed.warning }),
     ...(typeof staticInitializer === 'string' && { literalStringInitializer: staticInitializer }),
     isReactive: macroInit.isReactive,
     ...(macroInit.macroType && { macroType: macroInit.macroType })

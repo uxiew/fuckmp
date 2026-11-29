@@ -126,6 +126,7 @@ export interface ReactiveVariableInfo {
   name: string
   /** 响应式类型 */
   type: 'ref' | 'reactive' | 'computed'
+  shallowRef?: true
   /** 初始值 */
   initialValue: unknown
 }
@@ -187,7 +188,7 @@ export interface TransformContext {
   /** 方法定义 */
   methods: Record<string, unknown>
   /** 计算属性 */
-  computed: Record<string, { getter?: string; dependencies?: string[] | null }>
+  computed: Record<string, { getter?: string; setter?: string; dependencies?: string[] | null }>
   /** 监听器 */
   watch: Record<string, unknown>
   /** 生命周期钩子 */

@@ -39,7 +39,7 @@ export function readStaticScriptValue(node: t.Node | null | undefined): StaticVa
   return undefined
 }
 
-export function getStaticPropertyKey(node: t.ObjectProperty): string | undefined {
+export function getStaticPropertyKey(node: t.ObjectProperty | t.ObjectMethod): string | undefined {
   const { key, computed } = node
   if (t.isStringLiteral(key) || t.isNumericLiteral(key)) return String(key.value)
   if (!computed && t.isIdentifier(key)) return key.name

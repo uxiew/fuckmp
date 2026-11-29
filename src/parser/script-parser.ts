@@ -86,6 +86,9 @@ export type ScriptVariableInitializer = ScriptArgumentValue | Record<string, Scr
 export interface VariableInfo {
   name: string
   line?: number
+  computedSetter?: string
+  computedWarning?: string
+  shallowRef?: true
   type: 'const' | 'let' | 'var'
   init?: ScriptVariableInitializer | undefined
   literalStringInitializer?: string
@@ -127,7 +130,8 @@ export class ScriptParser {
       // 解析为 AST
       const ast = parseScript(content)
       lowerLocalComposables(ast, filename)
-      const compositionWarnings = lowerCompositionApiHelpers(ast, filename)
+      const shallowRefs = new WeakSet<CallExpression>()
+      const compositionWarnings = lowerCompositionApiHelpers(ast, shallowRefs)
       compositionWarnings.push(...omitNestedWatchers(ast))
       lowerMacroReferences(ast, filename)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename)
@@ -173,7 +177,7 @@ export class ScriptParser {
           })
         },
         VariableDeclaration: (path) => {
-          if (isSetupDeclaration(path)) this.handleVariableDeclaration(path, result)
+          if (isSetupDeclaration(path)) this.handleVariableDeclaration(path, result, shallowRefs)
         },
         FunctionDeclaration: (path) => {
           if (isSetupDeclaration(path)) this.handleFunctionDeclaration(path.node, result)
@@ -222,12 +226,13 @@ export class ScriptParser {
   /**
    * 处理变量声明
    */
-  private handleVariableDeclaration(path: NodePath<VariableDeclaration>, result: ScriptParseResult): void {
+  private handleVariableDeclaration(path: NodePath<VariableDeclaration>, result: ScriptParseResult, shallowRefs: WeakSet<CallExpression>): void {
     const { node, scope } = path
     node.declarations.forEach(declarator => {
       const name = isCallExpression(declarator.init) ? getVueCallName(declarator.init, scope) : null
       const variableInfo = createVariableInfoFromDeclarator(declarator, node.kind as 'const' | 'let' | 'var', result, name)
       if (variableInfo) {
+        if (isCallExpression(declarator.init) && shallowRefs.has(declarator.init)) variableInfo.shallowRef = true
         result.variables.set(variableInfo.name, variableInfo)
       }
     })

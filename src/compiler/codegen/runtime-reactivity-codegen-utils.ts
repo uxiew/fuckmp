@@ -24,6 +24,21 @@ export function generateRefRuntimeCode(): string {
   return `
 // 创建 ref (基于 Proxy 的实现)
 function ref(value, context, name) {
+  return createRefProxy(value, context, name, false);
+}
+
+function shallowRef(value, context, name) {
+  return createRefProxy(value, context, name, true);
+}
+
+function isRefProxyTarget(value) {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || (Object.getPrototypeOf(proto) === null && proto.constructor?.name === 'Object');
+}
+
+function createRefProxy(value, context, name, shallow) {
   const key = name || \`ref_\${Math.random().toString(36).substr(2, 9)}\`;
 
   const target = {
@@ -32,6 +47,17 @@ function ref(value, context, name) {
     _value: value,
     _context: context
   };
+
+  let rawValue = value;
+  function wrap(raw) {
+    if (shallow || !isRefProxyTarget(raw)) return raw;
+    const proxy = createReactiveDataProxy(raw, context, key, (source, path) =>
+      target._value === proxy && path.reduce((parent, segment) => parent?.[segment], raw) === source,
+      isRefProxyTarget
+    );
+    return proxy;
+  }
+  target._value = wrap(value);
 
   const refProxy = new Proxy(target, {
     get(target, prop) {
@@ -42,8 +68,9 @@ function ref(value, context, name) {
     set(target, prop, newValue) {
       if (prop === 'value') {
         const oldValue = target._value;
-        if (newValue !== oldValue) {
-          target._value = newValue;
+        if (!Object.is(newValue, rawValue) && !Object.is(newValue, oldValue)) {
+          rawValue = newValue;
+          target._value = wrap(newValue);
           if (target._context && typeof target._context.setData === 'function') {
             target._context.setData({ [target._key]: toNativeSetupData(newValue) });
           }
@@ -97,12 +124,12 @@ function ref(value, context, name) {
 export function generateReactiveRuntimeCode(): string {
   return `
 // 创建 reactive (优化的 Proxy 实现)
-function reactive(obj, context, name) {
+function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
+  canProxy = value => value && typeof value === 'object' && !(value instanceof Date)) {
   const proxyCache = new WeakMap();
-  const key = name || \`reactive_\${Math.random().toString(36).substr(2, 9)}\`;
 
   function createProxy(target, path = []) {
-    if (!target || typeof target !== 'object') return target;
+    if (!canProxy(target)) return target;
 
     if (proxyCache.has(target)) {
       return proxyCache.get(target);
@@ -111,7 +138,7 @@ function reactive(obj, context, name) {
     const proxy = new Proxy(target, {
       get(target, prop) {
         const value = target[prop];
-        if (value && typeof value === 'object' && !(value instanceof Date) && typeof prop === 'string') {
+        if (typeof prop === 'string' && canProxy(value)) {
           return createProxy(value, [...path, prop]);
         }
         return value;
@@ -121,7 +148,7 @@ function reactive(obj, context, name) {
           const oldValue = target[prop];
           if (newValue !== oldValue) {
             target[prop] = newValue;
-            if (context && typeof context.setData === 'function') {
+            if (context && typeof context.setData === 'function' && isCurrent(target, path)) {
               const fullPath = path.length > 0
                 ? \`\${key}.\${[...path, prop].join('.')}\`
                 : \`\${key}.\${prop}\`;
@@ -134,7 +161,7 @@ function reactive(obj, context, name) {
       deleteProperty(target, prop) {
         if (prop in target) {
           delete target[prop];
-          if (context && typeof context.setData === 'function') {
+          if (context && typeof context.setData === 'function' && isCurrent(target, path)) {
             const fullPath = path.length > 0
               ? \`\${key}.\${[...path, prop].join('.')}\`
               : \`\${key}.\${prop}\`;
@@ -155,7 +182,12 @@ function reactive(obj, context, name) {
     return proxy;
   }
 
-  const result = createProxy(obj);
+  return createProxy(obj);
+}
+
+function reactive(obj, context, name) {
+  const key = name || \`reactive_\${Math.random().toString(36).substr(2, 9)}\`;
+  const result = createReactiveDataProxy(obj, context, key);
 
   if (context && typeof context.setData === 'function') {
     context.setData({ [key]: toNativeSetupData(obj) });
@@ -190,6 +222,7 @@ function isFreshShallowEqualComputedValue(previous, next) {
 
 // 创建 computed (基于 Proxy 的实现)
 function computed(getter, context, name) {
+  const setter = context?.['_setComputed_' + name];
   const key = name || \`computed_\${Math.random().toString(36).substr(2, 9)}\`;
   let _value;
   let _dirty = true;
@@ -244,6 +277,10 @@ function computed(getter, context, name) {
     },
     set(target, prop, newValue) {
       if (prop === 'value') {
+        if (typeof setter === 'function') {
+          setter.call(context, newValue);
+          return true;
+        }
         console.warn(\`计算属性 \${target._key} 的 value 是只读的\`);
         return false;
       }
@@ -265,7 +302,7 @@ function computed(getter, context, name) {
         return {
           enumerable: true,
           configurable: true,
-          writable: false // computed value 是只读的
+          writable: typeof setter === 'function'
         };
       }
       if (prop === '_isComputed' || prop === '_key') {

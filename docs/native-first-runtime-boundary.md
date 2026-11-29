@@ -48,7 +48,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 | `defineModel` | `Component.properties` + `update:*` 事件；tuple 解构配合原生 input 修饰符 handler | 不注入 v-model runtime |
 | `defineEmits` | 运行时声明 / TypeScript call signature / named tuple / 本地类型 / 相对 import type 事件名提取 + `this.triggerEvent` | 不注入 event runtime |
 | 本地静态 composable（同 SFC + 跨文件相对路径） | 顶层 `const { count, increment } = useCounter(0)`（同 SFC 或相对路径本地 `.ts`/`.js` 模块）展开为独立的原生状态及方法 | 复用原有响应式薄桥，无 composable runtime |
-| 响应式工具 API（`shallowRef`/`toRef`/`toRefs`/`readonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 编译期降级为原生 `ref`/`computed`/表达式与 `wx.nextTick`（含 Promise 回退） | 不扩展 runtime 白名单 |
+| 响应式工具 API（`shallowRef`/`toRef`/`toRefs`/`readonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 编译为仅追踪整体替换的浅 `ref`、原生 `computed`、表达式或 `wx.nextTick`（含 Promise 回退） | 不扩展 runtime 白名单 |
 | 生命周期 | Page/Component 原生生命周期 | 不注入 lifecycle runtime |
 | 样式与 SCSS | `wxss` | 不注入 style runtime |
 | JS 方法调用（`.includes()` 等） | `helpers.wxs` + `wxsH.xxx()` WXS 调用 | 编译时转换为 WXS，不注入 JS runtime |

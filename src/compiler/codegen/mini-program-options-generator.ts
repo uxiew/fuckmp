@@ -195,6 +195,7 @@ export class MiniProgramOptionsGenerator {
 type SetupVariable = {
   name: string
   type: ReactiveVariableInfo['type'] | 'data'
+  shallowRef?: true
   initialValue?: unknown
   initialize?: ExecutableOptionValue
 }
@@ -223,6 +224,7 @@ function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariab
       setup.push({
         name,
         type: variable?.type ?? 'data',
+        ...(variable?.shallowRef && { shallowRef: true }),
         initialize: new ExecutableOptionValue(`function() { return (${initializer.expression}); }`)
       })
     } else if (initializer.kind === 'static' && variable) {

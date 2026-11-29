@@ -419,11 +419,12 @@ function loop() { left.value++ }
       'components/ComputedProp.vue': `<template><view>{{ count }} {{ label }}</view></template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-const props = defineProps<{ list: number[]; title: string; unused: string }>()
+const props = defineProps<{ list: number[]; title: string; profile: { name: string }; unused: string }>()
 const hits = ref(0)
 const big = computed(() => props.list.filter(x => x > 1))
 const count = computed(() => big.value.length)
 const label = computed(() => props.title.toUpperCase())
+const displayName = computed(() => props.profile.name)
 watch(big, () => { hits.value++ })
 watch(() => props.list, () => { if (count.value === 1) hits.value += 10 })
 </script>`
@@ -431,8 +432,8 @@ watch(() => props.list, () => { if (count.value === 1) hits.value += 10 })
     expect(result.errors).toEqual([])
     expect(result.warnings).toEqual([])
     const { options } = await loadWeChatRegistration(output, 'components/ComputedProp', 'Component')
-    expect(Object.keys(options.observers).sort()).toEqual(['list', 'title'])
-    const instance = createWeChatInstance(options, { list: [], title: 'a' })
+    expect(Object.keys(options.observers).sort()).toEqual(['list', 'profile', 'title'])
+    const instance = createWeChatInstance(options, { list: [], title: 'a', profile: { name: 'first' } })
     const setData = instance.setData
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -451,7 +452,171 @@ watch(() => props.list, () => { if (count.value === 1) hits.value += 10 })
       options.observers.title.call(instance)
       await flushWeChatWatchers()
       expect(setData.mock.calls).toEqual([[{ label: 'B' }]])
+      setData.mockClear()
+      instance.data.profile = instance.properties.profile = { name: 'second' }
+      options.observers.profile.call(instance)
+      await flushWeChatWatchers()
+      expect(setData.mock.calls).toEqual([[{ displayName: 'second' }]])
       expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([
+    ['Page', 'pages/computed/index', 'onLoad'],
+    ['Component', 'components/Computed', 'attached']
+  ] as const)('%s：块体 computed 和可写 computed 共用原生函数编译', async (registration, path, lifecycle) => {
+    const { result, output } = await createTempProject({
+      [path + '.vue']: `<template><view>{{ block }} {{ writable }} {{ doubled }}</view></template>
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+const state = reactive({ list: [1, 2], n: 1, label: 'ok' })
+const hits = ref(0)
+const block = computed(() => {
+  const { list } = state
+  const matched = /^ok$/.test(state?.label)
+  let sum = 0
+  for (const value of [...list]) sum += value
+  return matched ? sum + list.map(function(state) { return state + list.length })[0] : 0
+})
+const writable = computed({
+  get: () => state.n + 1,
+  set(value: number) { state.n = value - 1 }
+})
+const doubled = computed({
+  get() { return writable.value * 2 },
+  set: (value: number) => { writable.value = value / 2 }
+})
+watch(doubled, () => { hits.value++ })
+function push() { state.list.push(3) }
+function assign() { doubled.value = 20 }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, js } = await loadWeChatRegistration(output, path, registration)
+    expect(js).toContain('const {')
+    expect(js).not.toContain('return const')
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    runWeChatLifecycle(instance, lifecycle)
+    expect(instance.data).toMatchObject({ block: 6, writable: 2, doubled: 4, hits: 0 })
+    setData.mockClear()
+    instance.push()
+    expect(setData).toHaveBeenCalledWith({ block: 10 })
+    instance.assign()
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledWith({ 'state.n': 9 })
+    expect(setData).toHaveBeenCalledWith({ writable: 10 })
+    expect(setData).toHaveBeenCalledWith({ doubled: 20 })
+    expect(instance.data.hits).toBe(1)
+  })
+
+  it('无法编译的 computed 语法报告文件、行号和节点类型', async () => {
+    const path = 'pages/invalid-computed/index.vue'
+    const { result } = await createTempProject({
+      [path]: `<template><view>{{ label }}</view></template>
+<script setup lang="ts">
+import { computed } from 'vue'
+const label = computed(() => {
+  enum Status { Ready }
+  return Status.Ready
+})
+</script>`
+    })
+    expect(result.errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        file: expect.stringContaining(path),
+        message: expect.stringContaining(path + ':5: 原生函数不支持 TSEnumDeclaration')
+      })
+    ]))
+  })
+
+  it('不支持的 computed options 显式降级并报告位置', async () => {
+    const path = 'pages/computed-options/index'
+    const { result, output } = await createTempProject({
+      [path + '.vue']: `<template><view>{{ label }}</view></template>
+<script setup>
+import { computed } from 'vue'
+const read = () => 'x'
+const label = computed({ get: read, set() {} })
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([expect.objectContaining({
+      file: expect.stringContaining(path + '.vue'), line: 5,
+      message: expect.stringContaining('computed 仅支持内联 getter')
+    })])
+    const { options } = await loadWeChatRegistration(output, path, 'Page')
+    const instance = createWeChatInstance(options)
+    runWeChatLifecycle(instance, 'onLoad')
+    expect(instance.label.value).toBeNull()
+  })
+
+  it.each([
+    ['Page', 'pages/nested-ref/index', 'onLoad'],
+    ['Component', 'components/NestedRef', 'attached']
+  ] as const)('%s：深 ref、浅 ref、属性别名和动态键参与静态失效', async (registration, path, lifecycle) => {
+    const { result, output } = await createTempProject({
+      [path + '.vue']: `<template><view>{{ summary }} {{ value }} {{ aliased }}</view></template>
+<script setup>
+import { computed, reactive, ref, shallowRef, toRef, toRefs, watch } from 'vue'
+const form = ref({ name: 'a', deep: { n: 1 } })
+const list = ref([1])
+const shallow = shallowRef({ name: 'a' })
+const state = reactive({ x: 1, y: 2, user: { name: 'a' } })
+const key = ref('x')
+const { x } = toRefs(state)
+const y = toRef(state, 'y')
+const nameRef = toRef(state.user, 'name')
+const summary = computed(() => form.value.name + form.value.deep.n + list.value.length)
+const value = computed(() => state[key.value])
+const aliased = computed(() => x.value + y.value + nameRef.value)
+const shallowName = computed(() => shallow.value.name)
+const hits = ref(0)
+watch(summary, () => { hits.value++ })
+function rename() { form.value.name = 'b' }
+function nested() { form.value.deep.n = 3 }
+function push() { list.value.push(2) }
+function shallowEdit() { shallow.value.name = 'b' }
+function shallowReplace() { shallow.value = { name: 'c' } }
+function aliasWrite() { x.value++; y.value += 2; nameRef.value = 'b' }
+function chooseKey() { key.value = 'y' }
+function dynamicWrite() { state[key.value] = 9 }
+function replace() { const old = form.value; form.value = { name: 'c', deep: { n: 4 } }; old.name = 'stale' }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options } = await loadWeChatRegistration(output, path, registration)
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      runWeChatLifecycle(instance, lifecycle)
+      expect(instance.data).toMatchObject({ summary: 'a11', aliased: '3a', shallowName: 'a', value: 1 })
+      const scenarios = [
+        ['rename', [{ 'form.name': 'b' }, { summary: 'b11' }, { hits: 1 }]],
+        ['nested', [{ 'form.deep.n': 3 }, { summary: 'b31' }, { hits: 2 }]],
+        ['push', [{ 'list.1': 2 }, { summary: 'b32' }, { hits: 3 }]],
+        ['shallowEdit', []],
+        ['shallowReplace', [{ shallow: { name: 'c' } }, { shallowName: 'c' }]],
+        ['aliasWrite', [{ 'state.x': 2 }, { 'state.y': 4 }, { 'state.user.name': 'b' }, { aliased: '6b' }]],
+        ['chooseKey', [{ value: 4 }]],
+        ['dynamicWrite', [{ 'state.y': 9 }, { value: 9 }, { aliased: '11b' }]],
+        ['replace', [{ form: { name: 'c', deep: { n: 4 } } }, { summary: 'c42' }, { hits: 4 }]]
+      ] as const
+      for (const [method, patches] of scenarios) {
+        setData.mockClear()
+        instance[method]()
+        await flushWeChatWatchers()
+        for (const patch of patches) expect(setData, method).toHaveBeenCalledWith(patch)
+        if (!patches.length || method === 'replace') {
+          expect(setData.mock.calls, method).toEqual(patches.map(patch => [patch]))
+        }
+        expect(warn, method).not.toHaveBeenCalled()
+      }
     } finally {
       warn.mockRestore()
     }

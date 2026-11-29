@@ -3,6 +3,7 @@
  */
 
 import type { TemplateTransformResult } from '@/transformer/index.js'
+import type { TransformContext } from '@/types/compiler.js'
 
 /**
  * 生成页面模板派生的事件处理器。
@@ -80,15 +81,16 @@ export function generateComponentEmitMethods(emits: string[]): Record<string, st
 /**
  * 生成 computed 运行时方法和更新入口。
  */
-export function generateComputedRuntimeMethods(computed: Record<string, { getter?: string; dependencies?: string[] | null }> = {}): Record<string, string> {
+export function generateComputedRuntimeMethods(computed: TransformContext['computed'] = {}): Record<string, string> {
   const methods: Record<string, string> = {}
   const computedKeys = Object.keys(computed)
 
   computedKeys.forEach(name => {
-    const getter = computed[name]?.getter || 'return null'
+    const { getter = 'return null', setter } = computed[name] ?? {}
     methods[`_computed_${name}`] = `function() {
-    ${ensureReturnStatement(getter)}
+    ${getter}
   }`
+    if (setter) methods[`_setComputed_${name}`] = setter
   })
 
   methods._updateComputed = computedKeys.length > 0
@@ -145,25 +147,4 @@ function generateModelTrigger(fieldName: string, emits: string[]): string {
   }
 
   return `\n    this.triggerEvent('${eventName}', value)`
-}
-
-/**
- * 将表达式型 computed getter 规范为函数体。
- */
-function ensureReturnStatement(getter: string): string {
-  const trimmed = getter.trim()
-  if (!trimmed) {
-    return 'return null'
-  }
-
-  if (
-    trimmed.startsWith('return ') ||
-    trimmed.startsWith('if ') ||
-    trimmed.startsWith('if(') ||
-    trimmed.includes('\nreturn ')
-  ) {
-    return trimmed
-  }
-
-  return `return ${trimmed}`
 }

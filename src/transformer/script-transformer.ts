@@ -236,7 +236,12 @@ export class ScriptTransformer {
           // 计算属性 - 转换 getter 中的响应式变量访问
           const getter = transformComputedGetter(variable.init || 'return null', parseResult, context)
           context.computed[name] = {
-            getter
+            getter,
+            ...(variable.computedSetter !== undefined && { setter: variable.computedSetter })
+          }
+          if (variable.computedWarning) {
+            const warnings = context.scriptWarnings ??= []
+            warnings.push({ message: variable.computedWarning, ...(variable.line !== undefined && { line: variable.line }) })
           }
           // 保存响应式变量信息
           context.reactiveVariables!.set(name, {
@@ -254,6 +259,7 @@ export class ScriptTransformer {
           context.reactiveVariables!.set(name, {
             name,
             type: variable.macroType as 'ref' | 'reactive',
+            ...(variable.shallowRef && { shallowRef: true }),
             initialValue
           })
         }

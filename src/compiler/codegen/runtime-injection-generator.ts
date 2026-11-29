@@ -119,7 +119,8 @@ function initializeSetupVariables(instance, variables) {
     }
 
     if (type === 'ref') {
-      instance[name] = ref(initialize ? value : instance.data?.[name] ?? value, instance, name);
+      const createRef = variable.shallowRef ? shallowRef : ref;
+      instance[name] = createRef(initialize ? value : instance.data?.[name] ?? value, instance, name);
     } else if (type === 'reactive') {
       instance[name] = reactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
     } else {

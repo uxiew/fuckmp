@@ -5,7 +5,7 @@ import { getVueCallName } from './script-binding-utils.js'
 import { loadExternalComposable, toFunctionDeclaration } from './script-composable-resolver.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
-type ComposableKind = 'ref' | 'reactive' | 'computed' | 'method'
+type ComposableKind = 'ref' | 'shallowRef' | 'reactive' | 'computed' | 'method'
 
 interface ComposableTarget {
   fnNode: t.FunctionDeclaration
@@ -155,13 +155,13 @@ function getComposableVueCallKind(
   call: t.CallExpression,
   scope: Scope,
   vueAliases?: Map<string, string>
-): 'ref' | 'reactive' | 'computed' | null {
+): Exclude<ComposableKind, 'method'> | null {
   if (!t.isIdentifier(call.callee)) return null
   const name = vueAliases
     ? (vueAliases.get(call.callee.name) ?? (['ref', 'shallowRef', 'reactive', 'computed'].includes(call.callee.name) ? call.callee.name : null))
     : getVueCallName(call, scope)
 
-  if (name === 'ref' || name === 'shallowRef') return 'ref'
+  if (name === 'ref' || name === 'shallowRef') return name
   if (name === 'reactive') return 'reactive'
   if (name === 'computed') return 'computed'
   return null
@@ -198,7 +198,7 @@ function expandComposable(
       const kind = t.isCallExpression(init)
         ? getComposableVueCallKind(init, program.scope, target.vueAliases)
         : null
-      if (kind === 'ref' || kind === 'reactive' || kind === 'computed') {
+      if (kind === 'ref' || kind === 'shallowRef' || kind === 'reactive' || kind === 'computed') {
         if (!t.isCallExpression(init) || init.arguments.length !== 1 ||
           (kind === 'computed' && !t.isArrowFunctionExpression(init.arguments[0]))) {
           return fail('响应式调用只接受一个初始值或无参 getter')
@@ -285,7 +285,7 @@ function expandComposable(
           const id = ids.get(name)
           const localKind = locals.get(name)
           const parent = path.parentPath
-          if (id && localKind === 'ref' && parent.isMemberExpression() && parent.node.object === path.node &&
+          if (id && (localKind === 'ref' || localKind === 'shallowRef') && parent.isMemberExpression() && parent.node.object === path.node &&
             !parent.node.computed && t.isIdentifier(parent.node.property, { name: 'value' })) {
             path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
           } else if (id && localKind === 'reactive') {
@@ -306,13 +306,13 @@ function expandComposable(
           const name = declaration.id.name
           const init = initializers.get(name)
           const kind = locals.get(name)
-          if (kind === 'ref') {
+          if (kind === 'ref' || kind === 'shallowRef') {
             if (!t.isCallExpression(init)) return fail('响应式调用只接受一个初始值或无参 getter')
             const value = readStaticScriptValue(init.arguments[0])
             if (value === undefined) {
               fail('composable 的 ref 初始值必须是静态字面量')
             }
-            declaration.init = t.callExpression(t.identifier('ref'), [t.valueToNode(value)])
+            declaration.init = t.callExpression(t.identifier(kind), [t.valueToNode(value)])
           } else if (kind === 'reactive') {
             const value = t.isCallExpression(init) ? readStaticScriptValue(init.arguments[0]) : undefined
             if (value === undefined || value === null || typeof value !== 'object') {

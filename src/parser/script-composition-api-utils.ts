@@ -37,7 +37,7 @@ const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
   onServerPrefetch: 'onServerPrefetch 仅适用于 SSR 环境，原生小程序目标不支持，已降级忽略'
 }
 
-export function lowerCompositionApiHelpers(ast: t.File, _filename: string): CompositionApiWarning[] {
+export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.CallExpression>): CompositionApiWarning[] {
   const warnings: CompositionApiWarning[] = []
 
   // 第一步：展开 const { a, b } = toRefs(source) 为独立的 toRef 声明
@@ -62,6 +62,7 @@ export function lowerCompositionApiHelpers(ast: t.File, _filename: string): Comp
       if (!apiName) return
 
       if (apiName === 'shallowRef') {
+        shallowRefs.add(init)
         init.callee = t.identifier('ref')
         const binding = path.scope.getBinding(id.name)
         if (binding) refBindings.add(binding)
@@ -318,6 +319,14 @@ function collectBindingKinds(
   })
 }
 
+function toRefSourceRoot(node: t.Node | undefined): t.Identifier | undefined {
+  if (t.isIdentifier(node)) return node
+  if (!t.isMemberExpression(node)) return undefined
+  if (node.computed ? !t.isStringLiteral(node.property) && !t.isNumericLiteral(node.property)
+    : !t.isIdentifier(node.property)) return undefined
+  return toRefSourceRoot(node.object)
+}
+
 function lowerToRefDeclarator(
   path: NodePath<t.VariableDeclarator>,
   id: t.Identifier,
@@ -358,43 +367,38 @@ function lowerToRefDeclarator(
   if (init.arguments.length >= 2) {
     const [sourceArg, keyArg, defaultArg] = init.arguments
     const key = readStaticScriptValue(keyArg)
-    if (!t.isIdentifier(sourceArg) || typeof key !== 'string') {
+    const sourceRoot = toRefSourceRoot(sourceArg)
+    if (!sourceRoot || !t.isExpression(sourceArg) || typeof key !== 'string') {
       warnings.push({
         api: 'toRef',
-        message: 'toRef(source, key) 仅支持标识符源对象与静态字符串属性名，动态形态已降级忽略',
+        message: 'toRef(source, key) 仅支持静态对象访问与静态字符串属性名，动态形态已降级忽略',
         line: init.loc?.start.line
       })
       return
     }
 
-    const sourceBinding = path.scope.getBinding(sourceArg.name)
+    const sourceBinding = path.scope.getBinding(sourceRoot.name)
     const isReactiveSource = Boolean(sourceBinding && reactiveBindings.has(sourceBinding))
     const isPropSource = Boolean(sourceBinding && propBindings.has(sourceBinding))
 
-    const memberExpr = () => t.memberExpression(t.identifier(sourceArg.name), t.identifier(key))
+    const memberExpr = () => t.memberExpression(t.cloneNode(sourceArg, true), t.stringLiteral(key), true)
     const getterBody = defaultArg && t.isExpression(defaultArg)
       ? t.logicalExpression('??', memberExpr(), t.cloneNode(defaultArg, true))
       : memberExpr()
 
-    // 若源为 reactive，允许通过 alias.value = ... 双向写回 source.key
-    if (binding && isReactiveSource) {
-      for (const refPath of binding.referencePaths) {
-        const parent = refPath.parentPath
-        if (!parent?.isMemberExpression() || parent.node.object !== refPath.node) continue
-        const isValueProp = parent.node.computed
-          ? t.isStringLiteral(parent.node.property, { value: 'value' })
-          : t.isIdentifier(parent.node.property, { name: 'value' })
-        if (!isValueProp) continue
+    const getter = t.arrowFunctionExpression([], getterBody)
+    if (isReactiveSource || (sourceBinding && refBindings.has(sourceBinding) && !t.isIdentifier(sourceArg))) {
+      const value = path.scope.generateUidIdentifier('value')
+      const setter = t.arrowFunctionExpression([value], t.assignmentExpression('=', memberExpr(), t.cloneNode(value)))
+      path.node.init = t.inherits(t.callExpression(t.identifier('computed'), [t.objectExpression([
+        t.objectProperty(t.identifier('get'), getter),
+        t.objectProperty(t.identifier('set'), setter)
+      ])]), init)
+    } else {
+      path.node.init = t.inherits(t.callExpression(t.identifier('computed'), [getter]), init)
+    }
 
-        const grandParent = parent.parentPath
-        if (
-          (grandParent?.isAssignmentExpression() && grandParent.node.left === parent.node) ||
-          (grandParent?.isUpdateExpression() && grandParent.node.argument === parent.node)
-        ) {
-          parent.replaceWith(memberExpr())
-        }
-      }
-    } else if (binding && isPropSource) {
+    if (binding && isPropSource) {
       // props 是只读的
       for (const refPath of binding.referencePaths) {
         const parent = refPath.parentPath
@@ -414,9 +418,6 @@ function lowerToRefDeclarator(
       }
     }
 
-    path.node.init = t.callExpression(t.identifier('computed'), [
-      t.arrowFunctionExpression([], getterBody)
-    ])
     if (binding) refBindings.add(binding)
   }
 }

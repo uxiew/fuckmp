@@ -1,4 +1,5 @@
 import * as t from '@babel/types'
+import type { NodePath } from '@babel/traverse'
 import { parseScript, traverseAST } from '@/utils/ast-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
@@ -24,6 +25,36 @@ export function applyComputedDependencies(context: TransformContext, variables: 
   for (const [name, computed] of Object.entries(context.computed)) {
     const dependencies = { paths: new Set<string>(), computed: new Set<string>(), unknown: false }
     direct.set(name, dependencies)
+    function readInstanceAccess(access: NodePath | null): void {
+      if (!access || (!access.isMemberExpression() && !access.isOptionalMemberExpression())) {
+        dependencies.unknown = true
+        return
+      }
+      const key = memberKey(access.node)
+      const next = access.parentPath
+      const field = (next.isMemberExpression() || next.isOptionalMemberExpression()) &&
+        next.node.object === access.node ? memberKey(next.node) : undefined
+      if (key === 'properties' || key === 'data') {
+        if (field === undefined) {
+          dependencies.unknown = true
+        } else if (key === 'data' && Object.hasOwn(context.computed, field)) {
+          dependencies.computed.add(field)
+        } else {
+          dependencies.paths.add(field)
+        }
+      } else if (key !== undefined && Object.hasOwn(context.computed, key)) {
+        dependencies.computed.add(key)
+      } else if (key !== undefined && context.reactiveVariables?.has(key)) {
+        const initial = context.setupInitializers?.get(key)
+        const value = initial?.kind === 'static' ? initial.value : undefined
+        const knownField = context.reactiveVariables.get(key)?.type === 'reactive' &&
+          field !== undefined && value && typeof value === 'object' &&
+          !Array.isArray(value) && Object.hasOwn(value, field)
+        dependencies.paths.add(knownField ? key + '.' + field : key)
+      } else {
+        dependencies.unknown = true
+      }
+    }
     try {
       const ast = parseScript(`function getter() { ${computed.getter ?? ''} }`)
       traverseAST(ast, {
@@ -32,34 +63,14 @@ export function applyComputedDependencies(context: TransformContext, variables: 
         },
         ThisExpression(path) {
           const access = path.parentPath
-          if (!access.isMemberExpression() && !access.isOptionalMemberExpression()) {
-            dependencies.unknown = true
-            return
-          }
-          const key = memberKey(access.node)
-          const next = access.parentPath
-          const field = (next.isMemberExpression() || next.isOptionalMemberExpression()) &&
-            next.node.object === access.node ? memberKey(next.node) : undefined
-          if (key === 'properties' || key === 'data') {
-            if (field === undefined) {
-              dependencies.unknown = true
-            } else if (key === 'data' && Object.hasOwn(context.computed, field)) {
-              dependencies.computed.add(field)
-            } else {
-              dependencies.paths.add(field)
+          if (access.isVariableDeclarator() && t.isIdentifier(access.node.id)) {
+            const alias = access.scope.getBinding(access.node.id.name)
+            if (alias?.constant) {
+              alias.referencePaths.forEach(ref => readInstanceAccess(ref.parentPath))
+              return
             }
-          } else if (key !== undefined && Object.hasOwn(context.computed, key)) {
-            dependencies.computed.add(key)
-          } else if (key !== undefined && context.reactiveVariables?.has(key)) {
-            const initial = context.setupInitializers?.get(key)
-            const value = initial?.kind === 'static' ? initial.value : undefined
-            const knownField = context.reactiveVariables.get(key)?.type === 'reactive' &&
-              field !== undefined && value && typeof value === 'object' &&
-              !Array.isArray(value) && Object.hasOwn(value, field)
-            dependencies.paths.add(knownField ? key + '.' + field : key)
-          } else {
-            dependencies.unknown = true
           }
+          readInstanceAccess(access)
         }
       })
     } catch {
