@@ -13,6 +13,11 @@ export type VueTemplateIfBranch = VueTemplateIf['branches'][number]
 export type VueTemplateFor = Extract<VueTemplateChild, { type: 11 }>
 export type VueTemplateNode = VueTemplateRoot | VueTemplateChild | VueTemplateIfBranch | VueTemplateExpression
 
-export function getSimpleVueExpression(expression: VueTemplateExpression | undefined): string | undefined {
-  return expression?.type === 4 ? expression.content : undefined
+export interface VueExpressionSource {
+  content?: string
+  loc?: { source: string }
+}
+
+export function getSimpleVueExpression(expression: VueExpressionSource | undefined): string | undefined {
+  return expression?.content
 }

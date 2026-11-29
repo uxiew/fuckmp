@@ -38,19 +38,19 @@ const SELF_CLOSING_TEMPLATE_TAGS = [
 export function createDefaultDirectiveTransformers(): Map<string, TemplateDirectiveTransformer> {
   const directiveTransformers = new Map<string, TemplateDirectiveTransformer>()
 
-  directiveTransformers.set('v-model', directive => {
+  directiveTransformers.set('v-model', (_node, directive) => {
     return transformVModelDirective(directive)
   })
 
-  directiveTransformers.set('v-for', directive => {
+  directiveTransformers.set('v-for', (_node, directive) => {
     return transformVForDirective(directive)
   })
 
-  directiveTransformers.set('v-if', directive => {
+  directiveTransformers.set('v-if', (_node, directive) => {
     return { 'wx:if': `{{${directive.expression}}}` }
   })
 
-  directiveTransformers.set('v-else-if', directive => {
+  directiveTransformers.set('v-else-if', (_node, directive) => {
     return { 'wx:elif': `{{${directive.expression}}}` }
   })
 
@@ -58,11 +58,11 @@ export function createDefaultDirectiveTransformers(): Map<string, TemplateDirect
     return { 'wx:else': true }
   })
 
-  directiveTransformers.set('v-show', directive => {
+  directiveTransformers.set('v-show', (_node, directive) => {
     return { hidden: `{{!(${directive.expression})}}` }
   })
 
-  directiveTransformers.set('v-on', directive => {
+  directiveTransformers.set('v-on', (_node, directive) => {
     return transformVOnDirective(directive)
   })
 

@@ -220,7 +220,7 @@ function resolveStaticSlotTemplateName(node: VueTemplateElement): string | null 
   )
 
   if (slotDirective?.type !== 7 || slotDirective.exp) return null
-  if (slotDirective.arg && slotDirective.arg.type === 4 && !slotDirective.arg.isStatic) return null
+  if (isDynamicDirectiveArgument(slotDirective.arg)) return null
 
   return getSimpleVueExpression(slotDirective.arg) || 'default'
 }
@@ -309,7 +309,7 @@ export function transformVueTemplateDirective(
     ? extractWxmlTemplateExpression(directive.exp, context)
     : ''
 
-  if (directive.arg?.type === 4 && !directive.arg.isStatic && !arg && ['bind', 'on', 'model'].includes(name)) {
+  if (isDynamicDirectiveArgument(directive.arg) && !arg && ['bind', 'on', 'model'].includes(name)) {
     recordUnsupportedTemplateFeatures(context, `dynamic v-${name} argument`)
     return null
   }
@@ -330,7 +330,7 @@ export function transformVueTemplateDirective(
         recordUnsupportedTemplateFeatures(context, 'v-on object spread')
         return null
       }
-      const modifiers = (directive.modifiers || []).map(mod => mod.content)
+      const modifiers = (directive.modifiers || []).map(readModifier)
       const unsupported = modifiers.filter((modifier: string) => !['stop', 'capture'].includes(modifier))
       if (unsupported.length > 0) {
         recordUnsupportedTemplateFeatures(context, ...unsupported.map((modifier: string) => `v-on.${modifier}`))
@@ -359,7 +359,7 @@ export function transformVueTemplateDirective(
       return null
 
     case 'model': {
-      const modifiers = (directive.modifiers || []).map(mod => mod.content)
+      const modifiers = (directive.modifiers || []).map(readModifier)
       if (!/^[\w$]+(?:\.[\w$]+)*$/.test(exp) || exp === 'null') {
         recordUnsupportedTemplateFeatures(context, 'non-native v-model target')
         return null
@@ -380,9 +380,17 @@ export function transformVueTemplateDirective(
   }
 }
 
+function readModifier(modifier: string | { content: string }): string {
+  return typeof modifier === 'string' ? modifier : modifier.content
+}
+
+function isDynamicDirectiveArgument(arg: VueTemplateExpression | undefined): boolean {
+  return Boolean(arg && 'isStatic' in arg && arg.isStatic === false)
+}
+
 function resolveStaticDirectiveArgument(arg: VueTemplateExpression | undefined): string | undefined {
-  if (arg?.type !== 4 || arg.isStatic) return getSimpleVueExpression(arg)
-  const raw = arg.loc?.source
+  if (!isDynamicDirectiveArgument(arg)) return getSimpleVueExpression(arg)
+  const raw = arg?.loc?.source
   if (typeof raw !== 'string' || !raw.startsWith('[') || !raw.endsWith(']')) return undefined
   try {
     const literal = parseExpression(raw.slice(1, -1))

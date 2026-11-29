@@ -4,7 +4,7 @@
  * 这些 helper 只依赖传入参数，不持有 `VueTemplateTransformer` 实例状态，
  * 便于让主转换器聚焦 AST 遍历与上下文流转。
  */
-import { getSimpleVueExpression, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
+import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -78,8 +78,6 @@ export function transformVueTemplateInterpolationNode(node: VueTemplateInterpola
 /**
  * 提取 Vue AST 表达式内容，移除 `_ctx.` 前缀并应用 props 别名映射。
  */
-type VueExpressionSource = { content?: string; loc?: { source: string } }
-
 export function extractVueTemplateExpression(exp: VueExpressionSource | string | undefined, context?: TransformContext): string {
   let expression = ''
 
@@ -116,7 +114,7 @@ export function resolveVueTemplateForKeyExpression(
   context?: TransformContext
 ): string | undefined {
   const firstChild = node.children?.[0]
-  const keyProp = firstChild?.type === 1
+  const keyProp = firstChild && 'props' in firstChild
     ? firstChild.props?.find(prop => prop.type === 7 && prop.name === 'bind' && getSimpleVueExpression(prop.arg) === 'key')
     : undefined
 

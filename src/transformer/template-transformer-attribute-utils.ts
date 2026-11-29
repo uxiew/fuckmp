@@ -8,7 +8,7 @@ import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateProp
 import { buildClassBindingExpression, type TemplateDirectiveLike } from './template-string-utils.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 
-export type TemplateDirectiveTransformer = (directive: TemplateDirectiveLike) => Record<string, string | boolean | undefined>
+export type TemplateDirectiveTransformer = (node: object, directive: TemplateDirectiveLike) => Record<string, string | boolean | undefined>
 
 function readLegacyModifiers(modifiers: readonly unknown[]): string[] {
   return modifiers.filter((modifier): modifier is string => typeof modifier === 'string')
@@ -73,7 +73,7 @@ export function transformTemplateDirective(
   const transformer = directiveTransformers.get(directiveName)
 
   if (transformer) {
-    return transformer({
+    return transformer({}, {
       arg: getSimpleVueExpression(directive.arg),
       modifiers: readLegacyModifiers(directive.modifiers || []),
       expression: getSimpleVueExpression(directive.exp)
