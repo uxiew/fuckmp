@@ -3,6 +3,7 @@
  * 提供 ref、reactive、computed 等API的运行时支持
  */
 
+import type { RuntimeData, RuntimeInstance } from './runtime-instance.js'
 import { logger } from '../utils/logger'
 import {
   createComputedProxy,
@@ -22,25 +23,25 @@ import {
 /**
  * 响应式数据类型
  */
-export type ReactiveData = Record<string, any>
+export type ReactiveData = RuntimeData
 
 /**
  * 计算属性定义
  */
 export interface ComputedDef {
-  getter: () => any
-  setter?: (value: any) => void
+  getter: () => unknown
+  setter?: (value: unknown) => void
   cached?: boolean
   dirty?: boolean
-  value?: any
+  value?: unknown
 }
 
 /**
  * 监听器定义
  */
 export interface WatcherDef {
-  source: string | (() => any)
-  callback: (newValue: any, oldValue: any) => void
+  source: string | (() => unknown)
+  callback: (newValue: unknown, oldValue: unknown) => void
   immediate?: boolean
   deep?: boolean
 }
@@ -57,9 +58,15 @@ export interface ReactivityConfig {
 /**
  * 响应式系统
  */
+interface ReactiveInstanceConfig {
+  data?: ReactiveData
+  computed?: Record<string, ComputedDef>
+  watch?: Record<string, WatcherDef>
+}
+
 export class Reactivity {
   private config: ReactivityConfig
-  private instances: Map<any, ReactiveInstance> = new Map()
+  private instances: Map<RuntimeInstance, ReactiveInstance> = new Map()
   private initialized = false
 
   constructor(config: ReactivityConfig = {}) {
@@ -81,11 +88,7 @@ export class Reactivity {
   /**
    * 为实例设置响应式系统
    */
-  setupInstance(instance: any, config: {
-    data?: ReactiveData
-    computed?: Record<string, ComputedDef>
-    watch?: Record<string, WatcherDef>
-  }): void {
+  setupInstance(instance: RuntimeInstance, config: ReactiveInstanceConfig): void {
     const reactiveInstance = new ReactiveInstance(instance, config, this.config)
     this.instances.set(instance, reactiveInstance)
     reactiveInstance.setup()
@@ -94,14 +97,14 @@ export class Reactivity {
   /**
    * 获取实例的响应式系统
    */
-  getInstance(instance: any): ReactiveInstance | undefined {
+  getInstance(instance: RuntimeInstance): ReactiveInstance | undefined {
     return this.instances.get(instance)
   }
 
   /**
    * 清理实例
    */
-  cleanupInstance(instance: any): void {
+  cleanupInstance(instance: RuntimeInstance): void {
     const reactiveInstance = this.instances.get(instance)
     if (reactiveInstance) {
       reactiveInstance.cleanup()
@@ -112,21 +115,21 @@ export class Reactivity {
   /**
    * 创建 ref (基于 Proxy 的实现)
    */
-  ref<T>(value: T, context?: any): RuntimeRef<T> {
+  ref<T>(value: T, context?: RuntimeInstance | undefined): RuntimeRef<T> {
     return createRefProxy(value, context)
   }
 
   /**
    * 创建 reactive 对象 (优化的 Proxy 实现)
    */
-  reactive<T extends object>(target: T, context?: any): T {
+  reactive<T extends object>(target: T, context?: RuntimeInstance | undefined): T {
     return createReactiveProxy(target, context)
   }
 
   /**
    * 创建 computed (基于 Proxy 的实现)
    */
-  computed<T>(getter: () => T, context?: any): RuntimeComputed<T> {
+  computed<T>(getter: () => T, context?: RuntimeInstance | undefined): RuntimeComputed<T> {
     return createComputedProxy(getter, context)
   }
 
@@ -153,14 +156,14 @@ export class Reactivity {
  * 响应式实例
  */
 class ReactiveInstance {
-  private instance: any
-  private config: any
+  private instance: RuntimeInstance
+  private config: ReactiveInstanceConfig
   private reactivityConfig: ReactivityConfig
-  private computedCache: Map<string, any> = new Map()
+  private computedCache: Map<string, unknown> = new Map()
   private watchers: Map<string, WatcherDef> = new Map()
-  private oldValues: Map<string, any> = new Map()
+  private oldValues: Map<string, unknown> = new Map()
 
-  constructor(instance: any, config: any, reactivityConfig: ReactivityConfig) {
+  constructor(instance: RuntimeInstance, config: ReactiveInstanceConfig, reactivityConfig: ReactivityConfig) {
     this.instance = instance
     this.config = config
     this.reactivityConfig = reactivityConfig
@@ -199,11 +202,11 @@ class ReactiveInstance {
   private setupComputed(): void {
     if (!this.config.computed || !this.reactivityConfig.enableComputed) return
 
-    const computedData: Record<string, any> = {}
+    const computedData: RuntimeData = {}
 
     for (const [key, computedDef] of Object.entries(this.config.computed)) {
       try {
-        const value = (computedDef as ComputedDef).getter()
+        const value = computedDef.getter()
         computedData[key] = value
         this.computedCache.set(key, value)
       } catch (error) {
@@ -223,12 +226,12 @@ class ReactiveInstance {
     if (!this.config.watch || !this.reactivityConfig.enableWatch) return
 
     for (const [key, watcherDef] of Object.entries(this.config.watch)) {
-      this.watchers.set(key, watcherDef as WatcherDef)
+      this.watchers.set(key, watcherDef)
 
       // 如果设置了 immediate，立即执行一次
-      if ((watcherDef as WatcherDef).immediate) {
+      if (watcherDef.immediate) {
         try {
-          (watcherDef as WatcherDef).callback(getReactiveInstanceValue(this.instance, key), undefined)
+          watcherDef.callback(getReactiveInstanceValue(this.instance, key), undefined)
         } catch (error) {
           logger.error(`监听器 ${key} 立即执行失败:`, error)
         }
@@ -242,12 +245,12 @@ class ReactiveInstance {
   updateComputed(): void {
     if (!this.config.computed || !this.reactivityConfig.enableComputed) return
 
-    const computedData: Record<string, any> = {}
+    const computedData: RuntimeData = {}
     let hasChanges = false
 
     for (const [key, computedDef] of Object.entries(this.config.computed)) {
       try {
-        const newValue = (computedDef as ComputedDef).getter()
+        const newValue = computedDef.getter()
         const oldValue = this.computedCache.get(key)
 
         if (!areReactiveValuesEqual(newValue, oldValue)) {
@@ -268,7 +271,7 @@ class ReactiveInstance {
   /**
    * 触发监听器
    */
-  triggerWatchers(changedData: Record<string, any>): void {
+  triggerWatchers(changedData: RuntimeData): void {
     if (!this.reactivityConfig.enableWatch) return
 
     for (const [key, newValue] of Object.entries(changedData)) {
@@ -288,7 +291,7 @@ class ReactiveInstance {
   /**
    * 更新数据
    */
-  private updateData(data: Record<string, any>): void {
+  private updateData(data: RuntimeData): void {
     applyReactiveDataToInstance(this.instance, data)
 
     // 触发监听器

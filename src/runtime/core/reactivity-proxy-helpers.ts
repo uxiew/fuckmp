@@ -1,6 +1,7 @@
 /**
  * Proxy-based ref/computed helpers for the mini-program reactivity runtime.
  */
+import type { RuntimeInstance } from './runtime-instance.js'
 import { logger } from '../utils/logger'
 import {
   resolveComputedProxyValue,
@@ -15,12 +16,12 @@ export type RuntimeRef<T> = { value: T; _isRef: true; _key: string }
 /**
  * Runtime computed proxy surface.
  */
-export type RuntimeComputed<T> = { value: T; _isComputed: true; _key: string }
+export type RuntimeComputed<T> = { readonly value: T | undefined; _isComputed: true; _key: string }
 
 /**
  * Create a Proxy-backed ref and sync value changes to a mini-program context.
  */
-export function createRefProxy<T>(value: T, context?: any): RuntimeRef<T> {
+export function createRefProxy<T>(value: T, context?: RuntimeInstance | undefined): RuntimeRef<T> {
   const key = `ref_${Math.random().toString(36).substr(2, 9)}`
   const target = {
     _isRef: true as const,
@@ -30,21 +31,21 @@ export function createRefProxy<T>(value: T, context?: any): RuntimeRef<T> {
   }
 
   const refProxy = new Proxy(target, {
-    get(target, prop: string | symbol): any {
+    get(target, prop: string | symbol): unknown {
       if (prop === 'value') {
         return target._value
       }
       if (prop === '_isRef' || prop === '_key') {
-        return target[prop as keyof typeof target]
+        return Reflect.get(target, prop)
       }
-      return target[prop as keyof typeof target]
+      return Reflect.get(target, prop)
     },
 
-    set(target, prop: string | symbol, newValue: any): boolean {
+    set(target, prop: string | symbol, newValue: unknown): boolean {
       if (prop === 'value') {
         const oldValue = target._value
         if (newValue !== oldValue) {
-          target._value = newValue
+          Reflect.set(target, '_value', newValue)
 
           if (target._context && typeof target._context.setData === 'function') {
             target._context.setData({ [target._key]: newValue })
@@ -58,7 +59,7 @@ export function createRefProxy<T>(value: T, context?: any): RuntimeRef<T> {
         return false
       }
 
-      ;(target as any)[prop] = newValue
+      if (!Reflect.set(target, prop, newValue)) throw new TypeError(`无法设置响应式属性 ${String(prop)}`)
       return true
     },
 
@@ -86,15 +87,15 @@ export function createRefProxy<T>(value: T, context?: any): RuntimeRef<T> {
     context.setData({ [key]: value })
   }
 
-  return refProxy as unknown as RuntimeRef<T>
+  return refProxy as typeof refProxy & RuntimeRef<T>
 }
 
 /**
  * Create a Proxy-backed computed ref and sync computed values to context.
  */
-export function createComputedProxy<T>(getter: () => T, context?: any): RuntimeComputed<T> {
+export function createComputedProxy<T>(getter: () => T, context?: RuntimeInstance | undefined): RuntimeComputed<T> {
   const key = `computed_${Math.random().toString(36).substr(2, 9)}`
-  let value: T
+  let value: T | undefined
   const target = {
     _isComputed: true as const,
     _key: key,
@@ -105,7 +106,7 @@ export function createComputedProxy<T>(getter: () => T, context?: any): RuntimeC
   }
 
   const computedProxy = new Proxy(target, {
-    get(target, prop: string | symbol): any {
+    get(target, prop: string | symbol): unknown {
       if (prop === 'value') {
         return resolveComputedProxyValue(target, currentValue => {
           value = currentValue
@@ -113,13 +114,13 @@ export function createComputedProxy<T>(getter: () => T, context?: any): RuntimeC
       }
 
       if (prop === '_isComputed' || prop === '_key') {
-        return target[prop as keyof typeof target]
+        return Reflect.get(target, prop)
       }
 
-      return target[prop as keyof typeof target]
+      return Reflect.get(target, prop)
     },
 
-    set(target, prop: string | symbol, newValue: any): boolean {
+    set(target, prop: string | symbol, newValue: unknown): boolean {
       if (prop === 'value') {
         logger.warn(`计算属性 ${target._key} 的 value 是只读的`)
         return false
@@ -131,11 +132,11 @@ export function createComputedProxy<T>(getter: () => T, context?: any): RuntimeC
       }
 
       if (prop === '_dirty') {
-        target._dirty = newValue
+        if (!Reflect.set(target, prop, newValue)) throw new TypeError(`无法设置响应式属性 ${prop}`)
         return true
       }
 
-      ;(target as any)[prop] = newValue
+      if (!Reflect.set(target, prop, newValue)) throw new TypeError(`无法设置响应式属性 ${String(prop)}`)
       return true
     },
 
@@ -167,33 +168,32 @@ export function createComputedProxy<T>(getter: () => T, context?: any): RuntimeC
   })
 
   try {
-    void (computedProxy as any).value
+    void Reflect.get(computedProxy, 'value')
   } catch (error) {
     logger.error(`计算属性 ${key} 初始计算失败:`, error)
   }
 
-  return computedProxy as unknown as RuntimeComputed<T>
+  return computedProxy as typeof computedProxy & RuntimeComputed<T>
 }
 
 /**
  * Create an optimized Proxy-backed reactive object and sync mutations to context.
  */
-export function createReactiveProxy<T extends object>(target: T, context?: any): T {
+export function createReactiveProxy<T extends object>(target: T, context?: RuntimeInstance | undefined): T {
   const key = `reactive_${Math.random().toString(36).substr(2, 9)}`
-  const proxyCache = new WeakMap<object, any>()
+  const proxyCache = new WeakMap<object, object>()
 
-  function createProxy(obj: any, path: string[] = []): any {
-    if (proxyCache.has(obj)) {
-      return proxyCache.get(obj)
-    }
+  function createProxy<Value extends object>(obj: Value, path: string[] = []): Value {
+    const cached = proxyCache.get(obj)
+    if (cached) return cached as Value
 
     if (!obj || typeof obj !== 'object') {
       return obj
     }
 
     const proxy = new Proxy(obj, {
-      get(target, prop: string | symbol): any {
-        const value = target[prop]
+      get(target, prop: string | symbol): unknown {
+        const value: unknown = Reflect.get(target, prop)
 
         if (value && typeof value === 'object' && typeof prop === 'string') {
           return createProxy(value, [...path, prop])
@@ -202,12 +202,12 @@ export function createReactiveProxy<T extends object>(target: T, context?: any):
         return value
       },
 
-      set(target, prop: string | symbol, newValue: any): boolean {
+      set(target, prop: string | symbol, newValue: unknown): boolean {
         if (typeof prop === 'string') {
-          const oldValue = target[prop]
+          const oldValue: unknown = Reflect.get(target, prop)
 
           if (newValue !== oldValue) {
-            target[prop] = newValue
+            if (!Reflect.set(target, prop, newValue)) throw new TypeError(`无法设置响应式属性 ${prop}`)
             syncReactiveProxyContextData(context, key, path, prop, newValue)
           }
         }

@@ -1,6 +1,6 @@
 import type { ComponentConfig, ComponentManagerConfig } from './component.js'
 
-const MERGED_OBJECT_KEYS: Array<keyof ComponentConfig> = [
+const MERGED_OBJECT_KEYS = [
   'data',
   'computed',
   'watch',
@@ -13,7 +13,7 @@ const MERGED_OBJECT_KEYS: Array<keyof ComponentConfig> = [
   'slots',
   'conditionals',
   'lists'
-]
+] as const satisfies readonly (keyof ComponentConfig)[]
 
 /**
  * 按当前 ComponentManager 语义处理 mixins 与 extends。
@@ -71,12 +71,7 @@ export function mergeComponentConfigs(
   const result: ComponentConfig = { ...base }
 
   for (const key of MERGED_OBJECT_KEYS) {
-    if (override[key]) {
-      result[key] = {
-        ...(base[key] as Record<string, any> | undefined),
-        ...(override[key] as Record<string, any>)
-      }
-    }
+    mergeObjectField(result, base, override, key)
   }
 
   if (override.mixins) {
@@ -91,4 +86,17 @@ export function mergeComponentConfigs(
   }
 
   return result
+}
+
+type MergedObjectKey = (typeof MERGED_OBJECT_KEYS)[number]
+
+function mergeObjectField<K extends MergedObjectKey>(
+  target: ComponentConfig,
+  base: ComponentConfig,
+  override: ComponentConfig,
+  key: K
+): void {
+  if (override[key]) {
+    target[key] = { ...base[key], ...override[key] }
+  }
 }

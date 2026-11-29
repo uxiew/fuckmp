@@ -2,6 +2,7 @@
  * Internal helpers for Proxy-based reactivity runtime adapters.
  */
 
+import type { RuntimeInstance } from './runtime-instance.js'
 import { logger } from '../utils/logger'
 
 /**
@@ -10,7 +11,7 @@ import { logger } from '../utils/logger'
 export interface ComputedProxyTarget<T> {
   _key: string
   _getter: () => T
-  _context: any
+  _context: RuntimeInstance | undefined
   _dirty: boolean
   _computing: boolean
 }
@@ -20,8 +21,8 @@ export interface ComputedProxyTarget<T> {
  */
 export function resolveComputedProxyValue<T>(
   target: ComputedProxyTarget<T>,
-  setValue: (value: T) => void,
-  getValue: () => T
+  setValue: (value: T | undefined) => void,
+  getValue: () => T | undefined
 ): T | undefined {
   if (target._computing) {
     logger.warn(`检测到计算属性 ${target._key} 的循环依赖`)
@@ -40,7 +41,7 @@ export function resolveComputedProxyValue<T>(
       }
     } catch (error) {
       logger.error(`计算属性 ${target._key} 计算失败:`, error)
-      setValue(undefined as T)
+      setValue(undefined)
     } finally {
       target._computing = false
     }
@@ -53,11 +54,11 @@ export function resolveComputedProxyValue<T>(
  * Sync one reactive mutation to the mini-program context when available.
  */
 export function syncReactiveProxyContextData(
-  context: any,
+  context: RuntimeInstance | undefined,
   rootKey: string,
   path: string[],
   prop: string,
-  value: any
+  value: unknown
 ): void {
   if (!context || typeof context.setData !== 'function') {
     return

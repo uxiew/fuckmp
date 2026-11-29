@@ -3,6 +3,7 @@
  * 提供组件和页面生命周期的统一管理
  */
 
+import type { RuntimeInstance } from './runtime-instance.js'
 import { logger } from '../utils/logger'
 import {
   createComponentLifecycleHandlers,
@@ -23,6 +24,8 @@ export type LifecycleHook = () => void | Promise<void>
 /**
  * 生命周期钩子映射
  */
+export type PageLoadOptions = Record<string, string | undefined>
+
 export interface LifecycleHooks {
   // Vue3 组合式API生命周期
   onBeforeMount?: LifecycleHook
@@ -35,17 +38,17 @@ export interface LifecycleHooks {
   onDeactivated?: LifecycleHook
 
   // 小程序页面生命周期
-  onLoad?: (options: any) => void
+  onLoad?: (options: PageLoadOptions) => void
   onShow?: () => void
   onReady?: () => void
   onHide?: () => void
   onUnload?: () => void
   onPullDownRefresh?: () => void
   onReachBottom?: () => void
-  onShareAppMessage?: (res: any) => any
-  onPageScroll?: (res: any) => void
-  onResize?: (res: any) => void
-  onTabItemTap?: (item: any) => void
+  onShareAppMessage?: (res: unknown) => unknown
+  onPageScroll?: (res: unknown) => void
+  onResize?: (res: unknown) => void
+  onTabItemTap?: (item: unknown) => void
 
   // 小程序组件生命周期
   created?: () => void
@@ -69,7 +72,7 @@ export interface LifecycleConfig {
  */
 export class Lifecycle {
   private config: LifecycleConfig
-  private instances: Map<any, LifecycleInstance> = new Map()
+  private instances: Map<RuntimeInstance, LifecycleInstance> = new Map()
   private initialized = false
 
   constructor(config: LifecycleConfig = {}) {
@@ -91,7 +94,7 @@ export class Lifecycle {
   /**
    * 为实例设置生命周期
    */
-  setupInstance(instance: any, hooks: LifecycleHooks, isPage: boolean = false): void {
+  setupInstance(instance: RuntimeInstance, hooks: LifecycleHooks, isPage: boolean = false): void {
     const lifecycleInstance = new LifecycleInstance(instance, hooks, isPage, this.config)
     this.instances.set(instance, lifecycleInstance)
     lifecycleInstance.setup()
@@ -100,14 +103,14 @@ export class Lifecycle {
   /**
    * 获取实例的生命周期管理器
    */
-  getInstance(instance: any): LifecycleInstance | undefined {
+  getInstance(instance: RuntimeInstance): LifecycleInstance | undefined {
     return this.instances.get(instance)
   }
 
   /**
    * 清理实例
    */
-  cleanupInstance(instance: any): void {
+  cleanupInstance(instance: RuntimeInstance): void {
     const lifecycleInstance = this.instances.get(instance)
     if (lifecycleInstance) {
       lifecycleInstance.cleanup()
@@ -138,13 +141,13 @@ export class Lifecycle {
  * 生命周期实例
  */
 class LifecycleInstance {
-  private instance: any
+  private instance: RuntimeInstance
   private hooks: LifecycleHooks
   private isPage: boolean
   private config: LifecycleConfig
   private performanceMarks: Map<string, number> = new Map()
 
-  constructor(instance: any, hooks: LifecycleHooks, isPage: boolean, config: LifecycleConfig) {
+  constructor(instance: RuntimeInstance, hooks: LifecycleHooks, isPage: boolean, config: LifecycleConfig) {
     this.instance = instance
     this.hooks = hooks
     this.isPage = isPage
@@ -210,12 +213,12 @@ class LifecycleInstance {
   /**
    * 调用生命周期钩子
    */
-  private callHook(hookName: keyof LifecycleHooks, ...args: any[]): void {
+  private callHook(hookName: keyof LifecycleHooks, ...args: unknown[]): void {
     const hook = this.hooks[hookName]
     if (hook) {
       try {
         this.markPerformanceStart(hookName)
-        const result = (hook as any)(...args)
+        const result: unknown = Reflect.apply(hook, undefined, args)
 
         if (result instanceof Promise) {
           result
@@ -238,7 +241,7 @@ class LifecycleInstance {
    * 包装钩子函数，添加性能监控和错误处理
    */
   private wrapHook(hookName: string, handler: Function): Function {
-    return (...args: any[]) => {
+    return (...args: unknown[]) => {
       try {
         this.markPerformanceStart(hookName)
 

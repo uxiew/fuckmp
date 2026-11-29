@@ -3,13 +3,30 @@
  */
 
 import type { ComponentConfig } from './component.js'
+import type { PageLifecycleHandlers } from './lifecycle-utils.js'
+import type { RuntimeComputed, RuntimeRef } from './reactivity-proxy-helpers.js'
+import type { RuntimeData, RuntimeInstance } from './runtime-instance.js'
 
 export interface MiniProgramRuntimeApi {
-  updateComputed: (rawInstance: any) => void
-  triggerWatchers: (rawInstance: any, changedData: Record<string, any>) => void
-  ref: <T>(value: T, rawInstance: any) => any
-  reactive: <T extends object>(target: T, rawInstance: any) => any
-  computed: <T>(getter: () => T, rawInstance: any) => any
+  updateComputed: (rawInstance: RuntimeInstance) => void
+  triggerWatchers: (rawInstance: RuntimeInstance, changedData: RuntimeData) => void
+  ref: <T>(value: T, rawInstance: RuntimeInstance) => RuntimeRef<T>
+  reactive: <T extends object>(target: T, rawInstance: RuntimeInstance) => T
+  computed: <T>(getter: () => T, rawInstance: RuntimeInstance) => RuntimeComputed<T>
+}
+
+export interface MiniProgramComponentConfig extends Partial<PageLifecycleHandlers> {
+  data: RuntimeData
+  _updateComputed: () => void
+  _triggerWatchers: (changedData: RuntimeData) => void
+  ref: <T>(value: T) => RuntimeRef<T>
+  reactive: <T extends object>(target: T) => T
+  computed: <T>(getter: () => T) => RuntimeComputed<T>
+  lifetimes?: Record<string, Function>
+  options?: { multipleSlots: boolean; addGlobalClass: boolean }
+  properties?: RuntimeData
+  observers?: Record<string, (this: MiniProgramComponentConfig, value: unknown) => void>
+  [key: string]: unknown
 }
 
 /**
@@ -17,16 +34,16 @@ export interface MiniProgramRuntimeApi {
  */
 export function createMiniProgramComponentConfig(
   config: ComponentConfig,
-  rawInstance: any,
+  rawInstance: RuntimeInstance,
   isPage: boolean,
   runtimeApi: MiniProgramRuntimeApi
-): any {
-  const miniProgramConfig: any = {
+): MiniProgramComponentConfig {
+  const miniProgramConfig: MiniProgramComponentConfig = {
     data: config.data || {},
 
     // 添加运行时方法
     _updateComputed: () => runtimeApi.updateComputed(rawInstance),
-    _triggerWatchers: (changedData: Record<string, any>) => runtimeApi.triggerWatchers(rawInstance, changedData),
+    _triggerWatchers: changedData => runtimeApi.triggerWatchers(rawInstance, changedData),
 
     // 添加响应式 API
     ref: <T>(value: T) => runtimeApi.ref(value, rawInstance),
@@ -48,7 +65,7 @@ export function createMiniProgramComponentConfig(
   return miniProgramConfig
 }
 
-function attachPageLifecycleHooks(miniProgramConfig: any, rawInstance: any): void {
+function attachPageLifecycleHooks(miniProgramConfig: MiniProgramComponentConfig, rawInstance: RuntimeInstance): void {
   if (rawInstance.onLoad) miniProgramConfig.onLoad = rawInstance.onLoad
   if (rawInstance.onShow) miniProgramConfig.onShow = rawInstance.onShow
   if (rawInstance.onReady) miniProgramConfig.onReady = rawInstance.onReady
@@ -56,7 +73,7 @@ function attachPageLifecycleHooks(miniProgramConfig: any, rawInstance: any): voi
   if (rawInstance.onUnload) miniProgramConfig.onUnload = rawInstance.onUnload
 }
 
-function attachComponentOptions(miniProgramConfig: any, config: ComponentConfig, rawInstance: any): void {
+function attachComponentOptions(miniProgramConfig: MiniProgramComponentConfig, config: ComponentConfig, rawInstance: RuntimeInstance): void {
   if (rawInstance.lifetimes) {
     miniProgramConfig.lifetimes = rawInstance.lifetimes
   }
@@ -71,7 +88,7 @@ function attachComponentOptions(miniProgramConfig: any, config: ComponentConfig,
 
   if (config.watch) {
     for (const key of Object.keys(config.watch)) {
-      miniProgramConfig.observers[key] = function (newVal: any) {
+      miniProgramConfig.observers[key] = function (newVal) {
         this._triggerWatchers({ [key]: newVal })
       }
     }

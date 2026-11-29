@@ -2,17 +2,19 @@
  * Runtime template expression and interpolation helpers.
  */
 
+import type { RuntimeData } from './runtime-instance.js'
+
 export type TemplateErrorHandler = (message: string, error: unknown) => void
 
 /**
  * 处理运行时模板值。
  */
 export function processRuntimeTemplate(
-  template: any,
-  context?: Record<string, any>,
-  instanceData: Record<string, any> = {},
+  template: unknown,
+  context?: RuntimeData,
+  instanceData: RuntimeData | undefined = {},
   onError?: TemplateErrorHandler
-): any {
+): unknown {
   if (typeof template === 'string') {
     return interpolateTemplate(template, context, instanceData, onError)
   }
@@ -29,8 +31,8 @@ export function processRuntimeTemplate(
  */
 export function interpolateTemplate(
   template: string,
-  context?: Record<string, any>,
-  instanceData: Record<string, any> = {},
+  context?: RuntimeData,
+  instanceData: RuntimeData | undefined = {},
   onError?: TemplateErrorHandler
 ): string {
   if (!context) return template
@@ -51,15 +53,15 @@ export function interpolateTemplate(
  */
 export function evaluateTemplateCondition(
   condition: string | (() => boolean),
-  instanceData: Record<string, any> = {},
+  instanceData: RuntimeData | undefined = {},
   onError?: TemplateErrorHandler
-): boolean {
+): unknown {
   if (typeof condition === 'function') {
     return condition()
   }
 
   if (typeof condition === 'string') {
-    return evaluateTemplateExpression(condition, instanceData, undefined, onError) as boolean
+    return evaluateTemplateExpression(condition, instanceData, undefined, onError)
   }
 
   return Boolean(condition)
@@ -69,16 +71,16 @@ export function evaluateTemplateCondition(
  * 评估运行时模板列表数据。
  */
 export function evaluateTemplateItems(
-  items: string | (() => any[]),
-  instanceData: Record<string, any> = {},
+  items: string | (() => unknown[]),
+  instanceData: RuntimeData | undefined = {},
   onError?: TemplateErrorHandler
-): any[] {
+): unknown {
   if (typeof items === 'function') {
     return items()
   }
 
   if (typeof items === 'string') {
-    return evaluateTemplateExpression(items, instanceData, undefined, onError) as any[]
+    return evaluateTemplateExpression(items, instanceData, undefined, onError)
   }
 
   return []
@@ -89,10 +91,10 @@ export function evaluateTemplateItems(
  */
 export function evaluateTemplateExpression(
   expression: string,
-  instanceData: Record<string, any> = {},
-  context?: Record<string, any>,
+  instanceData: RuntimeData | undefined = {},
+  context?: RuntimeData,
   onError?: TemplateErrorHandler
-): any {
+): unknown {
   try {
     const data = { ...instanceData, ...context }
 
