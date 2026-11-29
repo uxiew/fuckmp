@@ -51,9 +51,9 @@ export function applyNativeProvideInject(
 export function injectProvidedAttrsToWxml(
   wxml: string,
   context: TransformContext
-): { wxml: string; skipped: Map<string, number> } {
+): { wxml: string; skipped: Array<{ tag: string; offset: number; reason: 'slot' | 'attribute' }> } {
   const tagNames = new Set(Array.from(context.components.keys()).flatMap(name => [name, kebabCase(name)]))
-  const skipped = new Map<string, number>()
+  const skipped: ReturnType<typeof injectProvidedAttrsToWxml>['skipped'] = []
   const entries = Object.values(context.providedValues ?? {})
   if (!tagNames.size) return { wxml, skipped }
 
@@ -76,13 +76,13 @@ export function injectProvidedAttrsToWxml(
       if (!close) stack.push(tag)
       if (!isComponent) return match
       if (inSlot) {
-        if (!skipped.has(tag)) skipped.set(tag, offset)
+        skipped.push({ tag, offset, reason: 'slot' })
         return match
       }
       if (context.isPage && !entries.length) return match
       const tokens = attrs.match(/"[^"]*"|'[^']*'|[^\s"'=]+|=/g) ?? []
       if (tokens.some((token, index) => token === NATIVE_INJECT_ATTRIBUTE && tokens[index - 1] !== '=')) {
-        if (!skipped.has(tag)) skipped.set(tag, offset)
+        skipped.push({ tag, offset, reason: 'attribute' })
         return match
       }
       insertions++

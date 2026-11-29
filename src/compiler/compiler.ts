@@ -101,7 +101,7 @@ export class Vue3MiniprogramCompiler {
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     await this.compileSourceFile(filePath, warnings)
     const { input, output } = this.configManager.getOptions()
-    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, warnings, filePath)
+    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath)
     await performRuntimeInjection({
       inputRoot: input,
       outputRoot: output,
@@ -256,7 +256,7 @@ export class Vue3MiniprogramCompiler {
   /** 刷新依赖全局编译状态的项目级输出文件。 */
   async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
     const options = this.configManager.getOptions()
-    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, warnings)
+    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings)
 
     await refreshProjectOutputFiles({
       inputRoot: options.input,

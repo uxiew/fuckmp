@@ -62,7 +62,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
 
-页面和组件的表单 `v-model` 生成原生事件方法，写回普通 ref、静态响应式路径、可写 computed 或 `defineModel`。文本输入默认监听 `input`，`.lazy` 改为在 `blur` 提交；`.trim` 和 `.number` 可组合，无法转换成数字的字符串保持原值。原生选择控件监听 `change`。不支持的目标或修饰符会报告模板所在文件和行号，并省略该绑定。
+页面和组件的表单 `v-model` 生成原生事件方法，写回普通 ref、静态响应式路径、可写 computed 或 `defineModel`。文本输入默认监听 `input`，`.lazy` 改为在 `blur` 提交；`.trim` 和 `.number` 可组合，无法转换成数字的字符串保持原值。原生选择控件监听 `change`。遍历可写响应式数组时，`row.title` 和 `rows[i].title` 通过事件 dataset 下标写回；嵌套循环携带各层下标。过滤结果、任意动态键或被遮蔽的索引无法可靠写回时，报告文件和行号；能渲染的值仍保留单向绑定。
 
 ### `defineExpose`
 
@@ -120,7 +120,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 静态字符串 key 的 `provide('key', reactiveOrStaticValue)` 与组件侧 `inject('key', staticDefault?)` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
 - 支持响应式 `ref`/`reactive`/`computed` 透传与静态字面量默认值回退。
-- 普通组件链透传祖先属性，同名值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容的提供方无法通过此属性可靠还原：省略注入绑定，并报告文件和行号。
+- 普通组件链透传祖先属性，同名值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容的提供方无法通过此属性可靠还原：省略注入绑定，并报告组件在模板中的位置及能够解析的注入键。
 - `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。
 - 不生成 `di` runtime 模块，不引入完整 Vue 实例树。
 - 动态 key、Symbol key、动态工厂默认值及页面级 `inject` 保持**明确降级**，输出 `provide/inject 降级` 注释与编译 warning，不让 `inject()` 落入 `data`。

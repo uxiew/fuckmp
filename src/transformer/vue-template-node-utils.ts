@@ -17,6 +17,7 @@ import {
   formatVueTemplateEventDataArgument,
   getVueTemplateEventDataArgumentType,
   parseVueTemplateEventArguments,
+  renderVueTemplateComponentModelValue,
   toKebabCase,
   transformVueTemplateComponentVModel
 } from './vue-template-node-basic-utils.js'
@@ -236,7 +237,8 @@ export function transformVueTemplateVModel(
   modifiers: string[] = [],
   elementType?: string,
   modelArg?: string,
-  target: NativeModelHandler['target'] = 'ref'
+  target: NativeModelHandler['target'] = 'ref',
+  indexed?: { segments: Array<string | number>; indices: string[] }
 ): string[] {
   const custom = isCustomComponentTag(elementType)
   let handlerPrefix = '_handleInput'
@@ -261,26 +263,34 @@ export function transformVueTemplateVModel(
     handlerPrefix = '_handleTrimInput'
   }
 
-  const binding = { path: expression, target, detailValue: !custom,
+  const binding = { path: expression, target, detailValue: !custom, ...(indexed && { indexedSegments: indexed.segments }),
     trim: modifiers.includes('trim'), number: modifiers.includes('number') }
   const handlers = result.modelHandlers ??= new Map()
-  const base = `${handlerPrefix}_${expression.replace(/\./g, '_')}`
+  const base = `${handlerPrefix}_${expression.replace(/[^\w$]/g, '_')}`
   let inputHandler = base
   for (let suffix = 2; result.eventHandlers.has(inputHandler); suffix++) {
     const existing = handlers.get(inputHandler)
-    if (existing && existing.path === binding.path && existing.target === target &&
+    if (!indexed && existing && !existing.indexedSegments && existing.path === binding.path && existing.target === target &&
       existing.detailValue === binding.detailValue && existing.trim === binding.trim &&
       existing.number === binding.number) break
     inputHandler = `${base}_${suffix}`
   }
   handlers.set(inputHandler, binding)
-  if (custom) return transformVueTemplateComponentVModel(expression, result, modelArg, inputHandler)
+  const indexAttrs = indexed?.indices.map((alias, i) => `data-fmp-model-i${i}="{{${alias}}}"`) ?? []
+  if (custom) return [...transformVueTemplateComponentVModel(expression, result, modelArg, inputHandler), ...indexAttrs]
   result.eventHandlers.set(inputHandler, inputHandler)
 
   return [
-    `${elementType === 'switch' ? 'checked' : 'value'}="{{${expression}}}"`,
-    `${eventType}="${inputHandler}"`
+    renderVueTemplateModelValue(expression, elementType),
+    `${eventType}="${inputHandler}"`,
+    ...indexAttrs
   ]
+}
+
+export function renderVueTemplateModelValue(expression: string, elementType?: string, modelArg?: string): string {
+  const escaped = expression.replace(/"/g, '&quot;')
+  if (isCustomComponentTag(elementType)) return renderVueTemplateComponentModelValue(escaped, modelArg)
+  return `${elementType === 'switch' ? 'checked' : 'value'}="{{${escaped}}}"`
 }
 
 /**

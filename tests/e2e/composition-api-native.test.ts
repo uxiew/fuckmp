@@ -1042,6 +1042,7 @@ function inc() { n.value++ }
       'pages/tree/index.vue': `<template>
   <Mid>
     <Leaf id="slotted" />
+    <Leaf id="also-slotted" />
   </Mid>
 </template>
 <script setup>
@@ -1065,7 +1066,11 @@ const size = inject('size')
 </script>`
     })
     expect(result.errors).toEqual([])
-    expect(result.warnings).toEqual([expect.objectContaining({ file: expect.stringContaining('pages/tree/index.vue'), line: 3, message: expect.stringContaining('插槽') })])
+    expect(result.warnings).toEqual([3, 4].map(line => ({
+      file: expect.stringContaining('pages/tree/index.vue'),
+      line,
+      message: 'provide/inject 降级: 无法安全透传到插槽中的 <Leaf>（注入键："theme"、"size"）'
+    })))
     const page = await loadWeChatRegistration(output, 'pages/tree/index', 'Page')
     const mid = await loadWeChatRegistration(output, 'components/Mid', 'Component')
     const leaf = await loadWeChatRegistration(output, 'components/Leaf', 'Component')
