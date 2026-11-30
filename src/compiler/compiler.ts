@@ -33,6 +33,14 @@ import {
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
 import { RuntimeInjector } from './runtime-injector'
+import { createHash } from 'node:crypto'
+import { basename, dirname, relative, resolve } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { PackageSfcResolver } from './package-sfc-resolver.js'
+import { analyzeInlineSfc, canInlineInCaller, isPropOnlySetup } from './compiler-inline-sfc.js'
+import { registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
+import { registerNativeSfcEvents } from '@/transformer/sfc-native-events.js'
+import type { ScriptParseResult } from '@/parser/index.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
 import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory } from '@/utils/index.js'
 
@@ -55,6 +63,9 @@ export class Vue3MiniprogramCompiler {
   private pageGenerator: PageGenerator
   private configGenerator: ConfigGenerator
   private pathResolver: PathResolver
+  private packageResolver = new PackageSfcResolver()
+  private packageCompilations = new Set<string>()
+  private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc }>()
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
@@ -100,6 +111,7 @@ export class Vue3MiniprogramCompiler {
    * 编译单个文件
    */
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
+    const previousPackages = this.packageCompilations.size
     await this.compileSourceFile(filePath, warnings)
     const { input, output } = this.configManager.getOptions()
     const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath)
@@ -111,11 +123,11 @@ export class Vue3MiniprogramCompiler {
       compiledPages: this.compiledPages,
       compiledComponents: this.compiledComponents,
       runtimeInjector: this.runtimeInjector,
-      ...(!needsSharedRuntime && { singleFile: filePath })
+      ...(!needsSharedRuntime && previousPackages === this.packageCompilations.size && { singleFile: filePath })
     })
   }
 
-  private async compileSourceFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
+  private async compileSourceFile(filePath: string, warnings?: CompileResult['warnings'], outputSource = filePath): Promise<void> {
     try {
       logger.info(`编译文件: ${filePath}`)
 
@@ -123,7 +135,7 @@ export class Vue3MiniprogramCompiler {
       const content = await readFile(filePath)
 
       // 收集源文件内容用于运行时分析
-      this.sourceFiles.set(filePath, content)
+      this.sourceFiles.set(outputSource, content)
 
       // 解析 SFC
       const parseResult = await this.sfcParser.parseSFC(content, filePath)
@@ -139,9 +151,10 @@ export class Vue3MiniprogramCompiler {
 
       // 创建转换上下文
       const context = createInitialTransformContext(filePath, hasScoped)
+      if (outputSource !== filePath) context.isPage = false
 
       // 解析和转换各个部分
-      const results = await this.parseAndTransform(parseResult, context)
+      const results = await this.parseAndTransform(parseResult, context, warnings, outputSource !== filePath)
       pruneMissingImplicitComponents(results.template, context, this.configManager.getOptions().input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
@@ -158,11 +171,11 @@ export class Vue3MiniprogramCompiler {
       })
 
       // 生成代码
-      const isApp = isAppComponent(filePath)
+      const isApp = outputSource === filePath && isAppComponent(filePath)
       const generateResult = isApp ? { json: {} } : await this.generateCode(results, context)
 
       this.appConfig = collectCompiledRuntimeRecord({
-        filePath,
+        filePath: outputSource,
         context,
         generateResult,
         ...(results.template && { template: results.template }),
@@ -185,7 +198,7 @@ export class Vue3MiniprogramCompiler {
       if ('wxml' in generateResult) {
         const options = this.configManager.getOptions()
         await writeGeneratedOutputFiles({
-          inputPath: filePath,
+          inputPath: outputSource,
           inputRoot: options.input,
           outputRoot: options.output,
           generateResult,
@@ -296,7 +309,7 @@ export class Vue3MiniprogramCompiler {
   /**
    * 解析和转换
    */
-  private async parseAndTransform(parseResult: ParseResult, context: TransformContext) {
+  private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined, packaged: boolean) {
     return parseAndTransformSfcSections(
       parseResult,
       context,
@@ -311,9 +324,89 @@ export class Vue3MiniprogramCompiler {
       {
         inputRoot: this.configManager.getOptions().input,
         minify: this.configManager.getOptimization('minify'),
-        sourcemap: this.configManager.getOptimization('sourcemap')
+        sourcemap: this.configManager.getOptimization('sourcemap'),
+        prepareComponents: (script, context, caller) => this.prepareComponents(script, context, caller, packaged, warnings)
       }
     )
+  }
+
+  private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, packaged: boolean, warnings?: CompileResult['warnings']): Promise<void> {
+    const importer = resolve(context.filename)
+    for (const statement of script.ast.program.body) {
+      if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
+      const source = statement.source.value
+      if (source === 'vue' || source === 'fuckmp/ui') continue
+      for (const binding of statement.specifiers) {
+        if (binding.type === 'ImportNamespaceSpecifier' || binding.type === 'ImportSpecifier' && binding.importKind === 'type') continue
+        const imported = binding.type === 'ImportDefaultSpecifier' ? 'default'
+          : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
+        const packageTarget = this.packageResolver.resolve(source, imported, importer)
+        if (!packageTarget && source.endsWith('.vue') && this.packageResolver.hasPackage(source, importer)) {
+          throw new Error(`${importer}: package import "${source}" does not export Vue SFC binding "${imported}"`)
+        }
+        const localPath = !packageTarget && imported === 'default' && source.endsWith('.vue')
+          ? source.startsWith('.') ? resolve(dirname(importer), source) : this.pathResolver.resolveAlias(source) : undefined
+        const target = packageTarget ?? (localPath && existsSync(localPath) ? realpathSync(localPath) : undefined)
+        if (!target) continue
+        const isPackage = Boolean(packageTarget || packaged)
+        const candidate = await this.getInlineCandidate(target, isPackage)
+        if (candidate.definition && canInlineInCaller(caller, binding.local.name, candidate.definition)) {
+          registerInlineSfc(context, binding.local.name, candidate.definition)
+          context.components.delete(binding.local.name)
+          continue
+        }
+        if (candidate.mode === 'inline') {
+          throw new Error(`${importer}: <${binding.local.name}> cannot inline ${target}; the SFC or call site requires a native Component`)
+        }
+        if (!isPackage) continue
+        const input = this.configManager.getOptions().input
+        const identity = relative(input, target).replace(/\\/g, '/')
+        const key = createHash('sha256').update(identity).digest('hex').slice(0, 16)
+        const name = basename(target, '.vue').replace(/[^\w-]/g, '-').toLowerCase()
+        const virtual = resolve(input, '__fmp_packages', key + '-' + name + '.vue')
+        context.components.set(binding.local.name, virtual)
+        if (!this.packageCompilations.has(virtual)) {
+          this.packageCompilations.add(virtual)
+          try {
+            await this.compileSourceFile(target, warnings, virtual)
+          } catch (error) {
+            this.packageCompilations.delete(virtual)
+            throw error
+          }
+        }
+        registerNativeSfcEvents(context, binding.local.name, this.compiledComponents.get(virtual)?.context.emits ?? [])
+      }
+    }
+  }
+
+  private async getInlineCandidate(target: string, packaged: boolean): Promise<{ mode: string | undefined; definition?: InlineSfc }> {
+    const key = (packaged ? 'package:' : 'project:') + target
+    const cached = this.inlineCandidates.get(key)
+    if (cached) return cached
+    const parsed = await this.sfcParser.parseSFC(await readFile(target), target)
+    const directive = parsed.descriptor.template?.attrs['fmp-mode']
+    const mode = typeof directive === 'string' ? directive : undefined
+    let definition: InlineSfc | undefined
+    if ((mode === 'inline' || packaged && mode !== 'native') &&
+      !parsed.descriptor.script && isPropOnlySetup(parsed.descriptor.scriptSetup?.content)) {
+      const ctx = createInitialTransformContext(target, false)
+      if (parsed.script?.setup && !parsed.descriptor.script) {
+        const script = await this.scriptParser.parseScript(parsed.script.content, target, this.configManager.getOptions().input)
+        const { context } = await this.scriptTransformer.transformScript(script, target, false)
+        if (context) {
+          ctx.props = context.props
+          if (context.propAliases) ctx.propAliases = context.propAliases
+          if (context.propNamespaces) ctx.propNamespaces = context.propNamespaces
+        }
+      }
+      definition = await analyzeInlineSfc(parsed, ctx, { styleParser: this.styleParser, styleTransformer: this.styleTransformer }, {
+        minify: this.configManager.getOptimization('minify'),
+        sourcemap: this.configManager.getOptimization('sourcemap')
+      })
+    }
+    const result = { mode, ...(definition && { definition }) }
+    this.inlineCandidates.set(key, result)
+    return result
   }
 
   /**
@@ -387,6 +480,9 @@ export class Vue3MiniprogramCompiler {
 
   /** 重置当前编译器持有的项目级状态。 */
   private resetCompilationState(): void {
+    this.packageResolver = new PackageSfcResolver()
+    this.packageCompilations.clear()
+    this.inlineCandidates.clear()
     this.appConfig = resetCompilationState(this.sourceFiles, this.compiledPages, this.compiledComponents)
   }
 }

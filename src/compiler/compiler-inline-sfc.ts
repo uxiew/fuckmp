@@ -1,0 +1,100 @@
+import { parse } from '@babel/parser'
+import { compileTemplate } from '@vue/compiler-sfc'
+import postcss from 'postcss'
+import { createHash } from 'node:crypto'
+import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
+import type { ParseResult, TransformContext } from '@/types/index.js'
+import { canInlineSfcCall, canInlineSfcTemplate, normalizeInlineSfcTag, type InlineSfc } from '@/transformer/sfc-inline.js'
+import { nativeChangeModelTags } from '@/transformer/vue-template-node-basic-utils.js'
+import { generateStyleScopeId } from '@/transformer/style-transformer-utils.js'
+import { transformVueStyleBlocks, type CompilerStylePipelineDependencies, type CompilerStylePipelineOptions } from './compiler-style-utils.js'
+
+export async function analyzeInlineSfc(
+  input: ParseResult, context: TransformContext, dependencies: CompilerStylePipelineDependencies, options: CompilerStylePipelineOptions
+): Promise<InlineSfc | undefined> {
+  const { descriptor, filename } = input
+  if (!descriptor.template || descriptor.template.src || descriptor.template.lang ||
+    descriptor.script || descriptor.scriptSetup?.src || !isPropOnlySetup(descriptor.scriptSetup?.content)) return
+  if (descriptor.styles.some(style => style.src || style.module || !style.scoped)) return
+  if (Object.values(context.props).some(prop => typeof prop === 'function' ||
+    prop.default != null && !['string', 'boolean', 'number'].includes(typeof prop.default))) return
+  const { ast, errors } = compileTemplate({
+    id: filename, filename, source: descriptor.template.content,
+    compilerOptions: { mode: 'module', isCustomElement: tag => nativeChangeModelTags.has(tag), hoistStatic: false }
+  })
+  const children = ast?.children.filter(child => child.type !== 3 && (child.type !== 2 || child.content.trim()))
+  const root = children?.[0]
+  if (errors.length || children?.length !== 1 || root?.type !== 1 || root.tag === 'slot' || root.tag === 'block') return
+  const definition: InlineSfc = {
+    root,
+    scope: descriptor.styles.length ? `fmp-sfc-${createHash('sha256').update(filename).digest('hex').slice(0, 12)}` : '',
+    css: [],
+    props: new Map(Object.entries(context.props).flatMap(([name, prop]) => typeof prop === 'function' ? [] : [[name, prop]])),
+    aliases: context.propAliases ?? new Map(),
+    namespaces: context.propNamespaces ?? new Set()
+  }
+  if (!canInlineSfcTemplate(definition)) return
+  const source = descriptor.styles.map(style => style.content).join('\n')
+  if (/v-bind\s*\(|:deep\b|:slotted\b|:global\b|::v-deep|>>>|\/deep\/|url\s*\(|@/.test(source)) return
+  if (source) {
+    const marker = `[data-v-${generateStyleScopeId(filename)}]`
+    for (const style of await transformVueStyleBlocks(input.styles, context, dependencies, options)) {
+      const css = postcss.parse(style.wxss)
+      let supported = true
+      css.walkRules(rule => {
+        if (/(^|[\s>+~,])\*(?=$|[\s>+~,.#:[\]])/.test(rule.selector) ||
+          !rule.selector.includes(marker)) supported = false
+        rule.selector = rule.selector.replaceAll(marker, '.' + definition.scope)
+      })
+      if (!supported) return
+      definition.css.push(css.toString())
+    }
+  }
+  return definition
+}
+
+export function canInlineInCaller(caller: ParseResult, name: string, definition: InlineSfc): boolean {
+  const root = caller.descriptor.template?.ast
+  if (!root) return false
+  let used = false
+  const target = normalizeInlineSfcTag(name)
+  return visit(root) && used
+  function visit(node: VueTemplateNode): boolean {
+    if (node.type === 1 && normalizeInlineSfcTag(node.tag) === target) {
+      used = true
+      if (!canInlineSfcCall(node, definition)) return false
+    }
+    if (node.type === 0 || node.type === 1) return node.children.every(visit)
+    return true
+  }
+}
+
+export function isPropOnlySetup(source: string | undefined): boolean {
+  if (!source) return true
+  const ast = parse(source, { sourceType: 'module', plugins: ['typescript'] })
+  return ast.program.body.every(statement => {
+    if (statement.type === 'TSTypeAliasDeclaration' || statement.type === 'TSInterfaceDeclaration') return true
+    if (statement.type === 'ImportDeclaration') {
+      return statement.importKind === 'type' || statement.specifiers.length > 0 && statement.specifiers.every(spec =>
+        spec.type === 'ImportSpecifier' && spec.importKind === 'type')
+    }
+    if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') return false
+    return statement.declarations.every(({ init, id }) => {
+      if (id.type === 'ObjectPattern' && id.properties.some(prop => prop.type !== 'ObjectProperty' ||
+        prop.computed || prop.value.type !== 'Identifier' && (prop.value.type !== 'AssignmentPattern' ||
+          prop.value.left.type !== 'Identifier' || !isLiteral(prop.value.right)))) return false
+      if (id.type !== 'Identifier' && id.type !== 'ObjectPattern' || init?.type !== 'CallExpression' ||
+        init.callee.type !== 'Identifier') return false
+      if (init.callee.name === 'defineProps') return init.arguments.length === 0
+      const [props, defaults] = init.arguments
+      return init.callee.name === 'withDefaults' && props?.type === 'CallExpression' &&
+        props.callee.type === 'Identifier' && props.callee.name === 'defineProps' && props.arguments.length === 0 &&
+        defaults?.type === 'ObjectExpression' && defaults.properties.every(prop =>
+          prop.type === 'ObjectProperty' && !prop.computed && isLiteral(prop.value))
+    })
+  })
+}
+
+function isLiteral(value: { type: string }): boolean {
+  return ['StringLiteral', 'BooleanLiteral', 'NumericLiteral', 'NullLiteral'].includes(value.type)
+}

@@ -1,0 +1,12 @@
+{
+  "name": "fuckmp-ui",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": { "fuckmp": "./index.js", "default": "./browser.js" },
+    "./button": "./src/NButton.vue",
+    "./space": "./src/NSpace.vue",
+    "./native-space": "./src/NativeSpace.vue",
+    "./inline-label": "./src/InlineLabel.vue"
+  }
+}

@@ -14,6 +14,7 @@ import { transformVueTemplateASTNode } from './vue-template-transformer-utils.js
 import { resolveUiTag } from './ui/registry.js'
 import { renderCheckboxSelectionWxs } from './ui/group-selection.js'
 import { finalizeWxmlLiterals } from './wxml-literals.js'
+import { getInlineSfc } from './sfc-inline.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -79,7 +80,7 @@ export class VueTemplateTransformer {
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
-        if (resolveUiTag(component, context) !== undefined) return
+        if (resolveUiTag(component, context) !== undefined || getInlineSfc(context, component)) return
         result.components.add(component)
         if (!context.components.has(component) && !nativeChangeModelTags.has(component)) {
           if ([...context.components.keys()].some(name => toKebabCase(name) === component)) return

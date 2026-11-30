@@ -32,6 +32,8 @@ import { collectInlineUiEvents, resolveUiEventKey } from './ui/events.js'
 import type { UiSelection } from './ui/group-selection.js'
 import { applyUiItemClass } from './ui/item-class.js'
 import { renderLiteralWxmlText } from './wxml-literals.js'
+import { expandInlineSfc, getInlineSfc } from './sfc-inline.js'
+import { isNativeSfcEvent } from './sfc-native-events.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -207,6 +209,8 @@ export function transformVueTemplateElementNode(
   loops: readonly ModelLoop[] = [],
   selection: UiSelection | null = null
 ): string {
+  const inline = getInlineSfc(context, node.tag)
+  if (inline) node = expandInlineSfc(node, inline, result, context)
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
     const slotChildren = (node.children || []).map(child => renderChild(child)).join('')
@@ -367,8 +371,10 @@ export function transformVueTemplateDirective(
       const key = resolveUiEventKey(eventMap, arg)
       const handler = extractVueTemplateExpression(directive.exp?.loc?.source ?? directive.exp, context)
       const nativeHandler = resolveNativeEventHandler(handler, context)
+      const event = eventMap && Object.hasOwn(eventMap, key) ? eventMap[key]!
+        : isNativeSfcEvent(context, tagName, arg) ? arg : mapVueTemplateEventName(arg)
       return nativeHandler
-        ? transformVueTemplateEventHandler(eventMap && Object.hasOwn(eventMap, key) ? eventMap[key]! : mapVueTemplateEventName(arg), nativeHandler, result, modifiers, isCustomComponentTag(tagName))
+        ? transformVueTemplateEventHandler(event, nativeHandler, result, modifiers, isCustomComponentTag(tagName))
         : null
     }
 

@@ -44,16 +44,40 @@ export async function runPackageSmoke(env: NodeJS.ProcessEnv = process.env, cwd 
     const pack = await packProject(cwd, packageRoot)
     const tarballPath = join(packageRoot, pack.filename)
     assertPackFiles(pack.files.map(file => file.path))
+    const ui = await packProject(join(cwd, 'tests/fixtures/fuckmp-ui'), packageRoot)
     await writeConsumerPackageJson(packageRoot)
-    await runCommand('npm', ['install', '--silent', '--no-audit', '--no-fund', tarballPath, 'vue@3.5.35'], packageRoot)
+    await runCommand('npm', ['install', '--silent', '--no-audit', '--no-fund', tarballPath, join(packageRoot, ui.filename), 'vue@3.5.35'], packageRoot)
     await verifyPublicApi(packageRoot)
     await verifyCliBins(packageRoot)
     await verifyCliBuild(cwd, packageRoot)
+    await verifyInstalledSfcBuild(packageRoot)
   } finally {
     await rm(packageRoot, { recursive: true, force: true })
   }
 
   return { status: 'passed' }
+}
+
+async function verifyInstalledSfcBuild(packageRoot: string): Promise<void> {
+  await writeFile(join(packageRoot, 'src/pages/package-ui.vue'), `
+<template><NSpace><NButton>Installed SFC</NButton></NSpace></template>
+<script setup lang="ts">import { NButton, NSpace } from 'fuckmp-ui'</script>`)
+  await runCommand(join(packageRoot, 'node_modules/.bin/fuckmp'), [
+    'build', '--input', 'src', '--output', 'dist', '--app-id', 'touristappid'
+  ], packageRoot)
+  const output = join(packageRoot, 'dist')
+  const page = JSON.parse(await readFile(join(output, 'pages/package-ui.json'), 'utf8'))
+  const button = page.usingComponents?.['n-button']
+  if (typeof button !== 'string' || !button.startsWith('../__fmp_packages/') || page.usingComponents?.['n-space']) {
+    throw new Error('installed CLI did not resolve and inline the expected package SFCs')
+  }
+  const js = await readFile(resolve(output, 'pages', button + '.js'), 'utf8')
+  const wxml = await readFile(join(output, 'pages/package-ui.wxml'), 'utf8')
+  const wxss = await readFile(join(output, 'pages/package-ui.wxss'), 'utf8')
+  if (!js.includes('Component(') || !wxml.includes('<n-button') || !wxml.includes('Installed SFC') ||
+    !wxss.includes('.n-space.fmp-sfc-') || wxml.includes('<n-space')) {
+    throw new Error('installed CLI did not generate native package SFC WXML/WXSS/JS')
+  }
 }
 
 async function packProject(cwd: string, destination: string): Promise<PackResult> {
