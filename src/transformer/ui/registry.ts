@@ -1,0 +1,42 @@
+import type { File } from '@babel/types'
+import type { TransformContext } from '@/types/index.js'
+import { toKebabCase } from '../vue-template-node-basic-utils.js'
+import { UI_IMPORT, type UiComponent } from './contract.js'
+import { gridRow } from './components/grid-row.js'
+import { gridCol } from './components/grid-col.js'
+import { icon } from './components/icon.js'
+
+const components: ReadonlyMap<string, UiComponent> = new Map<string, UiComponent>([
+  ['GridRow', gridRow],
+  ['GridCol', gridCol],
+  ['Icon', icon]
+])
+
+export function collectUiBindings(ast: File): Map<string, UiComponent | null> {
+  const bindings = new Map<string, UiComponent | null>()
+  for (const node of ast?.program?.body ?? []) {
+    if (node.type !== 'ImportDeclaration' || node.source.value !== UI_IMPORT || node.importKind === 'type') continue
+    for (const spec of node.specifiers) {
+      if (spec.type === 'ImportSpecifier' && spec.importKind === 'type') continue
+      const imported = spec.type === 'ImportSpecifier'
+        ? (spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value)
+        : ''
+      bindings.set(spec.local.name, components.get(imported) ?? null)
+    }
+  }
+  return bindings
+}
+
+export function resolveUiTag(tag: string, context: TransformContext): UiComponent | null | undefined {
+  if (!context.uiBindings || context.components.has(tag)) return
+  const direct = context.uiBindings.get(tag)
+  if (direct !== undefined) return direct
+  if (tag !== toKebabCase(tag)) return
+  for (const name of context.components.keys()) {
+    if (toKebabCase(name) === tag) return
+  }
+  for (const [name, component] of context.uiBindings) {
+    if (toKebabCase(name) === tag) return component
+  }
+  return undefined
+}

@@ -1,0 +1,46 @@
+# 原生 UI 组件编译约定
+
+```vue
+<script setup>
+import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
+</script>
+
+<template>
+  <GridRow :gutter="16" align="center">
+    <GridCol :span="6"><MediaIcon name="search" :size="18" /></GridCol>
+    <GridCol :span="18"><text>媒体</text></GridCol>
+  </GridRow>
+</template>
+```
+
+`fuckmp/ui` 是编译器识别的虚拟入口，不是小程序运行时模块。只支持值的具名导入（可以用 `as` 改名）；模板里用导入名或对应的 kebab-case。没有该导入时不会启用库组件，同名项目组件走普通 SFC 解析。不要在脚本逻辑中把这些导入当作函数或对象调用。只在 Vue 模板 AST 路径展开；若退回字符串转换，编译器会提示。
+
+## 新增一个组件
+
+1. 在 `src/transformer/ui/components/<name>.ts` 建一个文件，导出 `satisfies InlineUiComponent` 或 `satisfies NativeUiComponent` 的对象。定义见 `src/transformer/ui/contract.ts`；可复用的编译常量集中在 `src/transformer/ui/theme.ts`。
+2. 在 `src/transformer/ui/registry.ts` 加一个具名导出映射。无需改标签全局映射，也不要把纯布局加入原生组件清单。
+3. 在 `tests/e2e/ui-components.test.ts` 增加端到端断言；独立组件也可用单独的 `tests/e2e/ui-<name>.test.ts`。至少检查静态、动态、不支持的写法及定位，和未使用时不产生 WXSS。复杂事件或状态用 `tests/helpers/native-wechat.ts` 验证。
+
+### 内联（默认）
+
+- `root` 是一个无条件原生根。用 `children` 描述结构，用 `{ slot: 'default' }` 接收默认内容；用 `{ slot: 'heading' }` 接收 `<template #heading>` 等已声明的静态内容。内联投影不创建真正的 `slot`；不支持插槽作用域、动态命名或投影入口上的条件/循环。把 `v-if/v-for` 写到插槽内容里。
+- `props` 描述类型、默认值、静态枚举/范围。平台支持静态属性和简单的 `:prop` 字面量、变量、点号或简单下标读取（包括循环别名）。函数调用、复杂表达式、动态键和对象展开不参与映射，给出文件/行号告警，使用声明默认值或省略。动态值的类型、枚举及范围由调用方保证。
+- 节点 `map` 用 `to: 'attr'` 改名/传值、`to: 'class'` 按声明的有限值表选类、`to: 'style'` 计算数值样式（可指定 `multiply/divide/unit`）。`when` 可按某个 prop 的真值输出或隐藏子节点；静态分支在编译时裁掉。自带根 `class/style` 与用户绑定合并；不得为同一属性重复写静态值与映射值。
+- `events` 把公共事件名映射到原生事件名，如 `{ click: 'tap' }`。外层条件、循环、修饰符、事件处理和原生 `v-model` 走已有 WXML/JS 生成链；内联本身不增加 JS/WXS，也不生成注册项。若调用者用了原生表单等功能，依然会生成这些功能通常需要的代码。
+- 本组件的 `wxss` 写原生 WXSS，使用 `fmp-ui-*` 命名，只输出到实际使用本组件的页面/组件中，每个 SFC 去重。用户样式跟在库样式之后。公共主题常量在编译时展开；库不要依赖 Vue 主题对象或全局注入。
+
+### 原生组件（只用于必要的状态/生命周期）
+
+- 声明 `kind: 'native'`、唯一的 `fmp-ui-*` 原生标签和相对小程序输入根目录的 `.vue` 源路径。源码必须由普通 Vue SFC 编译流程发现并生成微信 `Component`；本阶段不复制 npm 外部源码或资源。
+- 不提供映射时，常规属性、事件、原生插槽和 `v-model` 沿用项目组件规则。若需要转换，在 `props`、`root.map`、`events` 中声明，并在 `slots` 中列出接收的静态插槽（省略时映射模式只接收 default）；父 SFC 输出原生命名插槽包装，子 SFC 声明真实插槽。
+- 只在模板使用时给父页面/组件写入 `usingComponents`；不要为内联实现或未引用的库标签注册 JSON。组件的内部样式仍放在自己的 SFC 并服从微信样式隔离；描述对象的 WXSS 仅用于调用方对组件根部的装饰。
+
+## 首批实现
+
+| 组件 | 属性与产物 |
+|---|---|
+| GridRow | `gutter`（rpx），`align`（start/center/end/stretch/baseline），`justify`（start/center/end/space-between/space-around/space-evenly），`wrap`（默认 true）。原生 flex `view`；行通过局部 WXSS 自定义属性把半 gutter 传给列。 |
+| GridCol | `span`（1–24，默认 24），`offset`（0–23）。原生 `view`；宽度/偏移按 24 列生成百分比，默认插槽。 |
+| Icon | `name`（微信内置图标类型，默认 info）、`size`（px，默认 24）、`color`（原生 icon）、`src`（给定时渲染 `image`）、`label`（根上的 aria-label）、`click` 转 tap；无插槽。 |
+
+用 `pnpm exec vitest run tests/e2e/ui-components.test.ts` 验证产物。WXSS 自定义属性、图标、布局和真机样式仍以目标微信基础库及真机效果为准。

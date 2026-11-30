@@ -25,6 +25,7 @@ import {
 import { createModelLoop, isLoopAlias, resolveIndexedModel, type ModelLoop } from './vue-template-model-path.js'
 import { isCustomComponentTag, nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
+import { renderUiElement, type UiRootAttributes } from './ui/render.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -208,18 +209,21 @@ export function transformVueTemplateElementNode(
       : `<view slot="${staticSlotName}">${slotChildren}</view>`
   }
 
-  const tagName = transformVueTemplateTagName(node.tag)
-  const attributes = transformVueTemplateElementProps(node.props || [], result, context, node.tag, loops)
-  const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
-  const children = html?.type === 7 && html.exp
-    ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
-    : (node.children || []).map(renderChild).join('')
+  return renderUiElement(node, context, result, renderChild, (props, tag, attrs, events) =>
+    transformVueTemplateElementProps(props, result, context, tag, loops, attrs, events), renderElement
+  ) ?? renderElement(node.tag)
 
-  if (isVueTemplateSelfClosingTag(tagName, children)) {
-    return `<${tagName}${attributes} />`
+  function renderElement(sourceTag: string, events?: Readonly<Record<string, string>>): string {
+    const tagName = transformVueTemplateTagName(sourceTag)
+    const attributes = transformVueTemplateElementProps(node.props || [], result, context, sourceTag, loops, undefined, events)
+    const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
+    const children = html?.type === 7 && html.exp
+      ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
+      : (node.children || []).map(renderChild).join('')
+    return isVueTemplateSelfClosingTag(tagName, children)
+      ? `<${tagName}${attributes} />`
+      : `<${tagName}${attributes}>${children}</${tagName}>`
   }
-
-  return `<${tagName}${attributes}>${children}</${tagName}>`
 }
 
 /**
@@ -249,7 +253,9 @@ export function transformVueTemplateElementProps(
   result: TemplateTransformResult,
   context: TransformContext,
   tagName?: string,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  uiAttrs?: UiRootAttributes,
+  eventMap?: Readonly<Record<string, string>>
 ): string {
   const attrs: string[] = []
   let staticClass = ''
@@ -287,7 +293,7 @@ export function transformVueTemplateElementProps(
         return
       }
 
-      const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops)
+      const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops, eventMap)
       if (Array.isArray(transformed)) {
         attrs.push(...transformed)
       } else if (transformed) {
@@ -296,15 +302,20 @@ export function transformVueTemplateElementProps(
     }
   })
 
-  if (staticClass || dynamicClass) {
+  if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
+  if (uiAttrs?.dynamicClass) {
+    const staticAndUser = transformVueTemplateClassBinding(staticClass, dynamicClass)
+    const uiClass = `{{${escapeAttributeExpression(uiAttrs.dynamicClass)}}}`
+    attrs.push(staticAndUser ? staticAndUser.slice(0, -1) + ` ${uiClass}"` : `class="${uiClass}"`)
+  } else if (staticClass || dynamicClass) {
     const classAttr = transformVueTemplateClassBinding(staticClass, dynamicClass)
     if (classAttr) {
       attrs.push(classAttr)
     }
   }
 
-  if (staticStyle || dynamicStyle) {
-    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, context)
+  if (staticStyle || dynamicStyle || uiAttrs?.style) {
+    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, context, uiAttrs?.style)
     if (style) attrs.push(style)
   }
 
@@ -319,7 +330,8 @@ export function transformVueTemplateDirective(
   result: TemplateTransformResult,
   context: TransformContext,
   tagName?: string,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  eventMap?: Readonly<Record<string, string>>
 ): string | string[] | null {
   const name = directive.name
   const arg = resolveStaticDirectiveArgument(directive.arg)
@@ -358,7 +370,7 @@ export function transformVueTemplateDirective(
       const handler = extractVueTemplateExpression(directive.exp?.loc?.source ?? directive.exp, context)
       const nativeHandler = resolveNativeEventHandler(handler, context)
       return nativeHandler
-        ? transformVueTemplateEventHandler(mapVueTemplateEventName(arg), nativeHandler, result, modifiers, isCustomComponentTag(tagName))
+        ? transformVueTemplateEventHandler(eventMap && Object.hasOwn(eventMap, arg) ? eventMap[arg]! : mapVueTemplateEventName(arg), nativeHandler, result, modifiers, isCustomComponentTag(tagName))
         : null
     }
 
@@ -505,8 +517,9 @@ function restoreLegacyWxAttribute(rawSource: string, attrName: string): string |
 /**
  * 合并静态 style 与 Vue `:style` 对象字面量，避免输出 `style="{{{...}}}"`。
  */
-function transformVueTemplateStyleBinding(staticStyle: string, dynamicStyle: string, context: TransformContext): string {
+function transformVueTemplateStyleBinding(staticStyle: string, dynamicStyle: string, context: TransformContext, leadingStyle?: string): string {
   const segments = [
+    leadingStyle ?? '',
     staticStyle.trim(),
     formatDynamicStyleExpression(dynamicStyle, context)
   ].filter(Boolean)

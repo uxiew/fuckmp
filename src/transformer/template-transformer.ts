@@ -44,6 +44,9 @@ export interface TemplateTransformResult {
   datasetEventHandlers?: Set<string>
   modelHandlers?: Map<string, NativeModelHandler>
   modelWarnings?: Array<{ message: string; line: number }>
+  uiWarnings?: Array<{ message: string; line: number }>
+  uiStyles?: Set<string>
+  uiNativeComponents?: Map<string, string>
 }
 
 export interface NativeModelHandler {

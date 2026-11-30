@@ -11,6 +11,7 @@ import type { TemplateParseResult } from '@/parser/index.js'
 import { transformVueTemplateFallbackString } from './vue-template-node-utils.js'
 import { nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { transformVueTemplateASTNode } from './vue-template-transformer-utils.js'
+import { resolveUiTag } from './ui/registry.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -65,15 +66,20 @@ export class VueTemplateTransformer {
         // 如果没有 AST，回退到字符串处理
         logger.warn(`无法获取 AST，使用字符串处理: ${context.filename}`)
         result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
+        if (context.uiBindings?.size) {
+          result.uiWarnings = [{ message: 'UI 组件降级: 无法获取 Vue AST，不能展开 fuckmp/ui', line: 1 }]
+        }
       }
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
+        if (resolveUiTag(component, context) !== undefined) return
         result.components.add(component)
         if (!context.components.has(component) && !nativeChangeModelTags.has(component)) {
           context.components.set(component, `./${component}`)
         }
       })
+      result.uiNativeComponents?.forEach((source, tag) => context.components.set(tag, source))
 
       logger.debug(`Vue AST 模板转换完成: ${context.filename}`)
       return result
@@ -100,6 +106,9 @@ export class VueTemplateTransformer {
     }
 
     result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
+    if (context.uiBindings?.size) {
+      result.uiWarnings = [{ message: 'UI 组件降级: Vue AST 转换失败，不能展开 fuckmp/ui', line: 1 }]
+    }
     return result
   }
 }

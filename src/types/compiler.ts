@@ -137,6 +137,8 @@ export type TransformProp = { type?: unknown; default?: unknown; required?: bool
  * 转换上下文
  */
 export interface TransformContext {
+  uiBindings?: ReadonlyMap<string, import('@/transformer/ui/contract.js').UiComponent | null>
+  uiInputRoot?: string
   /** 文件名 */
   filename: string
   /** 是否为页面组件 */
