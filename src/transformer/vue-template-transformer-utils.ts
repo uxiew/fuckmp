@@ -416,6 +416,15 @@ export function transformVueTemplateDirective(
         recordUnsupportedTemplateFeatures(context, 'v-on object spread')
         return null
       }
+      const source = directive.exp?.loc?.source
+      const receiver = /^\s*([\w$]+)\s*[.\[]/.exec(source ?? getSimpleVueExpression(directive.exp) ?? '')?.[1]
+      if (receiver && context.templateWxsModules?.has(receiver)) {
+        ;(result.eventWarnings ??= []).push({
+          line: directive.loc?.start.line ?? 1,
+          message: `事件监听降级: @${arg} 暂不支持 WXS 模块 ${receiver} 的事件处理器，请改用 <script setup> 中的处理函数`
+        })
+        return null
+      }
       const modifiers = (directive.modifiers || []).map(readModifier)
       const unsupported = modifiers.filter(modifier => !['stop', 'capture', 'once', 'prevent'].includes(modifier) ||
         modifier === 'once' && loops.length > 0)
@@ -425,7 +434,6 @@ export function transformVueTemplateDirective(
         return null
       }
       const key = resolveUiEventKey(eventMap, arg)
-      const source = directive.exp?.loc?.source
       const handler = extractVueTemplateExpression(source ?? directive.exp, context)
       const custom = isCustomComponentTag(tagName)
       const emitted = isNativeSfcEvent(context, tagName, arg)

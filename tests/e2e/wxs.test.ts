@@ -79,8 +79,11 @@ it.each([
   ['for…in', 'for (var prop in obj) {}'],
   ['non-WXS require', "require('./bad.js')"],
   ['missing require', "require('./missing.wxs')"],
-  ['dynamic require', 'require(path)']
-])('locates %s in the dependency file, not the importing SFC', async (_kind, bad) => {
+  ['dynamic require', 'require(path)'],
+  ['regular expression literal', 'var pattern = /a/g', 'getRegExp()'],
+  ['Date constructor', 'var date = new Date()', 'getDate()'],
+  ['try/catch', 'try { var x = 1 } catch (error) {}', '不支持 try/catch']
+])('locates %s in the dependency file, not the importing SFC', async (_kind, bad, message) => {
   const { result, input } = await project({
     ['src/' + page]: moduleTag + '\n' + view,
     'src/utils/fmt.wxs': "module.exports = require('./dep.wxs')",
@@ -88,7 +91,7 @@ it.each([
     'src/utils/bad.js': 'module.exports = {}'
   })
   expect(result.errors).toEqual([expect.objectContaining({
-    file: join(input, 'utils/dep.wxs'), line: 2, message: expect.stringContaining('WXS:')
+    file: join(input, 'utils/dep.wxs'), line: 2, message: expect.stringContaining(message ?? 'WXS:')
   })])
 })
 
@@ -118,4 +121,27 @@ it('locates calls to undeclared WXS modules in template expressions', async () =
     file: join(input, page), line: 4, message: expect.stringContaining('未声明 WXS 模块 missing')
   })
   expect(result.warnings.some(warning => warning.message.includes('non-native WXML expression'))).toBe(false)
+})
+
+it('reports only the original SFC location for malformed inline WXS', async () => {
+  const { result, input } = await project({
+    ['src/' + page]: '<!-- leading line -->\n\n<wxs module="fmt">\nvar value = ;\n</wxs>\n' + view
+  })
+  expect(result.errors).toEqual([expect.objectContaining({
+    file: join(input, page), line: 4, message: `${join(input, page)}:4: WXS: 语法错误：Unexpected token`
+  })])
+})
+
+it('locates unsupported WXS event handlers without emitting a native event binding', async () => {
+  const { result, input, output } = await project({
+    ['src/' + page]: '<wxs module="m">module.exports = { f: function () {} }</wxs>\n' +
+      '<template>\n<view @tap="m.f" :change:prop="m.f" />\n</template>'
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([{
+    file: join(input, page), line: 3, message: expect.stringContaining('@tap 暂不支持 WXS 模块 m')
+  }])
+  const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
+  expect(wxml).not.toMatch(/bind:?tap/)
+  expect(wxml).toContain('change:prop="{{m.f}}"')
 })

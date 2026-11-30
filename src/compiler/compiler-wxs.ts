@@ -107,7 +107,8 @@ function inspectWxs(code: string, file: string, firstLine: number) {
     ast = parse(code, { sourceType: 'script' })
   } catch (error) {
     const loc = (error as { loc?: { line?: number } }).loc
-    throw new WxsError(file, firstLine + (loc?.line ?? 1) - 1, `语法错误：${error instanceof Error ? error.message : String(error)}`)
+    const message = error instanceof Error ? error.message.replace(/ \(\d+:\d+\)$/, '') : String(error)
+    throw new WxsError(file, firstLine + (loc?.line ?? 1) - 1, `语法错误：${message}`)
   }
   const diagnostics = (node: Node, message: string) => new WxsError(file, firstLine + (node.loc?.start.line ?? 1) - 1, message)
   const dependencies: Array<{ source: string; line: number; start: number; end: number }> = []
@@ -115,6 +116,10 @@ function inspectWxs(code: string, file: string, firstLine: number) {
     enter(path) {
       const node = path.node
       if (node.type === 'ForInStatement') throw diagnostics(node, '不支持 for…in')
+      if (node.type === 'RegExpLiteral') throw diagnostics(node, '不支持正则字面量，请使用 getRegExp()')
+      if (node.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'Date' &&
+        !path.scope.getBinding('Date')) throw diagnostics(node, '不支持 new Date()，请使用 getDate()')
+      if (node.type === 'TryStatement') throw diagnostics(node, '不支持 try/catch/finally，请改用条件检查或在逻辑层处理异常')
       if (/^(?:ArrowFunctionExpression|TemplateLiteral|Class\w+|(?:Object|Array)Pattern|RestElement|SpreadElement|AssignmentPattern|ForOfStatement|ObjectMethod|Optional\w+|AwaitExpression|YieldExpression|BigIntLiteral)$/.test(node.type) ||
         (node.type === 'VariableDeclaration' && node.kind !== 'var') ||
         ((node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') && (node.async || node.generator)) ||
