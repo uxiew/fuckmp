@@ -252,6 +252,8 @@ Component({
 })
 ```
 
+父级用 `<Child @click="onClick" />` 监听这个声明事件时，`onClick` 直接收到数字 `42`，而不是事件对象；原生标签的事件仍收到微信事件对象。需要传多个值时，把它们组合成一个 payload。
+
 ### 双向绑定 (defineModel)
 
 ```vue
@@ -310,6 +312,8 @@ const count = defineModel<number>('count')
 编译器为每个元素添加 `data-v-xxxxx` 属性，并在样式选择器中添加对应的属性选择器。
 
 **例外**：`<slot>`、`<block>`、`<template>` 等控制标签不添加 scoped 属性。
+
+样式表中的 `px` 默认保留；如需换算为 `rpx`，见[样式单位配置](config-guide.md#样式单位转换csspxtorpx)。
 
 ### SCSS 导入
 

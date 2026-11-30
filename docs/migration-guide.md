@@ -46,7 +46,7 @@ TouchWX 旧工程必须先迁移 `_original`，再迁移真实应用：
 4. **迁移页面模板**
    - `div/span/img/a` 等常见标签会映射到 `view/text/image/navigator`。
    - `v-if`、`v-for`、`:prop`、`@click`、`@input` 等会优先编译为 WXML 原生属性和事件。
-   - 带参数事件会通过 `data-*` / dataset 传递；自定义组件事件 payload 从 `event.detail` 读取。
+   - 模板中显式传入的普通参数可通过 `data-*` / dataset 传递；`defineEmits` 声明的事件直接把 payload 交给父级监听器。
 
 5. **迁移脚本逻辑**
    - 优先使用 `<script setup lang="ts">`。
@@ -76,6 +76,25 @@ pnpm test:real-devtools
 
 该命令会先编译 `examples/real-miniprogram`，再调用 DevTools 自动化入口。真实业务项目仍需要合法 AppID、登录态和项目配置。
 
+## 升级到第 7 期：两处不兼容变更
+
+- **样式表默认保留 `px`。** 旧项目若依赖 `px → rpx` 随屏宽缩放，请设置 `"css": { "pxToRpx": true }`，或把需要缩放的尺寸直接写成 `rpx`。建议在不同屏宽下复查布局。详见[样式单位配置](config-guide.md#样式单位转换csspxtorpx)。
+- **父级监听器直接收到 `defineEmits` 事件的 payload。** 编译器会从微信事件的 `event.detail` 取出 payload，再调用 Vue 监听器。原生标签的事件（如 `<input @input="onInput" />`）仍传递微信事件对象。一个自定义事件只支持一个 payload；需要传多个值时，请合并成对象或数组。
+
+例如子组件调用 `emit('pick', { id: 1 })`，父组件仍写 `<Child @pick="onPick" />`，只需要改监听器：
+
+```ts
+// 旧版：参数是微信事件对象
+function onPick(event: { detail: { id: number } }) {
+  selectedId.value = event.detail.id
+}
+
+// 新版：参数就是 emit 传入的对象
+function onPick(payload: { id: number }) {
+  selectedId.value = payload.id
+}
+```
+
 ## 常见构建失败排查
 
 `fuckmp build` 返回编译错误时会追加 `诊断建议`，迁移项目优先按以下方向处理：
@@ -92,7 +111,7 @@ pnpm test:real-devtools
 | `<script setup>` / TypeScript | 直接保留，按最新 Vue SFC 编译入口解析。 |
 | `ref` / `reactive` / `computed` | 保留；按需注入 `reactivity` 桥接。 |
 | `defineProps<T>()` | 保留；映射到 `Component.properties`。 |
-| `defineEmits` | 保留；映射到 `this.triggerEvent`。 |
+| `defineEmits` | 保留；发送方映射到 `this.triggerEvent`，接收方直接拿到 payload。 |
 | `defineModel` / 组件 `v-model` | 保留；输出属性绑定、input/change handler 与 `update:*` 事件。 |
 | `withDefaults(defineProps())` | 保留静态默认值；写入 `Component.properties.value`。 |
 | 响应式 props 解构 | 保留；默认值和别名会静态映射到原生 prop。 |
@@ -130,7 +149,7 @@ pnpm test:real-devtools
 - [ ] `app.json` 页面路径与组件 `usingComponents` 正确。
 - [ ] WXML 中没有残留浏览器标签或 Vue-only 指令。
 - [ ] JS 中没有残留 `defineProps()`、`defineModel()`、`defineExpose()` 等编译时宏调用。
-- [ ] 自定义组件事件从 `event.detail` 获取 payload。
+- [ ] `defineEmits` 声明事件的 Vue 监听器直接读取 payload，不再访问 `event.detail`。
 - [ ] 原生 input/change 事件从 `event.detail.value` 获取值。
 - [ ] `runtime-injection.js` 只包含 `core` 和必要的 `reactivity`，没有伪 template/event/lifecycle/component/di 模块。
 - [ ] `pnpm type-check` 通过。

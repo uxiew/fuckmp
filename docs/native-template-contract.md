@@ -15,6 +15,8 @@
 | v-html | 近似：在宿主中生成 rich-text 的 nodes 绑定，用微信支持的富文本子集渲染；不是 HTML DOM 注入，不执行脚本，内部不能承载 Vue 事件或组件；只传入可信内容。 |
 | 静态 slots、scoped/dynamic slots | 默认/具名静态 slot 使用原生 WXML slot 和 JS Component() 多插槽选项；可静态解析的 scoped slot 参数在编译期替换，其他 scoped slots 和动态插槽名明确降级。`Transition` / `KeepAlive` 也明确降级。 |
 
+对于通过 `defineEmits` 声明的 SFC 事件，生成的微信事件处理器从 `event.detail` 提取 payload，再调用 Vue 监听器；普通原生事件保留事件对象。
+
 事件参考：[微信 WXML 事件](https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxml/event.html)。对于省略的指令、修饰符或参数，生成 JS 的 `unsupported template capabilities:` 列出能力名；CLI 和 `CompileResult.warnings` 同时报告源文件和降级能力。这不会引入替代运行时。基础 slot 详见 [native-first runtime boundary](./native-first-runtime-boundary.md)。
 
 ## S/P 接口
