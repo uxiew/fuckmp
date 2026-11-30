@@ -135,7 +135,7 @@ it('forwards scalar attrs, external classes, style and deduplicated listeners th
     .toContain('fmp-attrs-style="padding-left: 6px;padding-left: 10px;"')
   expect(wxsBindings(leaf.wxml, { ...incoming, fmpAttrsStyle: 'padding-left: 6px;padding-left: 10px;' }))
     .toContain('title="page"')
-  expect(page.wxml).toContain('<emits-click bind:click="onTap"')
+  expect(page.wxml).toMatch(/<emits-click bind:click="_fmpUiEvent\d+"/)
   const parent = createWeChatInstance(page.options)
   const middle = createWeChatInstance(wrapper.options)
   const child = createWeChatInstance(leaf.options)
@@ -151,6 +151,8 @@ it('forwards scalar attrs, external classes, style and deduplicated listeners th
   expect(middle.triggerEvent).toHaveBeenCalledWith(event, detail)
   dispatchWeChatEvent(parent, page.wxml, 'wrapped', event, detail)
   expect(parent.data.seen).toBe('tap')
+  dispatchWeChatEvent(parent, page.wxml, 'emits-click', 'click', { type: 'declared' })
+  expect(parent.data.seen).toBe('declared')
 })
 
 it('honors inheritAttrs:false while providing static useAttrs reads and meaningful unsupported warnings', async () => {

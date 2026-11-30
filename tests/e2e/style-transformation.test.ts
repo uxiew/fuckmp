@@ -35,6 +35,37 @@ describe('样式转换测试', () => {
     testFiles = []
   })
 
+  it('preserves inherited root tokens and binds scoped CSS to Vue reactive data', async () => {
+    const app = await createTestFile('css-probe/app.vue', '<template><view /></template><style>:root { --brand: #b21e53; }</style>')
+    const source = await createTestFile('css-probe/pages/index.vue', `<template>
+  <view class="root" style="padding: 10px">
+    <text class="inner">CSS binding</text>
+  </view>
+</template>
+<script setup>
+import { ref } from 'vue'
+const tone = ref('#1e58b2')
+</script>
+<style scoped>
+.root { border: 1px solid var(--brand); }
+.root :deep(.inner) { color: v-bind(tone); }
+</style>`)
+    testFiles.push('css-probe/app.vue', 'css-probe/pages/index.vue')
+    const probeCompiler = new Vue3MiniprogramCompiler({
+      input: join(getTestDir(), 'css-probe'), output: join(getTestDir(), 'css-probe-out')
+    })
+    await probeCompiler.compileFile(app)
+    await probeCompiler.compileFile(source)
+    await probeCompiler.refreshProjectOutputs()
+    expect(await readTestFile('css-probe-out/app.wxss')).toMatch(/page\s*\{\s*--brand:\s*#b21e53;/)
+    const wxss = await readTestFile('css-probe-out/pages/index.wxss')
+    expect(wxss).toContain('1px solid var(--brand)')
+    const variable = wxss.match(/\.root\[data-v-\w+\] \.inner\s*\{\s*color:\s*var\((--fmp-css-[\w-]+)\)/)?.[1]
+    expect(variable, wxss).toBeDefined()
+    const wxml = await readTestFile('css-probe-out/pages/index.wxml')
+    expect(wxml).toContain(`style="${variable}:{{tone}}; padding: 10px"`)
+  })
+
   describe('SCSS 到 WXSS 转换', () => {
     it('应该正确转换 SCSS 语法为 WXSS', async () => {
       const vueContent = `<template>

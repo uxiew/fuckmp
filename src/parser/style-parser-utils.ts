@@ -46,7 +46,7 @@ const UNSUPPORTED_MINIPROGRAM_STYLE_PROPS = [
 /**
  * 创建小程序样式兼容转换插件。
  */
-export function createMiniprogramStylePlugin(): Plugin {
+export function createMiniprogramStylePlugin(scoped = false): Plugin {
   return {
     postcssPlugin: 'miniprogram-transformer',
     Rule(rule: Rule) {
@@ -59,9 +59,8 @@ export function createMiniprogramStylePlugin(): Plugin {
         .replace(/::after/g, '::after')
 
       // 处理深度选择器
-      rule.selector = rule.selector
-        .replace(/::v-deep\s+/g, ' ')
-        .replace(/:deep\(([^()]*)\)/g, '$1')
+      rule.selector = rule.selector.replace(/::v-deep\s+/g, ' ')
+      if (!scoped) rule.selector = rule.selector.replace(/:deep\(([^()]*)\)/g, '$1')
     },
     Declaration(decl: Declaration) {
       if (UNSUPPORTED_MINIPROGRAM_STYLE_PROPS.includes(

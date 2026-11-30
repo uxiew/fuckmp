@@ -67,7 +67,7 @@ export class Vue3MiniprogramCompiler {
   private pathResolver: PathResolver
   private packageResolver = new PackageSfcResolver()
   private packageCompilations = new Set<string>()
-  private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc }>()
+  private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc; emits?: readonly string[] }>()
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
@@ -164,6 +164,13 @@ export class Vue3MiniprogramCompiler {
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
         ...(context.templateUnsupported?.capabilities ?? []).map((capability: string) => ({ message: `模板降级: ${capability}` })),
+        ...parseResult.descriptor.styles.flatMap(style => {
+          const index = style.scoped && context.components.size ? style.content.search(/:deep\s*\(/) : -1
+          return index < 0 ? [] : [{
+            line: style.loc.start.line + style.content.slice(0, index).split('\n').length - 1,
+            message: '样式限制: :deep() 无法穿透微信原生组件的隔离样式'
+          }]
+        }),
         ...(results.template?.modelWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.uiWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.slotWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
@@ -179,12 +186,13 @@ export class Vue3MiniprogramCompiler {
       // 生成代码
       const isApp = outputSource === filePath && isAppComponent(filePath)
       const generateResult = isApp ? { json: {} } : await this.generateCode(results, context)
-      if (outputSource !== filePath && 'wxml' in generateResult) {
+      if ('wxml' in generateResult) {
         const { input, output } = this.configManager.getOptions()
-        const assets = new PackageSfcAssets(filePath, output)
+        const isPackage = outputSource !== filePath
+        const assets = new PackageSfcAssets(filePath, output, isPackage ? undefined : input)
         const destination = relative(input, outputSource)
         generateResult.wxml = assets.rewriteWxml(generateResult.wxml, destination)
-        generateResult.wxss = assets.rewriteWxss(generateResult.wxss, message => this.warnPackageAsset(filePath, message, warnings))
+        if (isPackage) generateResult.wxss = assets.rewriteWxss(generateResult.wxss, message => this.warnPackageAsset(filePath, message, warnings))
         await assets.write()
       }
 
@@ -380,7 +388,10 @@ export class Vue3MiniprogramCompiler {
         if (candidate.mode === 'inline') {
           throw new Error(`${importer}: <${binding.local.name}> cannot inline ${target}; the SFC or call site requires a native Component${inlineIssue ? ' (' + inlineIssue + ')' : ''}`)
         }
-        if (!isPackage) continue
+        if (!isPackage) {
+          registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [])
+          continue
+        }
         const input = this.configManager.getOptions().input
         const identity = relative(input, target).replace(/\\/g, '/')
         const key = createHash('sha256').update(identity).digest('hex').slice(0, 16)
@@ -408,7 +419,7 @@ export class Vue3MiniprogramCompiler {
     logger.warn(`${file}: ${message}`)
   }
 
-  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings']): Promise<{ mode: string | undefined; definition?: InlineSfc }> {
+  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings']): Promise<{ mode: string | undefined; definition?: InlineSfc; emits?: readonly string[] }> {
     const key = (packaged ? 'package:' : 'project:') + target
     const cached = this.inlineCandidates.get(key)
     if (cached) return cached
@@ -416,6 +427,7 @@ export class Vue3MiniprogramCompiler {
     const directive = parsed.descriptor.template?.attrs['fmp-mode']
     const mode = typeof directive === 'string' ? directive : undefined
     let definition: InlineSfc | undefined
+    let emits: readonly string[] | undefined
     if ((mode === 'inline' || packaged && mode !== 'native') &&
       !parsed.descriptor.script && isPropOnlySetup(parsed.descriptor.scriptSetup?.content)) {
       const ctx = createInitialTransformContext(target, false)
@@ -439,7 +451,11 @@ export class Vue3MiniprogramCompiler {
         await assets.write()
       }
     }
-    const result = { mode, ...(definition && { definition }) }
+    if (!packaged && !definition && parsed.script?.setup && /\bdefine(?:Emits|Model)\b/.test(parsed.script.content)) {
+      const script = await this.scriptParser.parseScript(parsed.script.content, target, this.configManager.getOptions().input)
+      emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
+    }
+    const result = { mode, ...(definition && { definition }), ...(emits && { emits }) }
     this.inlineCandidates.set(key, result)
     return result
   }

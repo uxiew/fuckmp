@@ -166,8 +166,9 @@ async function verifyCliBuild(cwd: string, packageRoot: string): Promise<void> {
   for (const [file, marker] of [
     ['app.js', 'App('],
     ['pages/booking.js', 'Page('],
+    ['pages/booking.js', 'this.reserveOffer(event.detail)'],
     ['pages/pickup-info.wxml', 'open-type="navigateBack"'],
-    ['pages/booking.wxml', 'bind:reserve="reserveOffer"'],
+    ['pages/booking.wxml', 'bind:reserve="_fmpUiEvent'],
     ['pages/booking.wxss', '.pickup-page[data-v-'],
     ['components/PickupOffer.js', 'Component(']
   ]) {

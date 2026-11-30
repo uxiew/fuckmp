@@ -19,6 +19,7 @@ import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, Te
 import type { ParseResult, TransformContext } from '@/types/index.js'
 import { collectUiBindings } from '@/transformer/ui/registry.js'
 import { countStyleRules } from '@/transformer/style-transformer-utils.js'
+import { registerSfcCssBindings } from '@/transformer/sfc-css-bindings.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -74,6 +75,7 @@ export async function parseAndTransformSfcSections(
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
+  registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
 
   if (parseResult.script) {
     const scriptParseResult = await dependencies.scriptParser.parseScript(

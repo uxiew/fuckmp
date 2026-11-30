@@ -32,6 +32,93 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
+it('dispatches the payload to the Vue listener and combines an update listener with its model', async () => {
+  const { result, output } = await createTempProject({
+    'components/Emitter.vue': `<template><button id="emit" @tap="fire">Emit</button></template>
+<script setup>
+const emit = defineEmits(['pick', 'update:modelValue'])
+const model = defineProps({ modelValue: String })
+function fire() { emit('pick', 'payload'); emit('update:modelValue', model.modelValue + '!') }
+</script>`,
+    'pages/index.vue': `<template><Emitter id="emit" v-model="model" @pick="receive" @update:modelValue="record" /></template>
+<script setup>
+import { ref } from 'vue'
+import Emitter from '../components/Emitter.vue'
+const model = ref('initial')
+const received = ref('')
+const updated = ref('')
+function receive(event) { received.value = event }
+function record(payload) { updated.value = model.value + ':' + payload }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const source = await loadWeChatRegistration(output, 'components/Emitter', 'Component')
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const emitter = createWeChatInstance(source.options, { modelValue: 'initial' })
+  const instance = createWeChatInstance(page.options)
+  runWeChatLifecycle(instance, 'onLoad')
+  dispatchWeChatEvent(emitter, source.wxml, 'button', 'tap')
+  expect(page.wxml.match(/\bbind:update:modelValue=/g)).toHaveLength(1)
+  for (const [name, payload] of emitter.triggerEvent.mock.calls) {
+    dispatchWeChatEvent(instance, page.wxml, 'emitter', name, payload)
+  }
+  expect(instance.data).toMatchObject({ model: 'initial!', received: 'payload', updated: 'initial!:initial!' })
+})
+
+it('maps static HTML models and copies template images while diagnosing platform boundaries', async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" />'
+  const { result, output } = await createTempProject({
+    'pixel.svg': svg,
+    'pages/index.vue': `<template>
+<view>
+  <input type="checkbox" id="agree" v-model="agree" />
+  <input type="radio" id="yes" value="y" v-model="answer" />
+  <select id="fruit" v-model="fruit"><option value="a">Apple</option><option value="b">Banana</option></select>
+  <Teleport to="#other"><text>Stays here</text></Teleport>
+  <img src="/pixel.svg" />
+</view>
+</template>
+<script setup>
+import { ref } from 'vue'
+import { useRouter as useNavigation } from 'vue-router'
+const router = useNavigation()
+const agree = ref(false)
+const answer = ref('')
+const fruit = ref('a')
+function push() { router.push('/pages/index') }
+function replace() { router.replace('/pages/index') }
+function back() { router.back() }
+function store() { localStorage.setItem('key', 'value') }
+function load() { return fetch('/pixel.svg') }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  for (const [line, name] of [[6, 'Teleport'], [13, 'useRouter'], [20, 'localStorage'], [21, 'fetch']]) {
+    expect(result.warnings).toContainEqual(expect.objectContaining({ line, message: expect.stringContaining(String(name)) }))
+  }
+  const { options, js, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  expect(js).toContain('wx.navigateTo(')
+  expect(js).toContain('wx.redirectTo(')
+  expect(js).toContain('wx.navigateBack(')
+  expect(js).not.toContain('router.push')
+  expect(wxml).toContain('<switch')
+  expect(wxml).toContain('<radio-group')
+  expect(wxml).toContain('<picker range="{{[\'Apple\', \'Banana\']}}"')
+  expect(wxml).toContain('Stays here')
+  expect(wxml).not.toContain('<teleport')
+  expect(wxml).toContain('src="/pixel.svg"')
+  expect(await readFile(join(output, 'pixel.svg'), 'utf8')).toBe(svg)
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  dispatchWeChatEvent(instance, wxml, '#agree', 'change', { value: true })
+  dispatchWeChatEvent(instance, wxml, 'radio-group', 'change', { value: 'y' })
+  expect(instance.data).toMatchObject({ agree: true, answer: 'y' })
+  const pickerHandler = wxml.match(/<picker\b[^>]*\bbind:change="(\w+)"/)?.[1]
+  expect(pickerHandler).toBeTruthy()
+  instance[pickerHandler!]({ detail: { value: '1' }, currentTarget: { dataset: { fmpUiModelValue: ['a', 'b'] } } })
+  expect(instance.data.fruit).toBe('b')
+})
+
 it('静态展开 composable 的具名函数、局部调用与作用域遮蔽', async () => {
   const path = 'pages/composable-functions/index'
   const { result, output } = await createTempProject({
@@ -1415,6 +1502,7 @@ function inc() { n.value++ }
         import { inject, ref, computed } from 'vue'
         const color = inject('color', ref('none'))
         const doubled = computed(() => color.value + color.value)
+        const optional = computed(() => color?.value)
         </script>
       `
     })
@@ -1423,11 +1511,11 @@ function inc() { n.value++ }
     const { options } = await loadWeChatRegistration(output, 'components/ColorLeaf', 'Component')
     const leaf = createWeChatInstance(options)
     runWeChatLifecycle(leaf, 'attached')
-    expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone' })
+    expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone', optional: 'none' })
     setWeChatProperties(leaf, { fmpInject: { k_color: 'red' } })
-    expect(leaf.data).toMatchObject({ color: 'red', doubled: 'redred' })
+    expect(leaf.data).toMatchObject({ color: 'red', doubled: 'redred', optional: 'red' })
     setWeChatProperties(leaf, { fmpInject: {} })
-    expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone' })
+    expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone', optional: 'none' })
   })
 
   it('reports source lines for injected writes and runs the remaining handler', async () => {

@@ -147,7 +147,8 @@ export function extractNativeProvideInject(
             const spec = binding && injectBindings.get(binding)
             if (!spec || refPath.findParent(ancestor => ancestor.isTSType())) return
             const parent = refPath.parentPath
-            if (parent?.isMemberExpression() && parent.node.object === refPath.node && isRefValue(parent.node)) {
+            if ((parent?.isMemberExpression() || parent?.isOptionalMemberExpression()) &&
+              parent.node.object === refPath.node && isRefValue(parent.node)) {
               parent.replaceWith(nativeInjectRead(spec, false, true))
             } else {
               refPath.replaceWith(nativeInjectRead(spec))
@@ -165,7 +166,7 @@ export function extractNativeProvideInject(
   return { nativeProvides, nativeInjects }
 }
 
-function isRefValue(node: t.MemberExpression): boolean {
+function isRefValue(node: t.MemberExpression | t.OptionalMemberExpression): boolean {
   return node.computed ? t.isStringLiteral(node.property, { value: 'value' }) :
     t.isIdentifier(node.property, { name: 'value' })
 }

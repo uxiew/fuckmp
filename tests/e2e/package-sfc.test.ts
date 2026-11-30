@@ -104,7 +104,7 @@ function clicked() {}
     expect(loading.triggerEvent).not.toHaveBeenCalled()
     const wxml = await read('pages/home/index.wxml')
     const css = await read('pages/home/index.wxss')
-    expect(wxml).toContain('bind:click="pick"')
+    expect(wxml).toMatch(/bind:click="_fmpUiEvent\d+"/)
     expect(wxml).toContain('slot="icon"')
     expect(wxml).toContain('wx:for="{{gaps}}"')
     expect(wxml).toContain('{{gap}}')

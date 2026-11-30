@@ -11,6 +11,7 @@ import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
+import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
 import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { lowerMacroReferences } from './script-native-macro-utils.js'
 import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attrs.js'
@@ -135,7 +136,8 @@ export class ScriptParser {
       lowerLocalComposables(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
-      const compositionWarnings = [...attrs.warnings, ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
+      const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
+        ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
       compositionWarnings.push(...omitNestedWatchers(ast))
       lowerMacroReferences(ast, filename)
       compositionWarnings.push(...omitInjectedWatchSources(ast))

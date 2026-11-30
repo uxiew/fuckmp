@@ -7,13 +7,13 @@ import { logger } from '@/utils/index.js'
 /**
  * 转换小程序兼容的 CSS 选择器。
  */
-export function transformStyleSelectors(css: string): string {
+export function transformStyleSelectors(css: string, scoped = false): string {
   let transformedCSS = css
 
   // 移除深度选择器
   transformedCSS = transformedCSS
     .replace(/::v-deep\s+/g, ' ')
-    .replace(/:deep\(([^()]*)\)/g, '$1')
+  if (!scoped) transformedCSS = transformedCSS.replace(/:deep\(([^()]*)\)/g, '$1')
 
   // 移除不支持的伪类并记录警告
   const unsupportedPseudoClasses = [':hover', ':focus', ':active', ':visited', ':link']

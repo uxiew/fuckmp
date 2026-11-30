@@ -5,6 +5,7 @@
 import type { StyleParseResult } from '@/parser/index.js'
 import type { TransformContext } from '@/types/index.js'
 import { logger } from '@/utils/index.js'
+import { lowerSfcCssBindings } from './sfc-css-bindings.js'
 import {
   removeUnsupportedStyleRules,
   transformStyleProperties,
@@ -59,7 +60,7 @@ export class StyleTransformer {
     try {
       logger.debug(`转换样式: ${context.filename}`)
 
-      let wxss = parseResult.css
+      let wxss = lowerSfcCssBindings(parseResult.css, context)
       let scopeId: string | undefined
 
       // 统计信息
@@ -67,7 +68,9 @@ export class StyleTransformer {
       let removedRules = 0
 
       // 小程序样式转换
-      wxss = this.transformMiniprogramStyles(wxss, options.preserveVariables)
+      wxss = this.transformMiniprogramStyles(wxss, !!options.scoped)
+      wxss = wxss.replace(/(^|[{},])\s*:root(?=\s*[{,])/g, (_, prefix: string) =>
+        prefix + (context.isPage || /(?:^|[/\\])app\.vue$/i.test(context.filename) ? 'page' : ':host'))
 
       // 作用域样式处理
       if (options.scoped) {
@@ -109,20 +112,20 @@ export class StyleTransformer {
   /**
    * 转换小程序样式
    */
-  private transformMiniprogramStyles(css: string, preserveVariables = false): string {
+  private transformMiniprogramStyles(css: string, scoped: boolean): string {
     let transformedCSS = css
 
     // 单位转换
     transformedCSS = transformStyleUnits(transformedCSS, this.pxToRpx)
 
     // 选择器转换
-    transformedCSS = transformStyleSelectors(transformedCSS)
+    transformedCSS = transformStyleSelectors(transformedCSS, scoped)
 
     // 属性转换
     transformedCSS = transformStyleProperties(transformedCSS)
 
     // 值转换
-    transformedCSS = transformStyleValues(transformedCSS, preserveVariables)
+    transformedCSS = transformStyleValues(transformedCSS, true)
 
     return transformedCSS
   }
