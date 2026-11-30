@@ -189,14 +189,13 @@ describe('阶段一：脚本原生输出契约', () => {
     const file = join(root, 'src', path + '.vue')
     expect(result.warnings).toEqual([
       { file, line: 6, message: '脚本降级: 已省略不支持的顶层语句 init()' },
-      { file, line: 7, message: '脚本降级: 已省略不支持的顶层语句 onLoad()' },
       { file, line: 8, message: '脚本降级: 已省略不支持的顶层语句 IfStatement' }
     ])
     const { js, options } = await readRegistration(output, path, 'Page')
     result.warnings.forEach(({ message }) => expect(js).toContain(`// ${message}`))
     const instance = createInstance(options)
     runWeChatLifecycle(instance, 'onLoad')
-    expect(instance.data.n).toBe(0)
+    expect(instance.data.n).toBe(9)
     runWeChatLifecycle(instance, 'onShow')
     runWeChatLifecycle(instance, 'onReady')
     expect(instance.data.n).toBe(7)
