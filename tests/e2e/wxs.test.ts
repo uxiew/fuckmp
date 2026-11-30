@@ -70,6 +70,33 @@ ${view.replace('fmt.format', 'fmt.toString')}`
 })
 
 it.each([
+  ['self-reference', "require('./fmt.wxs')", '', 'fmt.wxs', 1, 'utils/fmt.wxs → utils/fmt.wxs'],
+  ['indirect cycle', "require('./dep.wxs')", "\nrequire('@/utils/fmt.wxs')", 'dep.wxs', 2, 'utils/fmt.wxs → utils/dep.wxs → utils/fmt.wxs']
+])('reports the WXS require that closes a %s before copying any module', async (_kind, entry, dependency, file, line, cycle) => {
+  const { result, input, output } = await project({
+    ['src/' + page]: moduleTag + '\n' + view,
+    'src/utils/fmt.wxs': entry,
+    'src/utils/dep.wxs': dependency
+  })
+  expect(result.errors).toEqual([expect.objectContaining({
+    file: join(input, 'utils', file), line, message: expect.stringContaining('不支持循环 require：' + cycle)
+  })])
+  await expect(readFile(join(output, 'utils/fmt.wxs'))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('allows a WXS dependency shared by multiple branches of the same graph', async () => {
+  const { result, output } = await project({
+    ['src/' + page]: moduleTag + '\n' + view,
+    'src/utils/fmt.wxs': "var left = require('./left.wxs'); module.exports = require('./right.wxs')",
+    'src/utils/left.wxs': "module.exports = require('./dep.wxs')",
+    'src/utils/right.wxs': "module.exports = require('./dep.wxs')",
+    'src/utils/dep.wxs': 'module.exports = { format: function (n) { return n } }'
+  })
+  expect(result.errors).toEqual([])
+  expect((await readdir(join(output, 'utils'))).sort()).toEqual(['dep.wxs', 'fmt.wxs', 'left.wxs', 'right.wxs'])
+})
+
+it.each([
   ['let', 'let value = 1'],
   ['const', 'const value = 1'],
   ['arrow', 'var fn = () => 1'],

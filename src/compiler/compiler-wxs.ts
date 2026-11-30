@@ -43,14 +43,17 @@ export class CompilerWxs {
     const root = realpathSync(input)
     const files = new Map<string, string>()
     const content = new Map<string, string>()
+    const pending = new Set<string>()
     const visit = async (file: string): Promise<string> => {
       const known = files.get(file)
       if (known) return known
       const path = portable(relative(root, file))
       const target = resolve(output, !external(path) && !path.split('/').includes('node_modules') ? path :
         `__fmp_packages/assets/${createHash('sha256').update(portable(file)).digest('hex').slice(0, 16)}-${basename(file).replace(/[^\w.-]/g, '-')}`)
-      files.set(file, target)
+      pending.add(file)
       content.set(target, await rewrite(await readFile(file, 'utf8'), file, 1, target))
+      pending.delete(file)
+      files.set(file, target)
       return target
     }
     const resolveFile = (source: string, file: string, line: number) => {
@@ -68,16 +71,22 @@ export class CompilerWxs {
     }
     const rewrite = async (code: string, file: string, line: number, from: string) => {
       const dependencies = inspectWxs(code, file, line)
-      let rewritten = code
-      for (const dependency of dependencies.reverse()) {
-        const target = await visit(resolveFile(dependency.source, file, dependency.line))
+      const replacements: { start: number; end: number; text: string }[] = []
+      for (const { source, line, start, end } of dependencies) {
+        const dependency = resolveFile(source, file, line)
+        if (pending.has(dependency)) {
+          const chain = [...pending]
+          const cycle = [...chain.slice(chain.indexOf(dependency)), dependency]
+          throw new WxsError(file, line, `不支持循环 require：${cycle.map(path => portable(relative(root, path))).join(' → ')}`)
+        }
+        const target = await visit(dependency)
         const relativePath = link(from, target)
-        if (/^\.\.?\//.test(dependency.source) && resolve(dirname(from), dependency.source) === target) continue
-        const quote = code[dependency.start]
-        const replacement = quote === "'" && !relativePath.includes("'") ? "'" + relativePath + "'" : JSON.stringify(relativePath)
-        rewritten = rewritten.slice(0, dependency.start) + replacement + rewritten.slice(dependency.end)
+        if (/^\.\.?\//.test(source) && resolve(dirname(from), source) === target) continue
+        const quote = code[start]
+        const text = quote === "'" && !relativePath.includes("'") ? "'" + relativePath + "'" : JSON.stringify(relativePath)
+        replacements.push({ start, end, text })
       }
-      return rewritten
+      return replacements.reduceRight((text, patch) => text.slice(0, patch.start) + patch.text + text.slice(patch.end), code)
     }
     const tags: string[] = []
     for (const { name, line, source, code, bodyLine } of tag) {
