@@ -8,6 +8,7 @@ FuckMP 是面向微信小程序的 Vue 3 SFC 编译器。它把页面和组件�
 | --- | --- |
 | [项目 README](../README.md) | 从源码安装，创建项目并编译第一个页面。 |
 | [特性与限制](features.md) | 查支持哪些写法、产物是什么，以及哪些语义会降级。 |
+| [手写 WXS 指南](wxs-guide.md) | 声明视图层模块，绑定原生事件并排查 WXS 诊断。 |
 | [Vue 写法转换示例](vue3_to_miniprogram_guide.md) | 对照 Vue 写法和原生输出，查 SCSS 导入、项目目录及草稿文件约定。 |
 | [配置指南](config-guide.md) | 设置编译参数、应用、页面、组件与微信项目配置。 |
 | [项目迁移指南](migration-guide.md) | 逐页迁移已有项目，排查问题并核对验收项。 |

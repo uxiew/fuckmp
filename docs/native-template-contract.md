@@ -19,6 +19,8 @@ WXML 表达式和实体、WXS 与 WXSS 的实测例子见[微信原生行为与�
 
 对于通过 `defineEmits` 声明的 SFC 事件，生成的微信事件处理器从 `event.detail` 提取 payload，再调用 Vue 监听器；普通原生事件保留事件对象。
 
+手写 WXS 监听是独立的原生绑定：如 `@tap="m.tap"` 生成 `bindtap="{{m.tap}}"`，不经逻辑层 JS 处理器。仅支持原生元素上的静态点号成员及 `.stop`、`.capture` 或二者组合，详见[手写 WXS 指南](wxs-guide.md)。
+
 事件参考：[微信 WXML 事件](https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxml/event.html)。对于省略的指令、修饰符或参数，生成 JS 的 `unsupported template capabilities:` 列出能力名；CLI 和 `CompileResult.warnings` 同时报告源文件和降级能力。这不会引入替代运行时。基础 slot 详见 [native-first runtime boundary](./native-first-runtime-boundary.md)。
 
 ## S/P 接口

@@ -17,6 +17,10 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 
 完整输出规则见[模板编译契约](native-template-contract.md)。
 
+## 手写 WXS
+
+可在 SFC 中用 `<wxs>`、`<script lang="wxs">` 或 `<script setup>` 默认导入 `.wxs`，用于模板表达式和原生事件。编译器会检查语法与静态依赖、改写产物路径，并处理嵌套内联的模块命名。事件修饰符及 `callMethod`、`setStyle` 的诊断示例见[手写 WXS 指南](wxs-guide.md)。
+
 ## 脚本、响应式与编译宏
 
 | 能力 | 支持范围 |
