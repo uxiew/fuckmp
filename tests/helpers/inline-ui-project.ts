@@ -7,7 +7,7 @@ import { expect } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 
 export async function verifyInlineUi(
-  fixture: { className: string; imports: string; script: string; template: string; native: string },
+  fixture: { className: string; imports: string; script: string; template: string; native: string; literalWxs?: boolean },
   verify: (result: {
     wxml: string
     wxss: string
@@ -34,7 +34,8 @@ export async function verifyInlineUi(
       expect(js).toContain(`${register}(`)
       expect(js).toEqual(await read(plain, path, 'js'))
       expect(JSON.parse(await read(output, path, 'json')).usingComponents).toEqual({})
-      expect(wxml).not.toMatch(/<wxs\b|\sslot="/)
+      expect(wxml).not.toMatch(/\sslot="/)
+      if (!fixture.literalWxs) expect(wxml).not.toMatch(/<wxs\b/)
       expect(() => parseWxss(wxss)).not.toThrow()
       expect(wxss.match(new RegExp(`\\.${fixture.className}\\s*\\{`, 'g'))).toHaveLength(1)
       await verify({ wxml, wxss, output, path, register, warnings })

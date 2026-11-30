@@ -48,6 +48,7 @@ export interface TemplateTransformResult {
   uiWarnings?: Array<{ message: string; line: number }>
   uiStyles?: Set<string>
   uiCheckboxModule?: string
+  wxmlLiterals?: { module: string; values: Map<string, string> }
   uiSlotTemplates?: string[]
   implicitComponentLines?: Map<string, number>
   uiNativeComponents?: Map<string, string>

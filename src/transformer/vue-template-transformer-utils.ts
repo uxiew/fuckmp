@@ -30,11 +30,13 @@ import { validateWxmlExpression } from './wxml-expression-utils.js'
 import { renderUiElement, type UiRootAttributes } from './ui/render.js'
 import { collectInlineUiEvents, resolveUiEventKey } from './ui/events.js'
 import type { UiSelection } from './ui/group-selection.js'
+import { applyUiItemClass } from './ui/item-class.js'
+import { renderLiteralWxmlText } from './wxml-literals.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
  */
-export type VueTemplateChildRenderer = (node: VueTemplateNode, selection?: UiSelection | null) => string
+export type VueTemplateChildRenderer = (node: VueTemplateNode, selection?: UiSelection | null, itemClass?: string) => string
 
 /**
  * 转换 Vue template AST 节点。
@@ -44,45 +46,43 @@ export function transformVueTemplateASTNode(
   result: TemplateTransformResult,
   context: TransformContext,
   loops: readonly ModelLoop[] = [],
-  selection: UiSelection | null = null
+  selection: UiSelection | null = null, itemClass?: string
 ): string {
   if (!node) return ''
-  const renderChild: VueTemplateChildRenderer = (child, scope = selection) => transformVueTemplateASTNode(child, result, context, loops, scope)
+  const renderChild: VueTemplateChildRenderer = (child, scope = selection, item) => transformVueTemplateASTNode(child, result, context, loops, scope, item)
+  const renderItem = (child: VueTemplateNode) => renderChild(child, selection, itemClass)
 
   switch (node.type) {
     case 1: // ELEMENT
-      return transformVueTemplateElementNode(
-        node,
-        result,
-        context,
-        renderChild,
-        loops, selection
-      )
+      if (itemClass && node.tag === 'block') {
+        return transformVueTemplateElementNode(node, result, context, renderItem, loops, selection)
+      }
+      return applyUiItemClass(transformVueTemplateElementNode(node, result, context, renderChild, loops, selection), itemClass)
     case 2: // TEXT
-      return transformVueTemplateTextNode(node)
+      return applyUiItemClass(renderLiteralWxmlText(transformVueTemplateTextNode(node), result, context), itemClass)
     case 5: // INTERPOLATION
-      return transformVueTemplateInterpolationNode(node, context)
+      return applyUiItemClass(transformVueTemplateInterpolationNode(node, context), itemClass)
     case 8: // COMPOUND_EXPRESSION - 复合表达式（混合文本+插值）
       if ('children' in node) {
-        return node.children.map(child => {
+        return applyUiItemClass(node.children.map(child => {
           // Vue 编译器用 " + " 字符串表示 JS 拼接，WXML 中不需要
           if (typeof child === 'string') {
             return child === ' + ' ? '' : child
           }
           return typeof child === 'symbol' ? '' : renderChild(child)
-        }).join('')
+        }).join(''), itemClass)
       }
       return ''
     case 12: // TEXT_CALL - compileTemplate 包装的文本节点
       if (node.content) {
-        return renderChild(node.content)
+        return renderItem(node.content)
       }
       return ''
     case 9: // IF
       return transformVueTemplateIfNode(
         node,
         context,
-        renderChild
+        renderItem
       )
     case 11: { // FOR
       const { item, index } = getForAliases(node)
@@ -91,14 +91,14 @@ export function transformVueTemplateASTNode(
       return transformVueTemplateForNode(
         node,
         context,
-        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection)
+        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection, itemClass)
       )
     }
     case 3: // COMMENT
       return ''
     case 0: // ROOT
     case 10: // IF_BRANCH
-      return node.children.map(child => renderChild(child)).join('')
+      return node.children.map(renderItem).join('')
     default:
       return ''
   }

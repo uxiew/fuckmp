@@ -13,6 +13,7 @@ testInlineLayout('Space', 'space',
     expect(wxml).toContain('--fmp-ui-half-gap-x:5rpx;--fmp-ui-half-gap-y:5rpx;')
     expect(wxml).toContain('--fmp-ui-half-gap-x:4rpx;--fmp-ui-half-gap-y:2rpx;')
     expect(wxml).toContain('--fmp-ui-half-gap-x:8rpx;--fmp-ui-half-gap-y:6rpx;')
-    expect(wxss).toContain('.fmp-ui-space-items > * { margin: var(--fmp-ui-half-gap-y) var(--fmp-ui-half-gap-x); }')
+    expect(wxss).toContain('.fmp-ui-space-item { margin: var(--fmp-ui-half-gap-y) var(--fmp-ui-half-gap-x); }')
+    expect(wxml).toContain('<text class="fmp-ui-space-item">{{row.id}}</text>')
     expect(wxss).not.toMatch(/(?:^|[;{])\s*gap:/m)
   }, tag => `<${tag} size="10" /><${tag} size="small" /><${tag} size="large" />`)

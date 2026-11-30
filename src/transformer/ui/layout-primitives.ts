@@ -28,7 +28,7 @@ export function flexRoot(className: string, direction: UiMapping, fallbackProp?:
         { prop: 'gap', ...fallback, to: 'style', name: '--fmp-ui-half-gap-x', axis: 0, divide: 2, unit: 'rpx' },
         { prop: 'gap', ...fallback, to: 'style', name: '--fmp-ui-half-gap-y', axis: 1, divide: 2, unit: 'rpx' }
       ],
-      children: [{ slot: 'default' }]
+      children: [{ slot: 'default', itemClass: `${className}-item` }]
     }]
   }
 }
@@ -36,7 +36,7 @@ export function flexRoot(className: string, direction: UiMapping, fallbackProp?:
 export function flexWxss(className: string): string {
   return `.${className} { display: flex; min-width: 0; }
 .${className}-items { display: flex; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; margin: calc(0rpx - var(--fmp-ui-half-gap-y)) calc(0rpx - var(--fmp-ui-half-gap-x)); }
-.${className}-items > * { margin: var(--fmp-ui-half-gap-y) var(--fmp-ui-half-gap-x); }
+.${className}-item { margin: var(--fmp-ui-half-gap-y) var(--fmp-ui-half-gap-x); }
 .${className}-vertical { flex-direction: column; }
 .${className}-nowrap { flex-wrap: nowrap; }
 ${align.map(value => `.${className}-align-${value} { align-items: ${flexValue(value)}; }`).join('\n')}

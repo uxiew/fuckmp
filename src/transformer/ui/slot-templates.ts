@@ -38,7 +38,7 @@ function readBindings(wxml: string, result: TemplateTransformResult, context: Tr
         ({ amp: '&', quot: '"', lt: '<', gt: '>' })[entity]!)
       traverseAST(parseScript(`(${expression})`), {
         ReferencedIdentifier({ node: { name } }) {
-          if (name !== 'undefined' && name !== 'wxsH' && name !== result.uiCheckboxModule &&
+          if (name !== 'undefined' && name !== 'wxsH' && name !== result.uiCheckboxModule && name !== result.wxmlLiterals?.module &&
               !context.templateWxsModules?.has(name)) bindings.add(name)
         }
       })

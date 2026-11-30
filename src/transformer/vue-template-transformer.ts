@@ -13,6 +13,7 @@ import { nativeChangeModelTags, toKebabCase } from './vue-template-node-basic-ut
 import { transformVueTemplateASTNode } from './vue-template-transformer-utils.js'
 import { resolveUiTag } from './ui/registry.js'
 import { renderCheckboxSelectionWxs } from './ui/group-selection.js'
+import { finalizeWxmlLiterals } from './wxml-literals.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -74,6 +75,8 @@ export class VueTemplateTransformer {
         }
       }
 
+      result.wxml = finalizeWxmlLiterals(result.wxml, result, context)
+
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
         if (resolveUiTag(component, context) !== undefined) return
@@ -113,6 +116,7 @@ export class VueTemplateTransformer {
     }
 
     result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
+    result.wxml = finalizeWxmlLiterals(result.wxml, result, context)
     if (context.uiBindings?.size) {
       result.uiWarnings = [{ message: 'UI 组件降级: Vue AST 转换失败，不能展开 fuckmp/ui', line: 1 }]
     }

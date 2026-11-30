@@ -27,7 +27,7 @@ function pick() { selected.value = ['甲']; return selected.value }
     expect(wxml).toContain('value="{{selected}}"')
     expect(wxml).toMatch(/\.contains\(__fmpUiSelected\d+\.value, '甲'\)/)
     expect(wxml).toContain('wx:key="key"')
-    expect(wxml).toContain('value="{{[&quot;甲&quot;,&quot;乙&quot;]}}"')
+    expect(wxml).toContain("value=\"{{['甲','乙']}}\"")
     expect(wxml.match(/(?:bind|catch):?change=/g)).toHaveLength(1)
     expect(warnings).toContainEqual(expect.objectContaining({ file: path, line: 19, message: expect.stringContaining(' 的 model-value') }))
     expect(readGroupChecked(wxml, instance.viewData, '#a')).toBe(false)

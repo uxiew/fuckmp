@@ -9,10 +9,11 @@ import { resolveUiTag } from './registry.js'
 import { selectionChecked, type UiSelection } from './group-selection.js'
 import { camelizeUiName } from './events.js'
 import { reuseRenderedSlots } from './slot-templates.js'
+import { bindWxmlLiteral, renderLiteralWxmlText } from '../wxml-literals.js'
 
 type Value = { literal: UiValue | UiSpacingPair } | { expression: string }
 type Position = Pick<VueTemplateProp, 'loc'> | VueTemplateElement
-type RenderChild = (node: VueTemplateNode, selection: UiSelection | null) => string
+type RenderChild = (node: VueTemplateNode, selection: UiSelection | null, itemClass?: string) => string
 export interface UiRootAttributes {
   className: string
   dynamicClass: string
@@ -163,7 +164,7 @@ function renderInlineUi(
       const value = bindings.get(prop)
       if (!value) continue
       if (map.to === 'attr') {
-        attrs += attribute(map.name, renderAttributeValue(value))
+        attrs += attribute(map.name, renderAttributeValue(value, result, context))
       } else if (map.to === 'class') {
         if ('literal' in value) {
           const key = String(value.literal)
@@ -195,13 +196,13 @@ function renderInlineUi(
     }
     const value = node.text ? bindings.get(node.text) : undefined
     const text = !value ? '' : 'expression' in value ? mustache(value.expression)
-      : escapeAttr(String(value.literal)).replace(/>/g, '&gt;').replace(/\{/g, '&#123;')
+      : renderLiteralWxmlText(String(value.literal), result, context)
     const children = text + (node.children ?? []).map(child => {
       if (!('slot' in child)) return render(child)
       let slot = renderedSlots.get(child.slot)
       if (!slot) {
         slot = {
-          content: (slots.get(child.slot) ?? []).map(value => renderChild(value, childSelection)).join(''),
+          content: (slots.get(child.slot) ?? []).map(value => renderChild(value, childSelection, child.itemClass)).join(''),
           marker: `<!--fmpUiSlot${element.loc.start.offset}_${renderedSlots.size}-->`
         }
         renderedSlots.set(child.slot, slot)
@@ -309,9 +310,10 @@ function isNonnegative(value: number): boolean {
   return Number.isFinite(value) && value >= 0
 }
 
-function renderAttributeValue(value: Value): string {
+function renderAttributeValue(value: Value, result: TemplateTransformResult, context: TransformContext): string {
   if ('expression' in value) return mustache(value.expression)
-  if (typeof value.literal === 'boolean' || Array.isArray(value.literal)) return mustache(JSON.stringify(value.literal))
+  if (typeof value.literal === 'boolean' || Array.isArray(value.literal)) return mustache(valueExpression(value))
+  if (typeof value.literal === 'string' && value.literal.includes('"')) return mustache(bindWxmlLiteral(value.literal, result, context))
   return escapeAttr(String(value.literal))
 }
 

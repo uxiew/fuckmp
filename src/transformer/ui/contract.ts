@@ -24,7 +24,7 @@ export interface UiNode {
   whenSlot?: { name: string; not?: boolean }
   text?: string
   events?: Readonly<Record<string, string>>
-  children?: readonly (UiNode | { slot: string })[]
+  children?: readonly (UiNode | { slot: string; itemClass?: string })[]
 }
 
 interface UiBase {

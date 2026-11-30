@@ -1,6 +1,8 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { parse as parseScript } from '@babel/parser'
 import glob from 'fast-glob'
 import { parse as parseWxss } from 'postcss'
 import { expect, it, vi } from 'vitest'
@@ -9,6 +11,7 @@ import type { File } from '@babel/types'
 import type { UiComponent } from '@/transformer/ui/contract.js'
 import { withUiForm } from '../helpers/ui-form.js'
 import { dispatchWeChatEvent, flushWeChatWatchers } from '../helpers/native-wechat.js'
+import { collectUiBindings } from '@/transformer/ui/registry.js'
 
 vi.mock('@/transformer/ui/registry.js', async importOriginal => {
   const actual = await importOriginal<typeof import('@/transformer/ui/registry.js')>()
@@ -221,6 +224,55 @@ it('只为存在的隐式组件注册 usingComponents，缺失的 PascalCase 组
       line: 2, message: expect.stringContaining(`<${tag}>`)
     })))
     expect(JSON.parse(await read('ui', page, 'json')).usingComponents).toEqual({ existing: '../../components/Existing' })
+  })
+})
+
+it('库样式与混合页面的产物不生成通配选择器或插值引号实体', async () => {
+  const names = 'Text Divider Tag Card Cell GridRow GridCol Icon Space Flex Layout LayoutHeader LayoutContent LayoutFooter LayoutSider Button Input Textarea Switch Checkbox CheckboxGroup Radio RadioGroup'.split(' ')
+  const specs = collectUiBindings(parseScript(`import { ${names.join(', ')} } from 'fuckmp/ui'`, { sourceType: 'module' }))
+  expect([...specs.values()].every(Boolean)).toBe(true)
+  const noUniversalSelectors = (wxss: string) => parseWxss(wxss).walkRules(rule => {
+    expect(rule.selector).not.toMatch(/(^|[\s>+~,(|])\*(?=$|[\s>+~,.#:\[)])/)
+  })
+  for (const spec of specs.values()) noUniversalSelectors(spec?.wxss ?? '')
+  await usingProject(async ({ compile, read }) => {
+    const page = 'pages/index/index'
+    const child = 'components/LocalTile'
+    const warnings = await compile('safe', {
+      [child]: '<template><view><slot /></view></template>',
+      [page]: `<script setup>
+import { ref } from 'vue'
+import { ${names.join(', ')} } from 'fuckmp/ui'
+import LocalTile from '../../components/LocalTile.vue'
+const selected = ref('say "hi"')
+const items = [{ id: 1 }]
+</script>
+<template><view>
+${names.filter(name => !['Space', 'RadioGroup'].includes(name)).map(name => `<${name} />`).join('')}
+<Space><template #default><template v-for="item in items" :key="item.id"><view class="own" v-if="item.id">a</view><text>b</text></template><LocalTile>c</LocalTile><view><text>d</text></view></template></Space>
+<RadioGroup v-model="selected"><Radio value='say "hi"'>double</Radio><Radio value="it's">single</Radio></RadioGroup>
+<view :title='selected === "say \\"hi\\""'>e</view>
+<view :data-info='{ label: "quoted" }'>f</view>
+</view></template>`
+    })
+    expect(warnings).toEqual([])
+    const wxml = await read('safe', page, 'wxml')
+    noUniversalSelectors(await read('safe', page, 'wxss'))
+    for (const [, expression] of wxml.matchAll(/\{\{((?:'(?:\\.|[^'\\])*'|}(?!})|[^'}])*?)}}/g)) {
+      expect(expression).not.toContain('&quot;')
+    }
+    expect(wxml).toContain('class="fmp-ui-space-item own">a</view>')
+    expect(wxml).toContain('<text class="fmp-ui-space-item">b</text>')
+    expect(wxml).toContain('<view class="fmp-ui-space-item"><local-tile>c</local-tile></view>')
+    expect(wxml).toContain('<view class="fmp-ui-space-item"><text>d</text></view>')
+    expect(wxml).toMatch(/checked="{{__fmpUiSelected\d+\.value === fmpWxmlLiterals\.s0}}"/)
+    expect(wxml).toContain('title="{{selected === fmpWxmlLiterals.s0}}"')
+    expect(wxml).toMatch(/data-info="{{\{\s*label: 'quoted'\s*}}}"/)
+    const literal = wxml.match(/<wxs module="fmpWxmlLiterals">([\s\S]*?)<\/wxs>/)!
+    const module = { exports: {} }
+    expect(literal[1]).not.toMatch(/\b(?:let|const)\s|\bfor\s*\([^)]*\bin\b|=>|\.{3}|`/)
+    runInNewContext(literal[1]!, { module })
+    expect(module.exports).toEqual({ s0: 'say "hi"' })
   })
 })
 
