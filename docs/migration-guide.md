@@ -76,7 +76,7 @@ pnpm test:real-devtools
 
 该命令会先编译 `examples/real-miniprogram`，再调用 DevTools 自动化入口。真实业务项目仍需要合法 AppID、登录态和项目配置。
 
-## 升级到第 7 期：两处不兼容变更
+## 升级到第 7 期：不兼容变更与样式隔离
 
 - **样式表默认保留 `px`。** 旧项目若依赖 `px → rpx` 随屏宽缩放，请设置 `"css": { "pxToRpx": true }`，或把需要缩放的尺寸直接写成 `rpx`。建议在不同屏宽下复查布局。详见[样式单位配置](config-guide.md#样式单位转换csspxtorpx)。
 - **父级监听器直接收到 `defineEmits` 事件的 payload。** 编译器会从微信事件的 `event.detail` 取出 payload，再调用 Vue 监听器。原生标签的事件（如 `<input @input="onInput" />`）仍传递微信事件对象。一个自定义事件只支持一个 payload；需要传多个值时，请合并成对象或数组。
@@ -94,6 +94,14 @@ function onPick(payload: { id: number }) {
   selectedId.value = payload.id
 }
 ```
+
+### 深层选择器与样式隔离
+
+在 `<style scoped>` 中，`:deep()` 会生成带当前 SFC 作用域类名的后代选择器。如果选择器能静态匹配直接子 SFC 模板中的元素，编译器会把命中组件产物的 `styleIsolation` 从默认的 `isolated` 改为 `apply-shared`。这也适用于编译成原生组件的 npm 包 SFC；不会为未命中的兄弟组件、孙组件或同一 SFC 内的普通节点打开组件隔离。
+
+`apply-shared` 是整个组件的设置，不只在写了 `:deep()` 的页面生效。若 A 页让某个组件切换到 `apply-shared`，B 页使用同一组件也会走这份设置；匹配的 `app.wxss` 和 B 页非 scoped 样式都可能影响该组件。普通 scoped 规则仍受各自的作用域限制。迁移时请检查所有引用该组件的页面，尤其是使用了同名通用类的页面。
+
+未由编译器控制的原生组件不会被打开。若要阻止某个子组件被自动打开，可在[组件配置](config-guide.md#styleisolation-选项)中显式声明 `isolated`；遇到隔离边界时查看带文件和行号的编译警告。依赖动态 class 或跨多级组件的选择器不要假设会被静态命中，可按 [DevTools 验收步骤](acceptance/devtools-acceptance.md)复查。
 
 ## 常见构建失败排查
 

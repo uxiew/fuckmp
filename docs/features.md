@@ -43,6 +43,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 ## 样式与项目文件
 
 - 支持 CSS、SCSS 和 scoped 样式，编译为 WXSS；作用域标记跳过 `slot`、`block` 等控制标签。SCSS 可使用嵌套、变量和 mixin。
+- scoped 样式中的 `:deep()` 若静态命中直接子 SFC，可能将该组件从默认隔离切换到 `apply-shared`，影响各页面中的同一组件。详见[深层选择器与样式隔离](migration-guide.md#深层选择器与样式隔离)。
 - 样式表默认保留 `px`；需要统一换算为 `rpx` 时，显式开启 [`css.pxToRpx`](config-guide.md#样式单位转换csspxtorpx)。
 - 脚本中可用 `import './styles.scss'` 导入样式；在 `<style lang="scss">` 内，也可用 Sass 的 `@import` 引入变量和 mixin。两种方式的例子见[转换指南](vue3_to_miniprogram_guide.md#scss-导入)。
 - 全量构建扫描项目 SFC 时跳过路径中以 `_` 开头的文件或目录，适合放草稿。不要把这一规则当作监听或显式导入的排除配置。

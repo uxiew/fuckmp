@@ -250,8 +250,10 @@ Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生
 #### styleIsolation 选项
 
 - `isolated` - 表示启用样式隔离，在自定义组件内外，使用 class 指定的样式将不会相互影响
-- `apply-shared` - 表示页面 wxss 样式将影响到自定义组件，但自定义组件 wxss 中指定的样式不会影响页面
+- `apply-shared` - 匹配的 `app.wxss` 和页面非 scoped 样式可作用到自定义组件，但组件自身的样式不会反向影响页面
 - `shared` - 表示页面 wxss 样式将影响到自定义组件，自定义组件 wxss 中指定的样式也会影响页面和其他设置了该选项的自定义组件
+
+scoped `:deep()` 静态命中直接子 SFC 时，可将默认的 `isolated` 改为 `apply-shared`。在 `components.<组件路径>.styleIsolation` 或该项的 `options.styleIsolation` 显式设置 `isolated` 可阻止这项自动调整。详见[样式隔离迁移说明](migration-guide.md#深层选择器与样式隔离)。
 
 ### 项目配置 (project)
 
