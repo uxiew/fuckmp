@@ -47,6 +47,7 @@ module.exports = value`,
   const dependency = assets.find(name => name.endsWith('-dep.wxs'))!
   const code = await readFile(join(dir, entry), 'utf8')
   expect(code).toContain(`require('./${dependency}')`)
+  expect(code).toContain(`require('./${dependency}');\nmodule.exports = value;`)
   expect(code).toContain("// require('./not-code.wxs')")
   for (const [name, prefix] of [['index', '..'], ['nested/index', '../..']]) {
     const wxml = await readFile(join(output, 'pages', name + '.wxml'), 'utf8')
@@ -185,9 +186,10 @@ it('uses the lexical WXS module at the page and two inline depths and rebases au
   expect(result.errors).toEqual([])
   expect(result.warnings.filter(warning => warning.message.includes('WXS'))).toEqual([])
   const wxml = await readFile(join(output, 'pages/nested/index.wxml'), 'utf8')
-  expect(wxml).toContain('<wxs module="fmt" src="../../utils/page.wxs" />')
-  expect(wxml).toMatch(/<wxs module="fmt_3">\s*var dep = require\('\.\.\/\.\.\/components\/middle\/double\.wxs'\)/)
+  expect(wxml).toMatch(/<wxs module="fmt">\s*module.exports = require\('\.\.\/\.\.\/utils\/page\.wxs'\);\s*<\/wxs>/)
+  expect(wxml).toMatch(/<wxs module="fmt_3">\s*var dep = require\('\.\.\/\.\.\/components\/middle\/double\.wxs'\);\s*module.exports = dep;\s*<\/wxs>/)
   expect(wxml).toContain('<wxs module="fmt_4" src="../../components/deep/scripts/grand.wxs" />')
+  expect(wxml).toMatch(/<wxs module="ui">\s*module.exports = \{ prop: function \(value\) \{ return value; \} \};\s*<\/wxs>/)
   expect(wxml).toMatch(/Page\s*\{\{fmt\.number\(12\)\}\}/)
   expect(wxml).toMatch(/Child\s*\{\{fmt_3\.number\(\(12\)\)\}\}/)
   expect(wxml).toMatch(/Grand\s*\{\{fmt_4\.number\(\(\(12\)\)\)\}\}/)
@@ -195,6 +197,7 @@ it('uses the lexical WXS module at the page and two inline depths and rebases au
   expect(wxml).toContain('bindtap="{{fmt_4.tap}}"')
   expect(wxml).toContain('catchtouchmove="{{fmt_4.move}}"')
   expect(wxml).toContain('change:prop="{{fmt_4.change}}"')
+  expect(wxml).toContain('prop="{{ui.prop(((12)))}}"')
   expect(wxml).not.toMatch(/<(?:child|grand)\b/i)
   const script = await readFile(join(output, 'pages/nested/index.js'), 'utf8')
   expect(script).toContain('onWxsTap')
@@ -215,4 +218,44 @@ it('warns at the WXS call site when a logic-layer callback is missing', async ()
     file: join(input, 'utils/fmt.wxs'), line: 3, message: 'WXS: callMethod 找不到逻辑层方法 "missing"'
   }])
   expect(await readFile(join(output, 'pages/index.wxml'), 'utf8')).toContain('bindtap="{{fmt.tap}}"')
+})
+
+it('warns on camelCase WXS style keys at the authored property line without rewriting the object', async () => {
+  const { result, input, output } = await project({
+    ['src/' + page]: `<wxs module="fmt">
+function move(event) {
+  event.instance.setStyle({
+    backgroundColor: '#ffe678',
+    'fontSize': '12px',
+    'border-color': 'black'
+  })
+}
+module.exports = { move: move } // trailing comment
+</wxs>
+<template><view @touchmove="fmt.move" /></template>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([
+    { file: join(input, page), line: 4, message: expect.stringContaining("'background-color'") },
+    { file: join(input, page), line: 5, message: expect.stringContaining("'font-size'") }
+  ])
+  const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
+  expect(wxml).toContain("backgroundColor: '#ffe678'")
+  expect(wxml).toContain('module.exports = { move: move }; // trailing comment')
+})
+
+it.each([
+  ['WXS event modifier', '  <view\n    @tap.prevent="m.tap" />', 5, '@tap.prevent'],
+  ['nested v-for', '  <view>\n    <text v-for="n in 2">{{ n }}</text>\n  </view>', 5, 'v-for'],
+  ['root v-for', '  <view v-for="n in 2">{{ n }}</view>', 4, 'v-for']
+])('reports the authored component and line for a forced-inline %s blocker', async (_kind, template, line, blocker) => {
+  const { result, input } = await project({
+    ['src/' + page]: '<script setup>import K from "../components/K.vue"</script>\n<template><K /></template>',
+    'src/components/K.vue': '<wxs module="m">module.exports = { tap: function () {} }</wxs>\n\n' +
+      `<template fmp-mode="inline">\n${template}\n</template>`
+  })
+  const file = join(input, 'components/K.vue')
+  expect(result.errors).toEqual([expect.objectContaining({
+    file, line, message: expect.stringContaining(`${file}:${line}: <K> cannot inline ${file}: ${blocker}`)
+  })])
 })

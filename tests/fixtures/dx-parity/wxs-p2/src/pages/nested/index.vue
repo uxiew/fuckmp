@@ -1,13 +1,16 @@
 <script setup>
 import { ref } from 'vue'
 import Child from '../../components/middle/Child.vue'
-import fmt from '../../utils/page.wxs'
 
 const fmt_2 = ref('Waiting for WXS')
 function onWxsTap() {
   fmt_2.value = 'WXS called the page'
 }
 </script>
+
+<wxs module="fmt">
+module.exports = require('../../utils/page.wxs')
+</wxs>
 
 <template>
   <view>

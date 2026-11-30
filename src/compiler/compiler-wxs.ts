@@ -76,8 +76,8 @@ export class CompilerWxs {
       }
       throw new WxsError(file, line, `找不到 WXS 文件：${source}`)
     }
-    const rewrite = async (code: string, file: string, line: number, from: string) => {
-      const dependencies = inspectWxs(code, file, line, methods, warn)
+    const rewrite = async (code: string, file: string, line: number, from: string, inline = false) => {
+      const { dependencies, terminators } = inspectWxs(code, file, line, methods, warn)
       const replacements: { start: number; end: number; text: string }[] = []
       for (const { source, line, start, end } of dependencies) {
         const dependency = resolveFile(source, file, line)
@@ -93,7 +93,11 @@ export class CompilerWxs {
         const text = quote === "'" && !relativePath.includes("'") ? "'" + relativePath + "'" : JSON.stringify(relativePath)
         replacements.push({ start, end, text })
       }
-      return replacements.reduceRight((text, patch) => text.slice(0, patch.start) + patch.text + text.slice(patch.end), code)
+      if (inline || replacements.length) {
+        for (const end of terminators) replacements.push({ start: end, end, text: ';' })
+      }
+      return replacements.sort((a, b) => b.start - a.start).reduce(
+        (text, patch) => text.slice(0, patch.start) + patch.text + text.slice(patch.end), code)
     }
     const tags: string[] = []
     for (const { name, line, source, code, bodyLine, file: filename } of declarations) {
@@ -102,7 +106,7 @@ export class CompilerWxs {
         const src = link(destination, target).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
         tags.push(`<wxs module="${name}" src="${src}" />`)
       } else {
-        tags.push(`<wxs module="${name}">${await rewrite(code ?? '', filename, bodyLine, destination)}</wxs>`)
+        tags.push(`<wxs module="${name}">${await rewrite(code ?? '', filename, bodyLine, destination, true)}</wxs>`)
       }
     }
     for (const [target, code] of content) {
@@ -128,9 +132,15 @@ function inspectWxs(code: string, file: string, firstLine: number, methods: Read
   }
   const diagnostics = (node: Node, message: string) => new WxsError(file, firstLine + (node.loc?.start.line ?? 1) - 1, message)
   const dependencies: Array<{ source: string; line: number; start: number; end: number }> = []
+  const terminators: number[] = []
   traverseAST(ast, {
     enter(path) {
       const node = path.node
+      if (node.end != null && code[node.end - 1] !== ';' &&
+        (/^(?:Directive|ExpressionStatement|ReturnStatement|ThrowStatement|BreakStatement|ContinueStatement|DebuggerStatement|DoWhileStatement)$/.test(node.type) ||
+          node.type === 'VariableDeclaration' && !['init', 'left'].includes(String(path.key)))) {
+        terminators.push(node.end)
+      }
       if (node.type === 'ForInStatement') throw diagnostics(node, '不支持 for…in')
       if (node.type === 'RegExpLiteral') throw diagnostics(node, '不支持正则字面量，请使用 getRegExp()')
       if (node.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'Date' &&
@@ -145,9 +155,18 @@ function inspectWxs(code: string, file: string, firstLine: number, methods: Read
       }
       if (node.type !== 'CallExpression') return
       const callee = node.callee
+      if (callee.type === 'MemberExpression' && memberName(callee) === 'setStyle' && node.arguments[0]?.type === 'ObjectExpression') {
+        for (const property of node.arguments[0].properties) {
+          if (property.type !== 'ObjectProperty' || property.computed) continue
+          const name = property.key.type === 'Identifier' ? property.key.name : property.key.type === 'StringLiteral' ? property.key.value : ''
+          if (!/^[a-z][a-zA-Z0-9]*[A-Z][a-zA-Z0-9]*$/.test(name)) continue
+          const kebab = name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
+          warn(file, firstLine + (property.loc?.start.line ?? 1) - 1,
+            `WXS: setStyle 样式键 ${name} 请使用连字符形式 '${kebab}'`)
+        }
+      }
       if (methods && callee.type === 'MemberExpression' && callee.object.type === 'Identifier' &&
-        ((!callee.computed && callee.property.type === 'Identifier' && callee.property.name === 'callMethod') ||
-          (callee.computed && callee.property.type === 'StringLiteral' && callee.property.value === 'callMethod'))) {
+        memberName(callee) === 'callMethod') {
         const receiver = path.scope.getBinding(callee.object.name)
         const fn = receiver?.scope.path.node
         if (callee.object.name === 'ownerInstance' || receiver?.kind === 'param' &&
@@ -167,5 +186,10 @@ function inspectWxs(code: string, file: string, firstLine: number, methods: Read
       })
     }
   })
-  return dependencies
+  return { dependencies, terminators }
+}
+
+function memberName({ property, computed }: Extract<Node, { type: 'MemberExpression' }>): string | undefined {
+  return computed && property.type === 'StringLiteral' ? property.value
+    : !computed && property.type === 'Identifier' ? property.name : undefined
 }

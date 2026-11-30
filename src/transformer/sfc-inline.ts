@@ -91,32 +91,47 @@ export function getInlineSfc(context: TransformContext, source: VueTemplateEleme
   return bindings.get(context)?.get(normalizeInlineSfcTag(source))
 }
 
-export function canInlineSfcTemplate(definition: InlineSfc): boolean {
+type InlineTemplateIssue = { line: number; reason: string }
+export function inlineTemplateIssue(definition: InlineSfc): InlineTemplateIssue | undefined {
   return visit(definition.root)
-  function visit(node: VueTemplateNode): boolean {
+  function visit(node: VueTemplateNode): InlineTemplateIssue | undefined {
+    const issue = (reason: string, line = node.loc.start.line) => ({ line, reason })
     if (node.type === 1) {
       const nested = definition.children?.get(normalizeInlineSfcTag(node.tag))
-      if ((!plainTags.has(node.tag) && !nested) || (nested && inlineSfcCallIssue(node, nested)) || node.props.some(prop => {
+      if (!plainTags.has(node.tag) && !nested) return issue(`<${node.tag}>`)
+      const callIssue = nested && inlineSfcCallIssue(node, nested)
+      if (callIssue) return callIssue
+      const unsupported = node.props.find(prop => {
         if (prop.type === 6) return prop.name === 'ref' || prop.name === 'slot' || /^(?:bind|catch|capture-|wx:)/.test(prop.name)
         if (prop.name === 'on') return !isWxsInlineHandler(prop.exp, definition, prop.modifiers)
         return prop.name !== 'bind' || prop.arg?.type !== 4 || !prop.arg.isStatic ||
           prop.arg.content === 'ref' || node.tag === 'slot' || !validExpression(prop.exp)
-      })) return false
-      return node.children.every(visit)
+      })
+      if (unsupported) return issue(unsupported.loc.source, unsupported.loc.start.line)
+      return visitChildren(node.children)
     }
-    if (node.type === 5) return validExpression(node.content)
-    if (node.type === 8) return node.children.every(child => typeof child !== 'object' || visit(child))
+    if (node.type === 5) return validExpression(node.content) ? undefined : issue(node.loc.source)
+    if (node.type === 8) return visitChildren(node.children.filter(child => typeof child === 'object'))
     if (node.type === 12) return visit(node.content)
-    if (node.type === 9) return node.branches.every(visit)
-    if (node.type === 10) return (!node.condition || validExpression(node.condition)) && node.children.every(visit)
-    return node.type === 2 || node.type === 3
+    if (node.type === 9) return visitChildren(node.branches)
+    if (node.type === 10) return node.condition && !validExpression(node.condition)
+      ? issue(node.condition.loc.source, node.condition.loc.start.line) : visitChildren(node.children)
+    if (node.type === 11) return issue('v-for')
+    return node.type === 2 || node.type === 3 ? undefined : issue(node.loc.source)
+  }
+  function visitChildren(children: readonly VueTemplateNode[]): InlineTemplateIssue | undefined {
+    for (const child of children) {
+      const issue = visit(child)
+      if (issue) return issue
+    }
+    return undefined
   }
   function validExpression(exp: VueTemplateExpression | undefined) {
     return Boolean(exp && substitute(exp.loc.source, definition, () => 'null') !== undefined)
   }
 }
 
-export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineSfc): string | undefined {
+export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineSfc): InlineTemplateIssue | undefined {
   const supportedProp = (prop: VueTemplateProp) => {
     if (prop.type === 7 && ['if', 'else', 'else-if', 'for'].includes(prop.name)) return true
     if (prop.type === 7 && prop.name === 'on') {
@@ -130,14 +145,14 @@ export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineS
       name === 'class' && (existing.type === 6 || prop.type === 6))
   }
   const unsupported = node.props.find(prop => !supportedProp(prop))
-  if (unsupported) return unsupported.loc.source
-  const supportedSlots = node.children.every(child => {
-    if (child.type !== 1) return true
+  if (unsupported) return { line: unsupported.loc.start.line, reason: unsupported.loc.source }
+  const unsupportedSlot = node.children.find(child => {
+    if (child.type !== 1) return false
     const slot = child.props.find(prop => prop.type === 7 && prop.name === 'slot')
-    if (!slot) return !child.props.some(prop => prop.type === 6 && prop.name === 'slot')
-    return child.tag === 'template' && child.props.length === 1 && slot.type === 7 && !slot.exp && slot.arg?.type === 4 && slot.arg.isStatic
+    if (!slot) return child.props.some(prop => prop.type === 6 && prop.name === 'slot')
+    return !(child.tag === 'template' && child.props.length === 1 && slot.type === 7 && !slot.exp && slot.arg?.type === 4 && slot.arg.isStatic)
   })
-  return supportedSlots ? undefined : 'slot content'
+  return unsupportedSlot ? { line: unsupportedSlot.loc.start.line, reason: 'unsupported slot content' } : undefined
 }
 
 export function expandInlineSfc(

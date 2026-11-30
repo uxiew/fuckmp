@@ -21,7 +21,8 @@ import {
   createCompileError,
   createCompileResult,
   createMissingInputMessage,
-  createMissingInputResult
+  createMissingInputResult,
+  InlineSfcError
 } from './compiler-result-utils.js'
 import { collectSfcWxs, parseAndTransformSfcSections, parseSfcScript, scriptBindingNames, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
 import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
@@ -41,7 +42,7 @@ import { basename, dirname, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
-import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, isPropOnlySetup } from './compiler-inline-sfc.js'
+import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, type InlineIssue } from './compiler-inline-sfc.js'
 import { normalizeInlineSfcTag, registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
@@ -70,7 +71,7 @@ export class Vue3MiniprogramCompiler {
   private packageResolver = new PackageSfcResolver()
   private wxs = new CompilerWxs()
   private packageCompilations = new Set<string>()
-  private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc; emits?: readonly string[] }>()
+  private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc; emits?: readonly string[]; issue?: InlineIssue }>()
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
@@ -379,7 +380,8 @@ export class Vue3MiniprogramCompiler {
         if (!resolved) continue
         const { target, isPackage } = resolved
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
-        const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition) : undefined
+        const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition,
+          ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1) : candidate.issue
         const reportProp = (line: number, message: string) => {
           warnings?.push({ file: importer, message, line })
           logger.warn(`${importer}:${line}: ${message}`)
@@ -391,7 +393,8 @@ export class Vue3MiniprogramCompiler {
           continue
         }
         if (candidate.mode === 'inline') {
-          throw new Error(`${importer}: <${binding.local.name}> cannot inline ${target}; the SFC or call site requires a native Component${inlineIssue ? ' (' + inlineIssue + ')' : ''}`)
+          const { file, line, reason } = inlineIssue ?? { file: target, line: 1, reason: 'requires a native Component' }
+          throw new InlineSfcError(file, line, `<${binding.local.name}> cannot inline ${target}: ${reason}`)
         }
         if (!isPackage) {
           registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [])
@@ -435,7 +438,7 @@ export class Vue3MiniprogramCompiler {
     logger.warn(`${file}: ${message}`)
   }
 
-  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings'], ancestors: readonly string[] = []): Promise<{ mode: string | undefined; definition?: InlineSfc; emits?: readonly string[] }> {
+  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings'], ancestors: readonly string[] = []): Promise<{ mode: string | undefined; definition?: InlineSfc; emits?: readonly string[]; issue?: InlineIssue }> {
     if (ancestors.includes(target)) return { mode: undefined }
     const key = (packaged ? 'package:' : 'project:') + target
     const cached = this.inlineCandidates.get(key)
@@ -445,15 +448,15 @@ export class Vue3MiniprogramCompiler {
     const mode = typeof directive === 'string' ? directive : undefined
     let definition: InlineSfc | undefined
     let emits: readonly string[] | undefined
-    if ((mode === 'inline' || packaged && mode !== 'native') &&
-      !parsed.descriptor.script && isPropOnlySetup(parsed.descriptor.scriptSetup?.content)) {
+    const considerInline = mode === 'inline' || packaged && mode !== 'native'
+    let issue = considerInline ? inlineScriptIssue(parsed) : undefined
+    if (considerInline && !issue) {
       const ctx = createInitialTransformContext(target, false)
       const children = new Map<string, InlineSfc>()
       let script: ScriptParseResult | undefined
       if (parsed.script?.setup && !parsed.descriptor.script) {
         script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
       }
-      let supportedImports = true
       if (script) {
         for (const statement of script.ast.program.body) {
           if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
@@ -463,13 +466,14 @@ export class Vue3MiniprogramCompiler {
               : binding.type === 'ImportSpecifier' ? binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
                 : ''
             const resolved = imported && this.resolveSfcImport(statement.source.value, imported, target, packaged)
-            const nested = resolved && (await this.getInlineCandidate(resolved.target, resolved.isPackage, warnings, [...ancestors, target])).definition
-            if (!nested) supportedImports = false
-            else children.set(normalizeInlineSfcTag(binding.local.name), nested)
+            const nested = resolved && await this.getInlineCandidate(resolved.target, resolved.isPackage, warnings, [...ancestors, target])
+            if (nested && nested.definition) children.set(normalizeInlineSfcTag(binding.local.name), nested.definition)
+            else issue ??= nested && nested.issue || { file: target, line: (parsed.descriptor.scriptSetup?.loc.start.line ?? 1) +
+              (statement.loc?.start.line ?? 1) - 1, reason: `import ${statement.source.value} requires a native Component` }
           }
         }
       }
-      if (script && supportedImports) {
+      if (script && !issue) {
         const { context } = await this.scriptTransformer.transformScript(script, target, false)
         if (context) {
           ctx.props = context.props
@@ -477,10 +481,11 @@ export class Vue3MiniprogramCompiler {
           if (context.propNamespaces) ctx.propNamespaces = context.propNamespaces
         }
       }
-      if (supportedImports) definition = await analyzeInlineSfc(parsed, ctx, { styleParser: this.styleParser, styleTransformer: this.styleTransformer }, {
+      if (!issue) definition = await analyzeInlineSfc(parsed, ctx, { styleParser: this.styleParser, styleTransformer: this.styleTransformer }, {
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap')
-      }, packaged, children, validateWxs(collectSfcWxs(parsed, script), ctx, script ? scriptBindingNames(script) : new Set()))
+      }, packaged, children, validateWxs(collectSfcWxs(parsed, script), ctx, script ? scriptBindingNames(script) : new Set()),
+      (line, reason) => { issue = { file: target, line, reason }; return undefined })
       if (definition && packaged) {
         const assets = new PackageSfcAssets(target, this.configManager.getOptions().output)
         assets.rewriteInline(definition.root)
@@ -492,7 +497,7 @@ export class Vue3MiniprogramCompiler {
       const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
       emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
     }
-    const result = { mode, ...(definition && { definition }), ...(emits && { emits }) }
+    const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }) }
     this.inlineCandidates.set(key, result)
     return result
   }

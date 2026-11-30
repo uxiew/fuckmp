@@ -5,7 +5,7 @@ function tap(event, ownerInstance) {
 }
 
 function move(event) {
-  event.instance.setStyle({ backgroundColor: '#ffe678' })
+  event.instance.setStyle({ 'background-color': '#ffe678' })
 }
 
 function change(value) {
