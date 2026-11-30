@@ -263,7 +263,7 @@ watch(first, () => { hits.value++ })
     testFiles.push(file)
     const warnings: Array<{ message: string; line?: number }> = []
     await compiler.compileFile(path, warnings)
-    expect(warnings.filter(warning => warning.message.includes('v-model')).map(warning => warning.line)).toEqual([9, 10])
+    expect(warnings.filter(warning => warning.message.includes('v-model')).map(warning => warning.line)).toEqual([9])
     const { options, wxml } = await loadWeChatRegistration(join(getTestDir(), 'output'), base, register)
     const instance = createWeChatInstance(options)
     const setData = instance.setData
@@ -297,11 +297,66 @@ watch(first, () => { hits.value++ })
       'groups[1].rows[0].txt': 'new nested',
       'groups[1].rows[1].txt': 'new alias'
     })
-    for (const [id, value] of [['unsupported', 'r.txt'], ['dynamic', 'rows[key].txt']]) {
-      const tag = wxml.match(new RegExp(`<input[^>]* id="${id}"[^>]*>`))?.[0]
-      expect(tag).toContain(`value="{{${value}}}"`)
-      expect(tag).not.toContain('bindinput')
+    const unsupported = wxml.match(/<input[^>]* id="unsupported"[^>]*>/)?.[0]
+    expect(unsupported).toContain('value="{{r.txt}}"')
+    expect(unsupported).not.toContain('bindinput')
+    expect(wxml).toMatch(/<input[^>]* id="dynamic"[^>]*data-fmp-model-i0="{{key}}"/)
+  })
+
+  it.each(['Page', 'Component'] as const)('%s 写回常量和动态下标，数组用括号路径、对象数字键用点路径', async register => {
+    const base = register === 'Page' ? 'pages/KeyedModel' : 'components/KeyedModel'
+    const file = base + '.vue'
+    const path = await createTestFile(file, `<template>
+  <view>
+    <input id="constant" v-model="rows[0].txt" />
+    <input id="dynamic" v-model="rows[idx].txt" />
+    <input id="objectConstant" v-model="byId[7].name" />
+    <input id="objectDynamic" v-model.trim="byId[state.key].name" />
+  </view>
+</template>
+<script setup>
+import { reactive, ref } from 'vue'
+const rows = ref([{ txt: 'a' }, { txt: 'b' }])
+const idx = ref(1)
+const byId = reactive({ 7: { name: 'seven' }, 9: { name: 'nine' } })
+const state = reactive({ key: 9 })
+</script>`)
+    testFiles.push(file)
+    const warnings: Array<{ message: string; line?: number }> = []
+    await compiler.compileFile(path, warnings)
+    expect(warnings.filter(warning => warning.message.includes('v-model'))).toEqual([])
+    const { options, wxml } = await loadWeChatRegistration(join(getTestDir(), 'output'), base, register)
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    runWeChatLifecycle(instance, register === 'Page' ? 'onLoad' : 'attached')
+    await flushWeChatWatchers()
+    setData.mockClear()
+    const edit = (id: string, indices: unknown[], value: string) => {
+      const tag = wxml.match(new RegExp(`<input[^>]* id="${id}"[^>]*>`))?.[0] ?? ''
+      const handler = tag.match(/bindinput="([^"]+)"/)?.[1] ?? ''
+      const attrs = [...tag.matchAll(/data-fmp-model-i(\d+)="{{([^}]+)}}"/g)]
+      expect(attrs).toHaveLength(indices.length)
+      const dataset = Object.fromEntries(attrs.map(([, slot], i) => [`fmpModelI${slot}`, indices[i]]))
+      instance[handler]({ currentTarget: { dataset }, detail: { value } })
+      return attrs.map(([, , expression]) => expression)
     }
+    expect(edit('constant', [], 'A')).toEqual([])
+    expect(edit('dynamic', [1], 'B')).toEqual(['idx'])
+    expect(edit('dynamic', [5], 'ignored')).toEqual(['idx'])
+    expect(edit('objectConstant', [], 'SEVEN')).toEqual([])
+    expect(edit('objectDynamic', [9], '  NINE  ')).toEqual(['state.key'])
+    expect(edit('objectDynamic', ['__proto__'], 'ignored')).toEqual(['state.key'])
+    await flushWeChatWatchers()
+    expect(instance.data.rows).toEqual([{ txt: 'A' }, { txt: 'B' }])
+    expect(instance.data.byId).toEqual({ 7: { name: 'SEVEN' }, 9: { name: 'NINE' } })
+    expect(Array.isArray(instance.data.byId)).toBe(false)
+    expect(instance.viewData).toEqual(instance.data)
+    expect(Object.assign({}, ...setData.mock.calls.map(([patch]) => patch))).toEqual({
+      'rows[0].txt': 'A',
+      'rows[1].txt': 'B',
+      'byId.7.name': 'SEVEN',
+      'byId.9.name': 'NINE'
+    })
   })
 
   it('只消除已原生映射的控件的 Vue v-model 标签告警', async () => {

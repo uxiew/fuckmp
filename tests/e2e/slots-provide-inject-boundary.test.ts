@@ -164,4 +164,53 @@ const theme = inject(THEME_KEY, 'light')
     expect(jsContent).not.toContain('__provide')
     expect(jsContent).not.toContain('__inject')
   })
+
+  it('应该在编译期静态解析作用域插槽参数，并对无法解析的 slot props 给出明确警告', async () => {
+    const cardPath = await createTestFile('components/ScopedCard.vue', `<template>
+  <view class="card">
+    <slot name="item" :row="row" :label="'Row'" :count="3" />
+    <slot :internal="state" />
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+defineProps<{ row: { title: string } }>()
+defineSlots<{ item(props: { row: { title: string }; label: string; count: number }): unknown; default(props: { internal: number }): unknown }>()
+const state = ref(1)
+</script>`)
+    const pagePath = await createTestFile('pages/ScopedCardPage.vue', `<template>
+  <ScopedCard :row="current">
+    <template #item="{ row, label, count: n }">
+      <view class="title" :data-label="label">{{ row.title }} {{ label }} {{ n }}</view>
+      <view v-for="row in extra" :key="row">{{ row }}</view>
+    </template>
+    <template #default="{ internal }">{{ internal }}</template>
+  </ScopedCard>
+  <ScopedCard :row="current" v-slot="props">{{ props.internal }}</ScopedCard>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import ScopedCard from '../components/ScopedCard.vue'
+const current = ref({ title: 'Native' })
+const extra = ref(['x'])
+</script>`)
+    testFiles.push('components/ScopedCard.vue', 'pages/ScopedCardPage.vue')
+    const warnings: Array<{ message: string; line?: number }> = []
+    await compiler.compileFile(cardPath, warnings)
+    await compiler.compileFile(pagePath, warnings)
+    const pageWarnings = warnings.filter(warning => String(Reflect.get(warning, 'file')).includes('ScopedCardPage'))
+    expect(pageWarnings.map(warning => warning.message)).toEqual([
+      '模板降级: scoped slots',
+      expect.stringContaining('作用域插槽降级: <ScopedCard> 的插槽 "default"："internal" 无法静态解析'),
+      expect.stringContaining('作用域插槽降级: <ScopedCard> 的插槽 "default"："props.internal" 无法静态解析')
+    ])
+    expect(pageWarnings.slice(1).map(warning => warning.line)).toEqual([7, 9])
+
+    const wxml = await readTestFile('output/pages/ScopedCardPage.wxml')
+    expect(wxml).toMatch(/<view slot="item"><view [^>]*data-label="\{\{'Row'\}\}"[^>]*>\{\{current\.title\}\} \{\{'Row'\}\} \{\{3\}\}<\/view>/)
+    expect(wxml).toMatch(/<view wx:for="\{\{extra\}\}"[^>]*>\{\{row\}\}<\/view>/)
+    expect(wxml).not.toContain('&quot;')
+  })
 })

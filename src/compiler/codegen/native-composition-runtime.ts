@@ -5,7 +5,59 @@ const readonlyViews = [new WeakMap(), new WeakMap()];
 const triggerVersions = new WeakMap();
 const injectionDefaults = new WeakMap();
 const providedFunctions = new Map();
+const providerTokens = new Map();
+const relationBehaviors = new Map();
+const providerConsumers = new WeakMap();
+const consumerLinks = new WeakMap();
+const consumerProviders = new WeakMap();
+const providedObjects = new WeakSet();
 let nextProviderId = 0;
+
+function relationBehavior(key, role) {
+  let pair = relationBehaviors.get(key);
+  if (!pair) {
+    const create = typeof Behavior === 'function' ? Behavior : definition => definition;
+    pair = { provider: create({}), injector: create({}) };
+    relationBehaviors.set(key, pair);
+  }
+  return pair[role];
+}
+
+function subscribeProvider(consumer, provider) {
+  let consumers = providerConsumers.get(provider);
+  if (!consumers) providerConsumers.set(provider, consumers = new Set());
+  consumers.add(consumer);
+  let providers = consumerProviders.get(consumer);
+  if (!providers) consumerProviders.set(consumer, providers = new Set());
+  providers.add(provider);
+}
+
+function unsubscribeProvider(consumer, provider) {
+  providerConsumers.get(provider)?.delete(consumer);
+  consumerProviders.get(consumer)?.delete(provider);
+}
+
+function refreshInjects(consumer) {
+  if (consumer.__fmpInjectDetached) return;
+  if (consumer.__computedReady && typeof consumer._updateComputed === 'function') consumer._updateComputed(['fmpInject']);
+  if (typeof consumer._queueWatchers === 'function') consumer._queueWatchers();
+}
+
+function readProvided(provider, key) {
+  return typeof provider._fmpReadProvide === 'function' ? provider._fmpReadProvide(key) : undefined;
+}
+
+function toInjectData(value) {
+  if (typeof value === 'function') return null;
+  if (!providedObjects.has(value)) return value;
+  const data = {};
+  for (const name of Object.keys(value)) {
+    const member = value[name];
+    if (typeof member === 'function') continue;
+    data[name] = member && member._fmpProvidedRef ? { value: member.value } : member;
+  }
+  return data;
+}
 
 const __fmpComposition = {
   markRaw(value) {
@@ -72,12 +124,101 @@ const __fmpComposition = {
     instance.setData(patch);
   },
   unregisterProvides(instance, keys) {
-    for (const key of keys) providedFunctions.delete(instance.data[key]);
+    for (const key of keys) {
+      providedFunctions.delete(instance.data[key]);
+      providerTokens.delete(instance.data[key]);
+    }
   },
-  readInject(instance, packet, key, variable, defaultValue, forData) {
+  registerProviderTokens(instance, keys) {
+    const patch = {};
+    for (const key of keys) {
+      const token = 'fmpProvider_' + ++nextProviderId;
+      providerTokens.set(token, instance);
+      patch[key] = token;
+    }
+    instance.setData(patch);
+  },
+  providedRef(instance, name) {
+    return Object.defineProperty({ _isRef: true, _fmpProvidedRef: true }, 'value', {
+      enumerable: true,
+      get: () => instance.data?.[name],
+      set: () => __fmpComposition.warnReadonly('inject')
+    });
+  },
+  providedObject(members) {
+    providedObjects.add(members);
+    return Object.freeze(members);
+  },
+  installProvideRelations(config) {
+    const provides = config._fmpProvideKeys || [];
+    const injects = config._fmpInjectKeys || [];
+    if (!provides.length && !injects.length) return;
+    const behaviors = config.behaviors || (config.behaviors = []);
+    const relations = config.relations || (config.relations = {});
+    for (const key of provides) {
+      behaviors.push(relationBehavior(key, 'provider'));
+      relations['fmp-provide-' + key] = { type: 'descendant', target: relationBehavior(key, 'injector') };
+    }
+    for (const key of injects) {
+      behaviors.push(relationBehavior(key, 'injector'));
+      relations['fmp-inject-' + key] = {
+        type: 'ancestor',
+        target: relationBehavior(key, 'provider'),
+        linked(target) { __fmpComposition.linkProvider(this, key, target); },
+        unlinked(target) { __fmpComposition.unlinkProvider(this, key, target); }
+      };
+    }
+    if (provides.length) {
+      const observers = config.observers || (config.observers = {});
+      const original = observers['**'];
+      observers['**'] = function() {
+        if (original) original.apply(this, arguments);
+        __fmpComposition.notifyProvide(this);
+      };
+    }
+  },
+  linkProvider(consumer, key, provider) {
+    let links = consumerLinks.get(consumer);
+    if (!links) consumerLinks.set(consumer, links = new Map());
+    links.set(key, provider);
+    consumer.__fmpInjectDetached = false;
+    subscribeProvider(consumer, provider);
+    refreshInjects(consumer);
+  },
+  unlinkProvider(consumer, key, provider) {
+    const links = consumerLinks.get(consumer);
+    if (!links || links.get(key) !== provider) return;
+    links.delete(key);
+    if (!Array.from(links.values()).includes(provider)) unsubscribeProvider(consumer, provider);
+    refreshInjects(consumer);
+  },
+  releaseInjects(consumer) {
+    consumer.__fmpInjectDetached = true;
+    for (const provider of Array.from(consumerProviders.get(consumer) || [])) unsubscribeProvider(consumer, provider);
+    consumerLinks.delete(consumer);
+  },
+  releaseProvider(provider) {
+    providerConsumers.delete(provider);
+  },
+  notifyProvide(provider) {
+    const consumers = providerConsumers.get(provider);
+    if (!consumers) return;
+    for (const consumer of Array.from(consumers)) refreshInjects(consumer);
+  },
+  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess) {
     let value;
-    if (packet && Object.prototype.hasOwnProperty.call(packet, key)) {
-      value = packet.fmpFunctions?.[key] ? providedFunctions.get(packet[key]) : packet[key];
+    const provider = consumerLinks.get(instance)?.get(key);
+    const mark = packet?.fmpFunctions?.[key];
+    if (provider) {
+      value = readProvided(provider, key);
+    } else if (packet && Object.prototype.hasOwnProperty.call(packet, key) && mark === 'o') {
+      const owner = providerTokens.get(packet[key]);
+      if (owner) {
+        if (!instance.__fmpInjectDetached) subscribeProvider(instance, owner);
+        value = readProvided(owner, key);
+      }
+    } else if (packet && Object.prototype.hasOwnProperty.call(packet, key)) {
+      value = mark ? providedFunctions.get(packet[key]) : packet[key];
     } else {
       let defaults = injectionDefaults.get(instance);
       if (!defaults) injectionDefaults.set(instance, defaults = new Map());
@@ -87,7 +228,8 @@ const __fmpComposition = {
       }
       value = defaults.get(variable);
     }
-    return forData && typeof value === 'function' ? null : value;
+    if (valueAccess && providedObjects.has(value)) value = value.value;
+    return forData ? toInjectData(value) : value;
   }
 };
 `

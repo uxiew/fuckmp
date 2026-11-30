@@ -20,6 +20,7 @@ import {
   createWeChatInstance,
   dispatchWeChatEvent,
   flushWeChatWatchers,
+  linkWeChatRelations,
   loadWeChatRegistration,
   runWeChatLifecycle
 } from '../helpers/native-wechat.js'
@@ -1416,7 +1417,7 @@ function inc() { n.value++ }
     expect(result.errors.map(error => error.message).join('\n')).toContain('属性 fmpInject 是保留的 provide/inject 属性')
   })
 
-  it('透传祖先注入并保留最近 provider；插槽中的组件明确降级', async () => {
+  it('透传祖先注入并保留最近 provider；插槽中的组件经 relations 取最近 provider', async () => {
     const { result, output } = await createTempProject({
       'pages/tree/index.vue': `<template>
   <Mid>
@@ -1445,20 +1446,17 @@ const size = inject('size')
 </script>`
     })
     expect(result.errors).toEqual([])
-    expect(result.warnings).toEqual([3, 4].map(line => ({
-      file: expect.stringContaining('pages/tree/index.vue'),
-      line,
-      message: 'provide/inject 降级: 无法安全透传到插槽中的 <Leaf>（注入键："theme"、"size"）'
-    })))
-    const page = await loadWeChatRegistration(output, 'pages/tree/index', 'Page')
-    const mid = await loadWeChatRegistration(output, 'components/Mid', 'Component')
-    const leaf = await loadWeChatRegistration(output, 'components/Leaf', 'Component')
+    expect(result.warnings).toEqual([])
+    const runtimeModules = new Map<string, { exports: unknown }>()
+    const page = await loadWeChatRegistration(output, 'pages/tree/index', 'Page', runtimeModules)
+    const mid = await loadWeChatRegistration(output, 'components/Mid', 'Component', runtimeModules)
+    const leaf = await loadWeChatRegistration(output, 'components/Leaf', 'Component', runtimeModules)
     const inlineWxs = [page.wxml, mid.wxml].flatMap(wxml =>
       [...wxml.matchAll(/<wxs module="fmpInjection">([^]*?)<\/wxs>/g)].map(match => match[1]!)
     )
     expect(inlineWxs).toHaveLength(2)
     for (const source of [...inlineWxs, await readFile(join(output, 'helpers.wxs'), 'utf8')]) expectWxsSyntax(source)
-    expect(page.wxml).not.toMatch(/<leaf[^>]*fmp-inject/i)
+    expect(page.wxml.match(/<leaf[^>]*fmp-inject/gi)).toHaveLength(2)
     const parentPacket = readInjectionPacket(page.wxml, createWeChatInstance(page.options).data)
     const midInstance = createWeChatInstance(mid.options, { fmpInject: parentPacket })
     const childPacket = readInjectionPacket(mid.wxml, midInstance.data)
@@ -1466,6 +1464,16 @@ const size = inject('size')
     const instance = createWeChatInstance(leaf.options, { fmpInject: childPacket })
     runWeChatLifecycle(instance, 'attached')
     expect(instance.data).toMatchObject({ theme: 'dark', size: 9 })
+
+    // 插槽中的 Leaf 拿到页面作用域的 packet，最近的 Mid 通过 relations 覆盖 size。
+    const slotted = createWeChatInstance(leaf.options, { fmpInject: parentPacket })
+    runWeChatLifecycle(slotted, 'attached')
+    expect(slotted.data).toMatchObject({ theme: 'dark', size: 3 })
+    runWeChatLifecycle(midInstance, 'attached')
+    const unlink = linkWeChatRelations(slotted, [midInstance])
+    expect(slotted.data).toMatchObject({ theme: 'dark', size: 9 })
+    unlink()
+    expect(slotted.data).toMatchObject({ theme: 'dark', size: 3 })
   })
 
   it('合并 watcher 刷新，浅比较集合 getter 并报告递归上限', async () => {

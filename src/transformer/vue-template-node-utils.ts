@@ -1,3 +1,4 @@
+import type { IndexedModelSegment } from './vue-template-model-path.js'
 /**
  * Vue AST 模板节点转换的无状态工具函数。
  *
@@ -228,7 +229,7 @@ export function transformVueTemplateVModel(
   elementType?: string,
   modelArg?: string,
   target: NativeModelHandler['target'] = 'ref',
-  indexed?: { segments: Array<string | number>; indices: string[] },
+  indexed?: { segments: IndexedModelSegment[]; indices: string[] },
   write?: UiRootAttributes['modelWrite']
 ): string[] {
   const custom = !write && isCustomComponentTag(elementType)

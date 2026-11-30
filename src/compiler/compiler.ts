@@ -164,6 +164,7 @@ export class Vue3MiniprogramCompiler {
         ...(context.templateUnsupported?.capabilities ?? []).map((capability: string) => ({ message: `模板降级: ${capability}` })),
         ...(results.template?.modelWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.uiWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
+        ...(results.template?.slotWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(context.scriptWarnings ?? []).map(({ message, line }) =>
           line === undefined ? { message } : { message, line: scriptStart + line - 1 })
       ]

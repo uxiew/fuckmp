@@ -1,3 +1,4 @@
+import { resolveScopedSlots } from './vue-template-scoped-slots.js'
 /**
  * Vue template transformer AST rendering helpers.
  */
@@ -209,6 +210,7 @@ export function transformVueTemplateElementNode(
   selection: UiSelection | null = null
 ): string {
   const inline = getInlineSfc(context, node.tag)
+  if (!inline) resolveScopedSlots(node, context, result)
   if (inline) node = expandInlineSfc(node, inline, result, context)
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
@@ -408,7 +410,7 @@ export function transformVueTemplateDirective(
       const raw = directive.exp?.loc?.source ?? getSimpleVueExpression(directive.exp) ?? ''
       const rawRoot = raw.trim().match(/^[a-zA-Z_$][\w$]*/)?.[0]
       const target = rawRoot && !isLoopAlias(rawRoot, loops) ? resolveModelTarget(exp, context) : undefined
-      const indexed = loops.length ? resolveIndexedModel(exp, loops, context) : undefined
+      const indexed = resolveIndexedModel(exp, loops, context)
       if (indexed) return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, indexed.target, indexed, write)
       if (!target) {
         warnModel(result, directive, '目标不是可写的原生数据路径')

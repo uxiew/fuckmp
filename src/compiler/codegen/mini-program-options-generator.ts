@@ -20,7 +20,8 @@ import {
 } from './native-template-handler-generator'
 
 type SetupContext = Partial<Pick<TransformContext,
-  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' | 'nativeFallthrough'
+  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' |
+  'nativeFallthrough' | 'providedValues' | 'injectedValues'
 >>
 
 /**
@@ -97,6 +98,7 @@ export class MiniProgramOptionsGenerator {
 
       const setup = serializeSetupVariables(context)
       if (setup.length) options._reactiveVariables = setup
+      Object.assign(options, createProvideRelationOptions(context, false))
     }
 
     if (config) {
@@ -157,6 +159,7 @@ export class MiniProgramOptionsGenerator {
 
     const setup = serializeSetupVariables(context)
     if (setup.length) options._reactiveVariables = setup
+    Object.assign(options, createProvideRelationOptions(context, true))
 
     return this.serializer.stringifyWithFunctions(options)
   }
@@ -282,4 +285,19 @@ function mergeLifecycleFunctionStrings(first: string, second?: string): string {
 function extractFunctionBody(functionString: string): string {
   const match = functionString.match(/^function\s*\([^)]*\)\s*\{([\s\S]*)\}$/)
   return (match?.[1] || functionString).trim()
+}
+
+/**
+ * provide/inject 的原生关系键。运行时据此为组件注册 behaviors + relations（ancestor/descendant），
+ * 页面只用 provide 键在 setData 后通知已订阅的注入方。
+ */
+function createProvideRelationOptions(context: SetupContext, component: boolean): Record<string, LiteralOptionValue> {
+  const options: Record<string, LiteralOptionValue> = {}
+  const provideKeys = Object.values(context.providedValues ?? {}).map(item => item.packetKey)
+  if (provideKeys.length) options._fmpProvideKeys = new LiteralOptionValue(provideKeys)
+  if (component) {
+    const injectKeys = Array.from(new Set(Object.values(context.injectedValues ?? {}).map(item => item.packetKey)))
+    if (injectKeys.length) options._fmpInjectKeys = new LiteralOptionValue(injectKeys)
+  }
+  return options
 }

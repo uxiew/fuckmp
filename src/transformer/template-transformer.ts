@@ -1,3 +1,4 @@
+import type { IndexedModelSegment } from './vue-template-model-path.js'
 /**
  * Template 转换器
  */
@@ -46,6 +47,7 @@ export interface TemplateTransformResult {
   inlineUiEventHandlers?: Map<string, string>
   modelWarnings?: Array<{ message: string; line: number }>
   uiWarnings?: Array<{ message: string; line: number }>
+  slotWarnings?: Array<{ message: string; line: number }>
   uiStyles?: Set<string>
   uiCheckboxModule?: string
   wxmlLiterals?: { module: string; values: Map<string, string> }
@@ -57,7 +59,7 @@ export interface TemplateTransformResult {
 
 export interface NativeModelHandler {
   path: string
-  indexedSegments?: Array<string | number>
+  indexedSegments?: IndexedModelSegment[]
   target: 'ref' | 'reactive' | 'computed' | 'model'
   detailValue: boolean
   uiValue?: { kind: 'prop' | 'indexInto' } | { kind: 'constant'; value: import('./ui/contract.js').UiValue | null }

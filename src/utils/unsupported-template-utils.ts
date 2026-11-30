@@ -42,7 +42,7 @@ export function recordUnsupportedTemplateFeatures(
 export function detectUnsupportedTemplateCapabilities(source: string): string[] {
   const capabilities: string[] = []
 
-  if (/<slot\b[^>]*(?:\s:|\sv-bind:)/.test(source) || /(?:v-slot|#)[^=\s>]*=/.test(source)) {
+  if (/<slot\b[^>]*(?:\s:|\sv-bind:)/.test(source)) {
     capabilities.push('scoped slots')
   }
 
