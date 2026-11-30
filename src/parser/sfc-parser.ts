@@ -6,6 +6,7 @@ import { parse as vueParse, compileScript } from '@vue/compiler-sfc'
 import type { SFCDescriptor, SFCScriptBlock, SFCTemplateBlock, SFCStyleBlock } from '@vue/compiler-sfc'
 import type { ParseResult, CompilerOptions } from '@/types/index.js'
 import { logger } from '@/utils/index.js'
+import { extractWxsBlocks } from './wxs-declarations.js'
 
 /**
  * Vue SFC 解析器类
@@ -25,7 +26,8 @@ export class SFCParser {
       logger.debug(`解析 SFC 文件: ${filename}`)
 
       // 使用 Vue 官方解析器解析 SFC
-      const { descriptor, errors } = vueParse(content, {
+      const wxs = extractWxsBlocks(content, filename)
+      const { descriptor, errors } = vueParse(wxs.source, {
         filename,
         sourceMap: this.options.optimization.sourcemap
       })
@@ -42,7 +44,8 @@ export class SFCParser {
         template: this.parseTemplate(descriptor.template),
         script: this.parseScript(descriptor.script, descriptor.scriptSetup),
         styles: this.parseStyles(descriptor.styles),
-        customBlocks: this.parseCustomBlocks(descriptor.customBlocks)
+        customBlocks: this.parseCustomBlocks(descriptor.customBlocks),
+        ...(wxs.declarations.length && { wxsDeclarations: wxs.declarations })
       }
 
       logger.debug(`SFC 解析完成: ${filename}`)

@@ -15,7 +15,7 @@ export async function analyzeInlineSfc(
   packageAssets = false
 ): Promise<InlineSfc | undefined> {
   const { descriptor, filename } = input
-  if (!descriptor.template || descriptor.template.src || descriptor.template.lang ||
+  if (input.wxsDeclarations?.length || !descriptor.template || descriptor.template.src || descriptor.template.lang ||
     descriptor.script || descriptor.scriptSetup?.src || !isPropOnlySetup(descriptor.scriptSetup?.content)) return
   if (descriptor.styles.some(style => style.src || style.module || !style.scoped)) return
   if (Object.values(context.props).some(prop => typeof prop === 'function' ||

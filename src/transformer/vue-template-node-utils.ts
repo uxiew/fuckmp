@@ -63,7 +63,7 @@ export function transformVueTemplateInterpolationNode(node: VueTemplateInterpola
 
   if (node.content.type === 8) {
     if (node.content.loc?.source) {
-      return `{{${extractWxmlTemplateExpression(node.content.loc.source, context)}}}`
+      return `{{${extractWxmlTemplateExpression(node.content, context)}}}`
     }
 
     if (node.content.children) {
@@ -112,7 +112,8 @@ export function extractVueTemplateExpression(exp: VueExpressionSource | string |
 }
 
 export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext): string {
-  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context), context)
+  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context),
+    context, typeof exp === 'string' ? undefined : exp?.loc?.start?.line)
 }
 
 /**
@@ -363,6 +364,7 @@ export function transformJSMethodsToWXS(expression: string, context?: TransformC
   return expression.replace(
     /([\w.]+)\.(includes|indexOf|toString|startsWith|endsWith)\s*\(([^)]*)\)/g,
     (match, obj, method, args) => {
+      if (context?.templateWxsModules?.has(obj.split('.')[0])) return match
       if (method === 'toString' && !args.trim()) {
         return `wxsH.toString(${obj})`
       }

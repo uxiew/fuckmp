@@ -20,6 +20,8 @@ import type { ParseResult, TransformContext } from '@/types/index.js'
 import { collectUiBindings } from '@/transformer/ui/registry.js'
 import { countStyleRules } from '@/transformer/style-transformer-utils.js'
 import { registerSfcCssBindings } from '@/transformer/sfc-css-bindings.js'
+import { WxsError, type WxsDeclaration } from '@/parser/wxs-declarations.js'
+import { traverseAST } from '@/utils/index.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -29,10 +31,15 @@ export async function parseSfcScript(
   filename: string, inputRoot?: string
 ): Promise<ScriptParseResult> {
   try {
-    return await parser.parseScript(script.content, filename, ...(inputRoot === undefined ? [] : [inputRoot]))
+    const result = await parser.parseScript(script.content, filename, ...(inputRoot === undefined ? [] : [inputRoot]))
+    if (!script.setup && result.wxsDeclarations?.length) {
+      throw new WxsError(filename, result.wxsDeclarations[0]!.line, '.wxs 导入仅支持 <script setup>')
+    }
+    return result
   } catch (error) {
     if (!(error instanceof NativeFunctionCodegenError) || error.line === undefined) throw error
     const start = (parsed.descriptor.scriptSetup ?? parsed.descriptor.script)?.loc.start.line ?? 1
+    if (error instanceof WxsError) throw new WxsError(filename, start + error.line - 1, error.detail.slice('WXS: '.length))
     throw new NativeFunctionCodegenError(start + error.line - 1, error.detail, filename, error)
   }
 }
@@ -66,6 +73,7 @@ export interface CompilerTransformPipelineDependencies {
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult) => Promise<void>
+  compileWxs?: (declarations: WxsDeclaration[], bindings: ReadonlySet<string>) => Promise<string[]>
 }
 
 /** SFC 分段转换结果。 */
@@ -76,6 +84,7 @@ export interface CompilerTransformPipelineResult {
   template?: TemplateTransformResult
   /** 样式转换结果列表。 */
   styles: StyleTransformResult[]
+  wxs?: string[]
 }
 
 /**
@@ -89,9 +98,21 @@ export async function parseAndTransformSfcSections(
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
+  const declarations = [...(parseResult.wxsDeclarations ?? [])]
+  const bindings = new Set<string>()
 
   if (parseResult.script) {
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, parseResult.script, context.filename, options.inputRoot)
+    const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+    for (const declaration of scriptParseResult.wxsDeclarations ?? []) {
+      declarations.push({ ...declaration, line: start + declaration.line - 1 })
+    }
+    if (declarations.length) traverseAST(scriptParseResult.ast, {
+      Program(path) {
+        Object.keys(path.scope.bindings).forEach(name => bindings.add(name))
+        path.stop()
+      }
+    })
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,
       context.filename,
@@ -109,6 +130,7 @@ export async function parseAndTransformSfcSections(
     }
   }
 
+  if (declarations.length) results.wxs = await options.compileWxs?.(declarations.sort((a, b) => a.line - b.line), bindings) ?? []
   if (parseResult.template) {
     const templateParseResult = await dependencies.templateParser.parseTemplate(
       parseResult.template.content,

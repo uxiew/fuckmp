@@ -1,0 +1,119 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+
+const roots: string[] = []
+const page = 'pages/index.vue'
+const moduleTag = '<wxs module="fmt" src="../utils/fmt.wxs" />'
+const view = '<template><view>{{ fmt.format(12) }}</view></template>'
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
+})
+
+async function project(files: Record<string, string>) {
+  const root = await mkdtemp(join(tmpdir(), 'fmp-wxs-'))
+  roots.push(root)
+  for (const [name, source] of Object.entries(files)) {
+    const file = join(root, name)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, source)
+  }
+  const input = join(root, 'src')
+  const output = join(root, 'out')
+  const result = await new Vue3MiniprogramCompiler({ input, output }).compile()
+  return { result, input, output }
+}
+
+it('rewrites npm imports and transitive requires once across two WXML entry points', async () => {
+  const source = '<script setup>import fmt from "fmp-wxs-fixture/index.wxs"</script>\n' + view
+  const { result, output } = await project({
+    'src/pages/index.vue': source,
+    'src/pages/nested/index.vue': source,
+    'node_modules/fmp-wxs-fixture/package.json': '{"name":"fmp-wxs-fixture"}',
+    'node_modules/fmp-wxs-fixture/index.wxs': `// require('./not-code.wxs')
+var value = require('./lib/dep.wxs')
+module.exports = value`,
+    'node_modules/fmp-wxs-fixture/lib/dep.wxs': "module.exports = { format: function (n) { return n + 1 } }"
+  })
+  expect(result.errors).toEqual([])
+  const dir = join(output, '__fmp_packages/assets')
+  const assets = await readdir(dir)
+  expect(assets).toHaveLength(2)
+  const entry = assets.find(name => name.endsWith('-index.wxs'))!
+  const dependency = assets.find(name => name.endsWith('-dep.wxs'))!
+  const code = await readFile(join(dir, entry), 'utf8')
+  expect(code).toContain(`require('./${dependency}')`)
+  expect(code).toContain("// require('./not-code.wxs')")
+  for (const [name, prefix] of [['index', '..'], ['nested/index', '../..']]) {
+    const wxml = await readFile(join(output, 'pages', name + '.wxml'), 'utf8')
+    expect(wxml).toContain(`src="${prefix}/__fmp_packages/assets/${entry}"`)
+  }
+})
+
+it('extracts lang=wxs before Vue parses regular and setup scripts and keeps raw markup-like code', async () => {
+  const { result, output } = await project({
+    ['src/' + page]: `<script>export default {}</script>
+<script lang='wxs' module='fmt'>
+module.exports = { format: function (n) { return n<20 ? '<view>' : n } }
+</script>
+<script setup>const unused = 1</script>
+${view}`
+  })
+  expect(result.errors).toEqual([])
+  const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
+  expect(wxml).toContain("n<20 ? '<view>' : n")
+  expect(wxml).toContain('{{fmt.format(12)}}')
+})
+
+it.each([
+  ['let', 'let value = 1'],
+  ['const', 'const value = 1'],
+  ['arrow', 'var fn = () => 1'],
+  ['template literal', 'var value = `hello`'],
+  ['destructuring', 'var [value] = items'],
+  ['class', 'class Format {}'],
+  ['for…in', 'for (var prop in obj) {}'],
+  ['non-WXS require', "require('./bad.js')"],
+  ['missing require', "require('./missing.wxs')"],
+  ['dynamic require', 'require(path)']
+])('locates %s in the dependency file, not the importing SFC', async (_kind, bad) => {
+  const { result, input } = await project({
+    ['src/' + page]: moduleTag + '\n' + view,
+    'src/utils/fmt.wxs': "module.exports = require('./dep.wxs')",
+    'src/utils/dep.wxs': '// next line fails\n' + bad,
+    'src/utils/bad.js': 'module.exports = {}'
+  })
+  expect(result.errors).toEqual([expect.objectContaining({
+    file: join(input, 'utils/dep.wxs'), line: 2, message: expect.stringContaining('WXS:')
+  })])
+})
+
+it.each([
+  ['duplicate', '<wxs module="fmt">var x = 1</wxs>\n<wxs module="fmt">var x = 2</wxs>\n' + view, 2, '重复声明'],
+  ['reserved name', '<wxs module="fmpBindings2">var x = 1</wxs>\n' + view, 1, '保留名'],
+  ['setup data', '<script setup>const fmt = 1</script>\n' + moduleTag + '\n' + view, 2, '脚本绑定冲突'],
+  ['prop', '<script setup>defineProps<{ fmt: string }>()</script>\n' + moduleTag + '\n' + view, 2, '脚本绑定冲突'],
+  ['logic access', "<script setup>\nimport fmt from '../utils/fmt.wxs'\nfunction logic() { return fmt.format(1) }\n</script>\n" + view, 3, '只能在模板中使用'],
+  ['named import', "<script setup>\nimport { fmt } from '../utils/fmt.wxs'\n</script>\n" + view, 2, '默认导入'],
+  ['missing entry', '<wxs module="fmt" src="./missing.wxs" />\n' + view, 1, '找不到 WXS 文件'],
+  ['bad inline syntax', '<script lang="wxs" module="fmt">\nvar good = 1\nvar x = () => 1\n</script>\n' + view, 3, '不支持 ES6']
+])('reports %s with the original SFC line', async (_kind, source, line, message) => {
+  const { result, input } = await project({ ['src/' + page]: source })
+  expect(result.errors).toEqual([expect.objectContaining({
+    file: join(input, page), line, message: expect.stringContaining(message)
+  })])
+})
+
+it('locates calls to undeclared WXS modules in template expressions', async () => {
+  const { result, input } = await project({
+    ['src/' + page]: '<script setup>const price = 12</script>\n\n<template>\n<view>{{ missing.money(price) }}</view>\n</template>'
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toContainEqual({
+    file: join(input, page), line: 4, message: expect.stringContaining('未声明 WXS 模块 missing')
+  })
+  expect(result.warnings.some(warning => warning.message.includes('non-native WXML expression'))).toBe(false)
+})

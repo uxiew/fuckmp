@@ -7,6 +7,7 @@ import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/tran
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { refreshNativeAttrs } from './compiler-native-attrs.js'
 import { collectDeepStyles, refreshDeepStyles } from './compiler-deep-styles.js'
+import { CompilerWxs } from './compiler-wxs.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
@@ -67,6 +68,7 @@ export class Vue3MiniprogramCompiler {
   private configGenerator: ConfigGenerator
   private pathResolver: PathResolver
   private packageResolver = new PackageSfcResolver()
+  private wxs = new CompilerWxs()
   private packageCompilations = new Set<string>()
   private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc; emits?: readonly string[] }>()
 
@@ -160,7 +162,7 @@ export class Vue3MiniprogramCompiler {
       if (outputSource !== filePath) context.isPage = false
 
       // 解析和转换各个部分
-      const results = await this.parseAndTransform(parseResult, context, warnings, outputSource !== filePath)
+      const results = await this.parseAndTransform(parseResult, context, warnings, outputSource)
       pruneMissingImplicitComponents(results.template, context, this.configManager.getOptions().input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
@@ -173,6 +175,7 @@ export class Vue3MiniprogramCompiler {
         ...(results.template?.uiWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.slotWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.eventWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
+        ...(context.templateWxsWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(context.scriptWarnings ?? []).map(({ message, line }) =>
           line === undefined ? { message } : { message, line: scriptStart + line - 1 })
       ]
@@ -190,6 +193,7 @@ export class Vue3MiniprogramCompiler {
         const assets = new PackageSfcAssets(filePath, output, isPackage ? undefined : input)
         const destination = relative(input, outputSource)
         generateResult.wxml = assets.rewriteWxml(generateResult.wxml, destination)
+        if (results.wxs?.length) generateResult.wxml = results.wxs.join('\n') + '\n' + generateResult.wxml
         if (isPackage) generateResult.wxss = assets.rewriteWxss(generateResult.wxss, message => this.warnPackageAsset(filePath, message, warnings))
         await assets.write()
       }
@@ -333,7 +337,8 @@ export class Vue3MiniprogramCompiler {
   /**
    * 解析和转换
    */
-  private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined, packaged: boolean) {
+  private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined, outputSource: string) {
+    const { input, output } = this.configManager.getOptions()
     return parseAndTransformSfcSections(
       parseResult,
       context,
@@ -346,10 +351,11 @@ export class Vue3MiniprogramCompiler {
         styleTransformer: this.styleTransformer
       },
       {
-        inputRoot: this.configManager.getOptions().input,
+        inputRoot: input,
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
-        prepareComponents: (script, context, caller) => this.prepareComponents(script, context, caller, packaged, warnings)
+        prepareComponents: (script, context, caller) => this.prepareComponents(script, context, caller, outputSource !== context.filename, warnings),
+        compileWxs: (declarations, bindings) => this.wxs.compile(declarations, context, outputSource, input, output, this.pathResolver, bindings)
       }
     )
   }

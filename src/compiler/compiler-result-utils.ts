@@ -3,6 +3,7 @@
  */
 
 import type { CompileResult } from '@/types/index.js'
+import { WxsError } from '@/parser/wxs-declarations.js'
 
 /**
  * 创建空编译结果。
@@ -73,9 +74,10 @@ export function createCompileError(
 ): CompileResult['errors'][number] {
   const normalizedError = normalizeError(error)
   const compileError: CompileResult['errors'][number] = {
-    file: filePath,
+    file: error instanceof WxsError ? error.file : filePath,
     message: normalizedError.message
   }
+  if (error instanceof WxsError && error.line !== undefined) compileError.line = error.line
 
   if (normalizedError.stack) {
     compileError.stack = normalizedError.stack

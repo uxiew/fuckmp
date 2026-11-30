@@ -10,15 +10,43 @@ const WXML_NODES = new Set([
   'CallExpression'
 ])
 
-export function validateWxmlExpression(expression: string, context?: TransformContext): string {
+export function validateWxmlExpression(expression: string, context?: TransformContext, line?: number): string {
   if (!context || !expression.trim()) return expression
   try {
-    if (isWxmlExpression(parseExpression(expression), context.templateWxsModules)) return expression
+    const ast = parseExpression(expression)
+    if (isWxmlExpression(ast, context.templateWxsModules)) return expression
+    if (line !== undefined) {
+      const modules = new Set<string>()
+      visitWxmlExpression(ast, node => {
+        if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression' || node.callee.object.type !== 'Identifier') return
+        const name = node.callee.object.name
+        if (name !== 'wxsH' && !context.templateWxsModules?.has(name) && !context.setupInitializers?.has(name) &&
+          ![context.props, context.data, context.methods, context.computed].some(table => Object.hasOwn(table, name))) modules.add(name)
+      })
+      if (modules.size) {
+        const warnings = context.templateWxsWarnings ??= []
+        for (const name of modules) {
+          const message = `未声明 WXS 模块 ${name}；请使用 <wxs module="${name}"> 或在 <script setup> 中默认导入 .wxs`
+          if (!warnings.some(warning => warning.line === line && warning.message === message)) warnings.push({ line, message })
+        }
+        return 'null'
+      }
+    }
   } catch {
     // Invalid JavaScript cannot be emitted as a native expression.
   }
   recordUnsupportedTemplateFeatures(context, 'non-native WXML expression')
   return 'null'
+}
+
+function visitWxmlExpression(node: Node, visitor: (node: Node) => void): void {
+  visitor(node)
+  const fields = node as unknown as Record<string, Node | Array<Node | null> | undefined>
+  for (const key of VISITOR_KEYS[node.type] ?? []) {
+    const children = fields[key]
+    if (Array.isArray(children)) children.forEach(child => { if (child) visitWxmlExpression(child, visitor) })
+    else if (children) visitWxmlExpression(children, visitor)
+  }
 }
 
 function isWxmlExpression(node: Node, wxsModules?: ReadonlySet<string>): boolean {

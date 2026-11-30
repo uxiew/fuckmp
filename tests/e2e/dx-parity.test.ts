@@ -15,7 +15,7 @@ it('编译可直接导入 DevTools 的 Vue 3 DX 探针工程', async () => {
     const { pages } = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'))
     expect([...pages].sort()).toEqual([
       'pages/async', 'pages/browser', 'pages/css', 'pages/family', 'pages/forms',
-      'pages/index', 'pages/platform', 'pages/router', 'pages/state',
+      'pages/index', 'pages/platform', 'pages/router', 'pages/state', 'pages/wxs',
     ])
     expect(await readFile(join(output, 'pixel.svg'))).toEqual(await readFile(join(input, 'pixel.svg')))
     const css = await readFile(join(output, 'pages/css.wxss'), 'utf8')
@@ -23,6 +23,16 @@ it('编译可直接导入 DevTools 的 Vue 3 DX 探针工程', async () => {
     const childConfig = JSON.parse(await readFile(join(output, 'components/StyleChild.json'), 'utf8'))
     expect(childConfig.styleIsolation).toBe('apply-shared')
     expect(result.warnings.some(warning => warning.file === join(input, 'pages/css.vue') && warning.message.includes(':deep()'))).toBe(false)
+    const wxs = await readFile(join(output, 'pages/wxs.wxml'), 'utf8')
+    for (const [name, method] of Object.entries({ fmt: 'money', blk: 'twice', sm: 'triple', external: 'money', local: 'label' })) {
+      expect(wxs).toContain(`module="${name}"`)
+      expect(wxs).toContain(`{{${name}.${method}(price)}}`)
+    }
+    expect(wxs.match(/src="\.\.\/utils\/fmt\.wxs"/g)).toHaveLength(2)
+    for (const asset of ['utils/fmt.wxs', 'utils/dep.wxs']) {
+      expect(await readFile(join(output, asset))).toEqual(await readFile(join(input, asset)))
+    }
+    expect(await readFile(join(output, 'pages/wxs.js'), 'utf8')).not.toContain('.wxs')
   } finally {
     await rm(output, { recursive: true, force: true })
   }
