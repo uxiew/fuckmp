@@ -56,12 +56,26 @@ function pick() { selected.value = "it's" }
   <Radio id="double" value='say "hi"' />
   <Radio id="single" value="it's" />
   <Radio id="backslash" value="a\b" />
+  <Radio id="entity" value="a&amp;b<c" />
+  <Radio id="greater" value="a>b" />
 </RadioGroup>`, async ({ instance, wxml, warnings }) => {
     expect(warnings).toEqual([])
     expect(readGroupChecked(wxml, instance.viewData, '#double')).toBe(true)
     instance.pick()
     await flushWeChatWatchers()
     expect(readGroupChecked(wxml, instance.viewData, '#single')).toBe(true)
+    for (const [id, expected] of [['#entity', 'a&b<c'], ['#greater', 'a>b']] as const) {
+      const option = parse(wxml).querySelector(id)!
+      const binding = option.getAttribute('value')!.match(/^\{\{(fmpWxmlLiterals\.s\d+)}}$/)?.[1]
+      expect(binding).toBeDefined()
+      expect(option.getAttribute('checked')!.match(/^\{\{__fmpUiSelected\d+\.value === (fmpWxmlLiterals\.s\d+)}}$/)?.[1]).toBe(binding)
+      const value = runInNewContext(binding!, readWxsModules(wxml))
+      expect(value).toBe(expected)
+      dispatchWeChatEvent(instance, wxml, '#model', 'change', { value })
+      await flushWeChatWatchers()
+      expect(instance.viewData.selected).toBe(expected)
+      expect(readGroupChecked(wxml, instance.viewData, id)).toBe(true)
+    }
     for (const [id, expected] of [['#single', "it's"], ['#backslash', 'a\\b'], ['#double', 'say "hi"']] as const) {
       const attr = parse(wxml).querySelector(id)!.getAttribute('value')!
       const value = runInNewContext(attr.slice(2, -2), readWxsModules(wxml))

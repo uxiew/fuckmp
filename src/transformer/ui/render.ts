@@ -9,7 +9,7 @@ import { resolveUiTag } from './registry.js'
 import { selectionChecked, type UiSelection } from './group-selection.js'
 import { camelizeUiName } from './events.js'
 import { reuseRenderedSlots } from './slot-templates.js'
-import { renderLiteralWxmlText, renderWxmlString } from '../wxml-literals.js'
+import { needsWxmlStringBinding, renderLiteralWxmlText, renderWxmlString } from '../wxml-literals.js'
 
 type Value = { literal: UiValue | UiSpacingPair } | { expression: string }
 type Position = Pick<VueTemplateProp, 'loc'> | VueTemplateElement
@@ -316,7 +316,7 @@ function isNonnegative(value: number): boolean {
 function renderAttributeValue(value: Value, expressionForValue: (value: Value) => string): string {
   if ('expression' in value) return mustache(value.expression)
   if (typeof value.literal === 'boolean' || Array.isArray(value.literal) ||
-    typeof value.literal === 'string' && /['"\\]/.test(value.literal)) return mustache(expressionForValue(value))
+    typeof value.literal === 'string' && needsWxmlStringBinding(value.literal)) return mustache(expressionForValue(value))
   return escapeAttr(String(value.literal))
 }
 

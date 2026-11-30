@@ -21,7 +21,7 @@ export function renderWxmlString(value: string, result: TemplateTransformResult,
   return needsWxmlStringBinding(value) ? bindWxmlLiteral(value, result, context) : `'${value}'`
 }
 
-function needsWxmlStringBinding(value: string): boolean {
+export function needsWxmlStringBinding(value: string): boolean {
   return /['"\\<>&{}\x00-\x1f\u2028\u2029]/.test(value)
 }
 

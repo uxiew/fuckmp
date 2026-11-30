@@ -2,10 +2,12 @@ import { parse } from 'node-html-parser'
 import { expect, it } from 'vitest'
 import { verifyInlineUi } from '../helpers/inline-ui-project.js'
 import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
+import { readWxsModules } from '../helpers/ui-form.js'
 
 it('Cell 用原生 navigator 导航，禁用时只渲染内容，不绑定 tap', async () => {
   await verifyInlineUi({
     className: 'fmp-ui-cell-content',
+    literalWxs: true,
     imports: "import { Cell } from 'fuckmp/ui'\n",
     script: `import { ref } from 'vue'
 const rows = [{ id: 1, title: '条目', description: '详情', url: '/pages/detail', openType: 'redirect', bordered: true, disabled: false }]
@@ -48,7 +50,8 @@ function getUrl() { return '/not-supported' }
     expect(wxml).toMatch(/<template is="fmpUiSlot\d+_\d+" data="{{row: row}}"/)
     const dom = parse(wxml)
     const navigator = dom.querySelector('#link navigator')
-    expect(navigator?.getAttribute('url')).toBe('/pages/detail?a=1&b=2')
+    expect(navigator?.getAttribute('url')).toBe('{{fmpWxmlLiterals.s0}}')
+    expect(readWxsModules(wxml).fmpWxmlLiterals?.s0).toBe('/pages/detail?a=1&b=2')
     expect(navigator?.getAttribute('open-type')).toBe('redirect')
     const disabled = dom.querySelector('#disabled')
     expect(disabled?.getAttribute('class')).toBe('fmp-ui-cell fmp-ui-cell-disabled')
