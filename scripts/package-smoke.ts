@@ -132,9 +132,18 @@ async function verifyPublicApi(packageRoot: string): Promise<void> {
 
 async function verifyCliBins(packageRoot: string): Promise<void> {
   for (const binName of ['fuckmp', 'fmp']) {
-    const result = await runCommand(join(packageRoot, 'node_modules/.bin', binName), ['--version'], packageRoot)
-    if (!result.stdout.includes('1.0.0')) {
-      throw new Error(`${binName} --version did not print package version`)
+    const bin = join(packageRoot, 'node_modules/.bin', binName)
+    for (const { args, expected } of [
+      { args: ['--help'], expected: 'Usage: fuckmp [options] [command]' },
+      { args: ['-h'], expected: 'Usage: fuckmp [options] [command]' },
+      { args: ['help'], expected: 'Usage: fuckmp [options] [command]' },
+      { args: ['build', '--help'], expected: 'Usage: fuckmp build [options]' },
+      { args: ['--version'], expected: '1.0.0' }
+    ]) {
+      const { stdout, stderr } = await runCommand(bin, args, packageRoot)
+      if (!stdout.includes(expected) || stderr.trim() || /CommanderError|命令执行失败/.test(stdout)) {
+        throw new Error(`${binName} ${args.join(' ')} produced unexpected output:\n${stdout}${stderr}`)
+      }
     }
   }
 }
