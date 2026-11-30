@@ -139,7 +139,7 @@ export class ScriptParser {
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
         ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
       compositionWarnings.push(...omitNestedWatchers(ast))
-      lowerMacroReferences(ast, filename)
+      compositionWarnings.push(...lowerMacroReferences(ast, filename))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
       const nativeWatchers = extractNativeWatchers(ast, filename)

@@ -3,6 +3,7 @@
  */
 
 import postcss, { type Declaration, type Plugin, type Rule } from 'postcss'
+import { convertCssLengthUnits } from '@/utils/css-length-units.js'
 
 /**
  * CSS feature metadata collected from style analysis.
@@ -81,27 +82,11 @@ export function createMiniprogramStylePlugin(scoped = false): Plugin {
  * 创建样式单位转换插件。
  */
 export function createStyleUnitPlugin(pxToRpx = true): Plugin {
+  const units = { ...(pxToRpx && { px: 2 }), vh: 667 / 50, vw: 375 / 50 }
   return {
     postcssPlugin: 'unit-transformer',
     Declaration(decl: Declaration) {
-      // px 转 rpx (1px = 2rpx)
-      if (pxToRpx) {
-        decl.value = decl.value.replace(/(\d+(?:\.\d+)?)px/g, (_: string, num: string) => {
-          const value = parseFloat(num)
-          return `${value * 2}rpx`
-        })
-      }
-
-      // vh/vw 转换 (假设设计稿为 375*667)
-      decl.value = decl.value.replace(/(\d+(?:\.\d+)?)vh/g, (_: string, num: string) => {
-        const value = parseFloat(num)
-        return `${(value * 667 / 100) * 2}rpx`
-      })
-
-      decl.value = decl.value.replace(/(\d+(?:\.\d+)?)vw/g, (_: string, num: string) => {
-        const value = parseFloat(num)
-        return `${(value * 375 / 100) * 2}rpx`
-      })
+      decl.value = convertCssLengthUnits(decl.value, units)
     }
   }
 }

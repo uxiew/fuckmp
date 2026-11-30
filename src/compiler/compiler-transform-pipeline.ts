@@ -24,6 +24,19 @@ import { registerSfcCssBindings } from '@/transformer/sfc-css-bindings.js'
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 
+export async function parseSfcScript(
+  parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
+  filename: string, inputRoot?: string
+): Promise<ScriptParseResult> {
+  try {
+    return await parser.parseScript(script.content, filename, ...(inputRoot === undefined ? [] : [inputRoot]))
+  } catch (error) {
+    if (!(error instanceof NativeFunctionCodegenError) || error.line === undefined) throw error
+    const start = (parsed.descriptor.scriptSetup ?? parsed.descriptor.script)?.loc.start.line ?? 1
+    throw new NativeFunctionCodegenError(start + error.line - 1, error.detail, filename, error)
+  }
+}
+
 /** 编译器脚本转换器所需的最小接口。 */
 export type CompilerScriptTransformerLike = Pick<ScriptTransformer, 'transformScript'>
 
@@ -78,15 +91,7 @@ export async function parseAndTransformSfcSections(
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
 
   if (parseResult.script) {
-    const scriptParseResult = await dependencies.scriptParser.parseScript(
-      parseResult.script.content,
-      context.filename,
-      ...(options.inputRoot === undefined ? [] : [options.inputRoot])
-    ).catch(error => {
-      if (!(error instanceof NativeFunctionCodegenError) || error.line === undefined) throw error
-      const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
-      throw new NativeFunctionCodegenError(start + error.line - 1, error.detail, context.filename, error)
-    })
+    const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, parseResult.script, context.filename, options.inputRoot)
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,
       context.filename,

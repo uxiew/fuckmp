@@ -16,8 +16,7 @@ import {
   countStyleRules,
   generateStyleScopeId,
   minifyCSS,
-  transformStyleUnits,
-  transformStyleValues
+  transformStyleUnits
 } from './style-transformer-utils.js'
 
 /**
@@ -123,9 +122,6 @@ export class StyleTransformer {
 
     // 属性转换
     transformedCSS = transformStyleProperties(transformedCSS)
-
-    // 值转换
-    transformedCSS = transformStyleValues(transformedCSS, true)
 
     return transformedCSS
   }

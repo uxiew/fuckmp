@@ -119,6 +119,74 @@ function load() { return fetch('/pixel.svg') }
   expect(instance.data.fruit).toBe('b')
 })
 
+it('maps expression-bodied and awaited router calls with query strings and locates template diagnostics', async () => {
+  const { result, output } = await createTempProject({
+    'pages/index.vue': `<template>
+  <view>
+    <button @tap="go">Go</button>
+    <button @tap="router.back()">Back</button>
+  </view>
+</template>
+<script setup>
+import { useRouter } from 'vue-router'
+const router = useRouter()
+const go = () => navigate('/pages/index?from=start', { q: 'one & two', tags: ['a', 'b'], bare: null, omit: undefined })
+const navigate = (path, query) => router.push({ path, query })
+async function replace() {
+  await router.replace('/pages/index')
+  return 'done'
+}
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toContainEqual(expect.objectContaining({ line: 4, message: expect.stringContaining('不支持此内联表达式') }))
+  const navigateTo = vi.fn()
+  const redirectTo = vi.fn()
+  const { options, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page', undefined, { wx: { navigateTo, redirectTo } })
+  const instance = createWeChatInstance(options)
+  dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+  expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/index?from=start&q=one%20%26%20two&tags=a&tags=b&bare' })
+  let finished = false
+  const pending = instance.replace().then(() => { finished = true })
+  await Promise.resolve()
+  expect(finished).toBe(false)
+  expect(redirectTo.mock.calls[0]?.[0]?.url).toBe('/pages/index')
+  redirectTo.mock.calls[0]?.[0]?.success()
+  await pending
+  expect(finished).toBe(true)
+})
+
+it('reports absolute SFC source lines for unsupported router calls and multiple emit payloads', async () => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template>
+  <view />
+</template>
+
+<script setup>
+import { useRouter } from 'vue-router'
+const router = useRouter()
+function go() {
+  router.push({ name: 'home' })
+}
+</script>`,
+    'components/Emitter.vue': `<template>
+  <button @tap="fire">Emit</button>
+</template>
+
+<script setup>
+const emit = defineEmits(['multi'])
+function fire() {
+  emit('multi', 1, 2)
+}
+</script>`
+  })
+  expect(result.errors.map(error => error.message).join('\n')).toMatch(/pages\/index\.vue:9: useRouter/)
+  expect(result.warnings).toContainEqual(expect.objectContaining({
+    file: expect.stringContaining('components/Emitter.vue'),
+    line: 8, message: expect.stringContaining('只接收一个 payload')
+  }))
+})
+
 it('静态展开 composable 的具名函数、局部调用与作用域遮蔽', async () => {
   const path = 'pages/composable-functions/index'
   const { result, output } = await createTempProject({

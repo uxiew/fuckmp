@@ -21,7 +21,7 @@ import {
   createMissingInputMessage,
   createMissingInputResult
 } from './compiler-result-utils.js'
-import { parseAndTransformSfcSections, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
+import { parseAndTransformSfcSections, parseSfcScript, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
 import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
@@ -86,7 +86,7 @@ export class Vue3MiniprogramCompiler {
     // 初始化用户配置管理器
     this.userConfigManager = new UserConfigManager()
     this.userConfigManager.loadConfig(process.cwd(), projectRoot)
-    const pxToRpx = this.userConfigManager.getConfig().css?.pxToRpx === true
+    const pxToRpx = options.css?.pxToRpx ?? this.userConfigManager.getConfig().css?.pxToRpx ?? false
 
     // 初始化运行时注入器
     this.runtimeInjector = new RuntimeInjector(this.configManager.getOptions())
@@ -432,7 +432,7 @@ export class Vue3MiniprogramCompiler {
       !parsed.descriptor.script && isPropOnlySetup(parsed.descriptor.scriptSetup?.content)) {
       const ctx = createInitialTransformContext(target, false)
       if (parsed.script?.setup && !parsed.descriptor.script) {
-        const script = await this.scriptParser.parseScript(parsed.script.content, target, this.configManager.getOptions().input)
+        const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
         const { context } = await this.scriptTransformer.transformScript(script, target, false)
         if (context) {
           ctx.props = context.props
@@ -452,7 +452,7 @@ export class Vue3MiniprogramCompiler {
       }
     }
     if (!packaged && !definition && parsed.script?.setup && /\bdefine(?:Emits|Model)\b/.test(parsed.script.content)) {
-      const script = await this.scriptParser.parseScript(parsed.script.content, target, this.configManager.getOptions().input)
+      const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
       emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
     }
     const result = { mode, ...(definition && { definition }), ...(emits && { emits }) }
@@ -515,6 +515,11 @@ export class Vue3MiniprogramCompiler {
    */
   updateConfig(updates: Partial<CompilerOptions>): void {
     this.configManager.updateOptions(updates)
+    if (updates.css?.pxToRpx !== undefined) {
+      this.styleParser = new StyleParser(updates.css.pxToRpx)
+      this.styleTransformer = new StyleTransformer(updates.css.pxToRpx)
+      this.inlineCandidates.clear()
+    }
   }
 
   /**

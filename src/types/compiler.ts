@@ -19,6 +19,7 @@ export interface CompilerOptions {
   appId: string
   /** 框架版本 */
   framework: 'vue3'
+  css?: { pxToRpx?: boolean }
   /** 功能特性配置 */
   features: {
     /** 支持 <script setup> */

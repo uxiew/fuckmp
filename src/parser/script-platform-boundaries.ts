@@ -1,5 +1,7 @@
+import { parseExpression } from '@babel/parser'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
+import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 
 const browserApis = new Map([
@@ -28,8 +30,10 @@ export function lowerPlatformBoundaries(ast: t.File, filename: string): Composit
         !binding.parentPath.isImportDeclaration() || binding.parentPath.node.source.value !== 'vue-router') return
 
       const declaration = path.parentPath
-      const unsupported = (node: t.Node) => new Error(
-        `${filename}:${node.loc?.start.line ?? 1}: useRouter 仅支持将 router.push('/pages/...')、router.replace('/pages/...') 和 router.back() 直接映射为微信导航调用`
+      const unsupported = (node: t.Node) => new NativeFunctionCodegenError(
+        node.loc?.start.line,
+        'useRouter 仅支持 push / replace 的绝对路径或 { path, query }，以及无参数的 back()',
+        filename
       )
       if (!declaration.isVariableDeclarator() || declaration.node.init !== path.node || !t.isIdentifier(declaration.node.id) ||
         !declaration.parentPath.parentPath?.isProgram() || path.node.arguments.length !== 0) throw unsupported(path.node)
@@ -40,19 +44,65 @@ export function lowerPlatformBoundaries(ast: t.File, filename: string): Composit
         const call = member?.parentPath
         if (!member?.isMemberExpression() || member.node.object !== reference.node || member.node.computed ||
           !t.isIdentifier(member.node.property) || !call?.isCallExpression() || call.node.callee !== member.node ||
-          !call.parentPath.isExpressionStatement() || call.parentPath.parentPath?.isProgram()) throw unsupported(reference.node)
+          !call.getFunctionParent()) throw unsupported(reference.node)
         const method = member.node.property.name
         const args = call.node.arguments
         const wxMethod = method === 'push' ? 'navigateTo' : method === 'replace' ? 'redirectTo' : method === 'back' ? 'navigateBack' : undefined
-        if (!wxMethod || (method === 'back' ? args.length !== 0 : args.length !== 1 ||
-          !t.isStringLiteral(args[0]) || !/^\/(?!\/)/.test(args[0].value))) throw unsupported(call.node)
-        const options = method === 'back' ? [] : [t.objectExpression([t.objectProperty(t.identifier('url'), args[0] as t.StringLiteral)])]
-        routerCalls.push(() => call.replaceWith(t.callExpression(t.memberExpression(t.identifier('wx'), t.identifier(wxMethod)), options)))
+        const url = args.length === 1 ? routeUrl(args[0]) : undefined
+        if (!wxMethod || (method === 'back' ? args.length !== 0 : !url)) throw unsupported(call.node)
+        const props = url ? [t.objectProperty(t.identifier('url'), url)] : []
+        const callee = t.memberExpression(t.identifier('wx'), t.identifier(wxMethod))
+        const awaited = call.parentPath.isAwaitExpression()
+        const resolve = call.scope.generateUidIdentifier('navigateResolve')
+        const reject = call.scope.generateUidIdentifier('navigateReject')
+        routerCalls.push(() => call.replaceWith(awaited
+          ? t.newExpression(t.identifier('Promise'), [t.arrowFunctionExpression(
+            [resolve, reject],
+            t.callExpression(callee, [t.objectExpression([
+              ...props,
+              t.objectProperty(t.identifier('success'), t.cloneNode(resolve)),
+              t.objectProperty(t.identifier('fail'), t.cloneNode(reject))
+            ])])
+          )])
+          : t.callExpression(callee, url ? [t.objectExpression(props)] : [])))
       }
-      warn('useRouter', '静态路由调用已映射为微信导航；不提供 Vue Router 守卫、命名路由或 Promise 语义', path.node)
+      warn('useRouter', '路由调用已映射为微信导航；不提供 Vue Router 守卫、命名路由或导航结果语义', path.node)
       routerCalls.push(() => declaration.remove())
     }
   })
   routerCalls.forEach(lower => lower())
   return warnings
+}
+
+function routeUrl(arg: t.Node | undefined): t.Expression | undefined {
+  const absolutePath = (node: t.Node | undefined): node is t.StringLiteral =>
+    t.isStringLiteral(node) && /^\/(?!\/)/.test(node.value)
+  if (absolutePath(arg)) return arg
+  if (!t.isObjectExpression(arg)) return
+  let path: t.Expression | undefined
+  let query: t.Expression | undefined
+  for (const prop of arg.properties) {
+    if (!t.isObjectProperty(prop) || prop.computed || !t.isExpression(prop.value)) return
+    const name = t.isIdentifier(prop.key) ? prop.key.name : t.isStringLiteral(prop.key) ? prop.key.value : ''
+    if (name === 'path' && !path && (!t.isStringLiteral(prop.value) || absolutePath(prop.value))) path = prop.value
+    else if (name === 'query' && !query) query = prop.value
+    else return
+  }
+  if (!path) return
+  if (!query) return path
+  return t.callExpression(parseExpression(`(path, query) => {
+    const parts = [];
+    for (const [key, value] of Object.entries(query ?? {})) {
+      const name = encodeURIComponent(key);
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (item !== undefined) parts.push(item === null ? name : name + '=' + encodeURIComponent(item));
+      }
+    }
+    if (!parts.length) return path;
+    const hashIndex = path.indexOf('#');
+    const base = hashIndex < 0 ? path : path.slice(0, hashIndex);
+    const hash = hashIndex < 0 ? '' : path.slice(hashIndex);
+    const separator = !base.includes('?') ? '?' : /[?&]$/.test(base) ? '' : '&';
+    return base + separator + parts.join('&') + hash;
+  }`), [path, query])
 }

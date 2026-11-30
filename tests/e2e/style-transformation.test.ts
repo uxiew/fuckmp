@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+import { createCompiler } from '@/index.js'
 import { createTestFile, removeTestFile, getTestDir, readTestFile } from '../setup.js'
 import { join } from 'path'
 
@@ -64,6 +65,31 @@ const tone = ref('#1e58b2')
     expect(variable, wxss).toBeDefined()
     const wxml = await readTestFile('css-probe-out/pages/index.wxml')
     expect(wxml).toContain(`style="${variable}:{{tone}}; padding: 10px"`)
+  })
+
+  it('keeps calc expressions intact and converts only px dimensions when opting in through the public API', async () => {
+    const source = await createTestFile('components/CalcTest.vue', `<template><view class="calc" /></template>
+<script setup>const amount = 3</script>
+<style>
+.calc {
+  width: calc(100% - 10px);
+  height: calc(1px + 2px);
+  min-width: calc(var(--w, 1vw) * 1px);
+  max-width: calc(v-bind(amount) * .5px);
+}
+</style>`)
+    testFiles.push('components/CalcTest.vue')
+    for (const pxToRpx of [false, true]) {
+      const instance = createCompiler({ input: getTestDir(), output: join(getTestDir(), 'output'), css: { pxToRpx } })
+      await instance.compileFile(source)
+      const wxss = await readTestFile('output/components/CalcTest.wxss')
+      expect(wxss).toContain(pxToRpx ? 'calc(100% - 20rpx)' : 'calc(100% - 10px)')
+      expect(wxss).toContain(pxToRpx ? 'calc(2rpx + 4rpx)' : 'calc(1px + 2px)')
+      expect(wxss).toContain(pxToRpx ? 'calc(var(--w, 1vw) * 2rpx)' : 'calc(var(--w, 1vw) * 1px)')
+      expect(wxss).toMatch(pxToRpx
+        ? /calc\(var\(--fmp-css-[\w-]+\) \* 1rpx\)/
+        : /calc\(var\(--fmp-css-[\w-]+\) \* \.5px\)/)
+    }
   })
 
   describe('SCSS 到 WXSS 转换', () => {

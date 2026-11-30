@@ -428,7 +428,7 @@ export function transformVueTemplateDirective(
           message: '事件监听降级: v-on.prevent 保留处理器；仅在原生事件提供 preventDefault 时可阻止默认行为'
         })
       }
-      if (!nativeHandler && custom) {
+      if (!nativeHandler && (custom || /\b[\w$]+\s*\.\s*(?:push|replace|back)\s*\(/.test(handler))) {
         ;(result.eventWarnings ??= []).push({
           line: directive.loc?.start.line ?? 1,
           message: `事件监听降级: <${tagName}> 的 @${arg} 不支持此内联表达式`

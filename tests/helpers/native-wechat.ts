@@ -6,7 +6,8 @@ import { vi } from 'vitest'
 
 export async function loadWeChatRegistration(
   output: string, path: string, register: 'App' | 'Component' | 'Page',
-  runtimeModules = new Map<string, { exports: unknown }>()
+  runtimeModules = new Map<string, { exports: unknown }>(),
+  globals: Record<string, unknown> = {}
 ) {
   const jsPath = join(output, path + '.js')
   const [js, wxml] = await Promise.all([
@@ -21,6 +22,7 @@ export async function loadWeChatRegistration(
   const module = cached ?? { exports: {} }
   const registration = vi.fn()
   const context = createContext({
+    ...globals,
     console,
     module,
     Behavior: (definition: Record<string, unknown>) => ({ ...definition }),
