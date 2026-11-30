@@ -25,8 +25,8 @@ import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
 
 - `root` 是一个无条件原生根。用 `children` 描述结构，用 `{ slot: 'default' }` 接收默认内容；用 `{ slot: 'heading' }` 接收 `<template #heading>` 等已声明的静态内容。内联投影不创建真正的 `slot`；不支持插槽作用域、动态命名或投影入口上的条件/循环。把 `v-if/v-for` 写到插槽内容里。
 - `props` 描述类型、默认值、静态枚举/范围。平台支持静态属性和简单的 `:prop` 字面量、变量、点号或简单下标读取（包括循环别名）。`length` 接受非负数或带单位的 CSS 长度（也接受 `auto`）；`spacing` 接受非负数、预设名或用 `:prop="[水平, 垂直]"` 传入的非负数字对。函数调用、复杂表达式、动态键和对象展开不参与映射，给出文件/行号告警，使用声明默认值或省略。动态值的类型、枚举及范围由调用方保证。
-- 节点 `map` 用 `to: 'attr'` 改名/传值、`to: 'class'` 按声明的有限值表选类、`to: 'style'` 计算样式（数值可指定 `multiply/divide/unit`；间距可指定 `axis: 0` 取水平、`axis: 1` 取垂直，并可用 `fallbackProp` 指定未提供时读取的属性）。`when` 可按某个 prop 的真值输出或隐藏子节点；静态分支在编译时裁掉。自带根 `class/style` 与用户绑定合并；不得为同一属性重复写静态值与映射值。
-- `events` 把公共事件名映射到原生事件名，如 `{ click: 'tap' }`。外层条件、循环、修饰符、事件处理和原生 `v-model` 走已有 WXML/JS 生成链；内联本身不增加 JS/WXS，也不生成注册项。若调用者用了原生表单等功能，依然会生成这些功能通常需要的代码。
+- 节点 `map` 用 `to: 'attr'` 改名/传值（保留布尔类型）、`to: 'class'` 按声明的有限值表选类、`to: 'style'` 设置单个样式值或计算数值样式。数值可指定 `multiply/divide/unit`；间距可指定 `axis: 0` 取水平、`axis: 1` 取垂直，并可用 `fallbackProp` 指定未提供时读取的属性。`text` 把指定 prop 作为纯文本写入节点，不解析标记。`when` 按 prop 真值控制节点，`whenSlot` 按静态插槽是否提供控制节点；静态分支在编译时裁掉。自带根 `class/style` 与用户绑定合并；不得为同一属性重复写静态值与映射值。
+- `events` 把公共事件名映射到根节点的原生事件名，如 `{ click: 'tap' }`。在内联子节点声明 `events` 可把静态事件名绑定到对应子节点而非根；动态分支只由当前渲染的原生节点接收事件。外层条件、循环、修饰符、事件处理和原生 `v-model` 走已有 WXML/JS 生成链；内联本身不增加 JS/WXS，也不生成注册项。若调用者用了原生表单等功能，依然会生成这些功能通常需要的代码。
 - 本组件的 `wxss` 写原生 WXSS，使用 `fmp-ui-*` 命名，只输出到实际使用本组件的页面/组件中，每个 SFC 去重。用户样式跟在库样式之后。公共主题常量在编译时展开；库不要依赖 Vue 主题对象或全局注入。
 
 ### 原生组件（只用于必要的状态/生命周期）
@@ -49,3 +49,15 @@ import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
 `Space` 和 `Flex` 用子元素外边距实现间距，不依赖 flex `gap`。数值按 rpx；可传 `small`（8、4）、`medium`（12、8）、`large`（16、12）或 `:gap="[18, 12]"`（水平、垂直）。`align` 和 `justify` 采用表中 GridRow 相同的值，也接受 `flex-start` 和 `flex-end`。
 
 用 `pnpm exec vitest run tests/e2e/ui-components.test.ts` 验证产物。WXSS 自定义属性、图标、布局和真机样式仍以目标微信基础库及真机效果为准。
+
+## 展示组件
+
+| 组件 | 属性与产物 |
+|---|---|
+| Text | `type`（default/primary/info/success/warning/error）、`strong`、`size`（正数，px）、`color`（覆盖语义色）、`selectable`（原生 `user-select`）、`ellipsis`（单行省略，需有可用宽度）。默认插槽，输出原生 `text`；如需在同一 SFC 区分原生 `<text>` 与库组件，可把库组件导入为 `Text as UiText`。 |
+| Divider | `vertical`、`dashed`、`titlePlacement`（left/center/right，默认 center）。横向时用默认插槽投递标题；竖向时不渲染标题。 |
+| Tag | `type`（同 Text）、`size`（small/medium/large，默认 medium）、`round`、`bordered`（默认 true）、`closable`。默认插槽为标签内容；关闭控件的原生 tap 绑定 `@close`，标签是否移除由调用方控制。需要阻止 tap 冒泡时可写 `@close.stop`。 |
+| Card | `title`、`bordered`（默认 true）、`size`（small/medium/large/huge，默认 medium）。支持默认、`header`、`footer` 静态插槽；`header` 优先于 `title`。 |
+| Cell | `title`、`description`、`bordered`（默认 true）、`url`、`openType`（原生 navigator 的 open-type，默认 navigate）、`disabled`。支持默认、`leading`、`trailing` 静态插槽；可用且有 URL 时以原生 navigator 导航，无 URL 时用 view。禁用时只显示内容，不绑定 `@tap`，也不导航；插槽内部自带的交互仍由调用方控制。 |
+
+用 `pnpm exec vitest run tests/e2e/ui-{text,divider,tag,card,cell}.test.ts` 验证展示组件产物。

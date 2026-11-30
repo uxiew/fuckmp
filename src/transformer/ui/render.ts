@@ -34,11 +34,9 @@ export function renderUiElement(
     warnUi(result, node, `<${node.tag}> 不是已注册的 fuckmp/ui 组件`)
     return ''
   }
-  const renderAttrs = (props: VueTemplateProp[], tag: string, attrs: UiRootAttributes) =>
-    renderRootAttrs(props, tag, attrs, ui.events)
   if (ui.kind === 'inline') {
     if (ui.wxss) (result.uiStyles ??= new Set()).add(ui.wxss)
-    return renderInlineUi(ui, node, context, result, renderChild, renderAttrs)
+    return renderInlineUi(ui, node, context, result, renderChild, renderRootAttrs)
   }
   if (!context.uiInputRoot || [...context.components.keys()].some(name => transformVueTemplateTagName(name) === ui.tag)) {
     warnUi(result, node, `无法注册 <${node.tag}>：缺少输入目录或原生标签 ${ui.tag} 已被使用`)
@@ -51,7 +49,7 @@ export function renderUiElement(
     ...ui,
     kind: 'inline',
     root: { ...ui.root, tag: ui.tag, children: (ui.slots ?? ['default']).map(slot => ({ slot })) }
-  }, node, context, result, renderChild, renderAttrs, true)
+  }, node, context, result, renderChild, renderRootAttrs, true)
 }
 
 function renderInlineUi(
@@ -60,13 +58,20 @@ function renderInlineUi(
   context: TransformContext,
   result: TemplateTransformResult,
   renderChild: RenderChild,
-  renderRootAttrs: (props: VueTemplateProp[], tag: string, attrs: UiRootAttributes) => string,
+  renderAttrs: Parameters<typeof renderUiElement>[4],
   nativeSlots = false
 ): string {
   const rules = definition.props ?? {}
   const bindings = new Map<string, Value>()
   const rest: VueTemplateProp[] = []
+  const routedNames = new Set(childEventNames(definition.root))
+  const routedEvents = new Map<string, VueTemplateProp>()
   for (const prop of element.props) {
+    if (prop.type === 7 && prop.name === 'on' && prop.arg?.type === 4 &&
+        prop.arg.isStatic && routedNames.has(prop.arg.content)) {
+      routedEvents.set(prop.arg.content, prop)
+      continue
+    }
     const key = prop.type === 6 ? prop.name : prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.isStatic
       ? prop.arg.content : undefined
     if (prop.type === 7 && prop.name === 'bind' && !key) {
@@ -87,7 +92,6 @@ function renderInlineUi(
     if (!bindings.has(name) && rule.default !== undefined) bindings.set(name, { literal: rule.default })
   }
   const slots = new Map<string, VueTemplateNode[]>()
-  const renderedSlots = new Map<string, string>()
   const accepted = new Set(slotNames(definition.root))
   for (const child of element.children) {
     const directive = child.type === 1 && child.tag === 'template'
@@ -106,6 +110,7 @@ function renderInlineUi(
   for (const prop of rest) {
     if (prop.type === 7 && prop.name === 'slot') warnUi(result, prop, `<${element.tag}> 请使用 <template #name> 投递插槽`)
   }
+  const renderedSlots = new Map<string, string>()
   return render(definition.root, true)
 
   function addSlot(name: string, children: VueTemplateNode[]) {
@@ -115,6 +120,7 @@ function renderInlineUi(
   }
 
   function render(node: UiNode, root = false): string {
+    if (node.whenSlot && Boolean(slots.get(node.whenSlot.name)?.length) === Boolean(node.whenSlot.not)) return ''
     let attrs = ''
     if (node.when) {
       const value = bindings.get(node.when.prop)
@@ -133,7 +139,9 @@ function renderInlineUi(
       const value = bindings.get(prop)
       if (!value) continue
       if (map.to === 'attr') {
-        attrs += attribute(map.name, 'literal' in value ? escapeAttr(String(value.literal)) : mustache(value.expression))
+        const attrValue = 'expression' in value ? mustache(value.expression)
+          : typeof value.literal === 'boolean' ? mustache(String(value.literal)) : escapeAttr(String(value.literal))
+        attrs += attribute(map.name, attrValue)
       } else if (map.to === 'class') {
         if ('literal' in value) {
           const key = String(value.literal)
@@ -152,13 +160,20 @@ function renderInlineUi(
     }
     const presentation = { className: classes.join(' '), dynamicClass: dynamicClasses.join(" + ' ' + "), style: styles.join('') }
     if (root) {
-      attrs += renderRootAttrs(rest, node.tag, presentation)
+      attrs += renderAttrs(rest, node.tag, presentation, definition.events)
     } else {
       const dynamicClass = presentation.dynamicClass && mustache(presentation.dynamicClass)
       if (presentation.className || dynamicClass) attrs += attribute('class', [presentation.className, dynamicClass].filter(Boolean).join(' '))
       if (presentation.style) attrs += attribute('style', presentation.style)
+      if (node.events) {
+        const props = Object.keys(node.events).flatMap(name => routedEvents.get(name) ?? [])
+        attrs += renderAttrs(props, node.tag, { className: '', dynamicClass: '', style: '' }, node.events)
+      }
     }
-    const children = (node.children ?? []).map(child => {
+    const value = node.text ? bindings.get(node.text) : undefined
+    const text = !value ? '' : 'expression' in value ? mustache(value.expression)
+      : escapeAttr(String(value.literal)).replace(/>/g, '&gt;').replace(/\{/g, '&#123;')
+    const children = text + (node.children ?? []).map(child => {
       if (!('slot' in child)) return render(child)
       let wxml = renderedSlots.get(child.slot)
       if (wxml === undefined) {
@@ -172,6 +187,11 @@ function renderInlineUi(
     return isVueTemplateSelfClosingTag(node.tag, children)
       ? `<${node.tag}${attrs} />` : `<${node.tag}${attrs}>${children}</${node.tag}>`
   }
+}
+
+function childEventNames(node: UiNode): string[] {
+  return (node.children ?? []).flatMap(child => 'slot' in child
+    ? [] : [...Object.keys(child.events ?? {}), ...childEventNames(child)])
 }
 
 function slotNames(node: UiNode): string[] {
@@ -270,7 +290,9 @@ function renderStyle(map: Extract<UiMapping, { to: 'style' }>, value: Value, rul
     return mustache(`(${numeric} * ${multiply} / ${divide})`) + unit
   }
   if ('literal' in value) {
-    return typeof value.literal === 'number' ? `${value.literal * multiply / divide}${unit}` : undefined
+    if (typeof value.literal === 'number') return `${value.literal * multiply / divide}${unit}`
+    if (typeof value.literal === 'string' && !/[;{}]/.test(value.literal)) return escapeAttr(value.literal)
+    return undefined
   }
   const expression = multiply === 1 && divide === 1 ? value.expression : `(${value.expression} * ${multiply} / ${divide})`
   return mustache(expression) + unit

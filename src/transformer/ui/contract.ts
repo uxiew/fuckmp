@@ -20,6 +20,9 @@ export interface UiNode {
   attrs?: Readonly<Record<string, string>>
   map?: readonly UiMapping[]
   when?: { prop: string; not?: boolean }
+  whenSlot?: { name: string; not?: boolean }
+  text?: string
+  events?: Readonly<Record<string, string>>
   children?: readonly (UiNode | { slot: string })[]
 }
 

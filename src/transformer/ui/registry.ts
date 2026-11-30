@@ -2,6 +2,11 @@ import type { File } from '@babel/types'
 import type { TransformContext } from '@/types/index.js'
 import { toKebabCase } from '../vue-template-node-basic-utils.js'
 import { UI_IMPORT, type UiComponent } from './contract.js'
+import { text } from './components/text.js'
+import { divider } from './components/divider.js'
+import { tag } from './components/tag.js'
+import { card } from './components/card.js'
+import { cell } from './components/cell.js'
 import { gridRow } from './components/grid-row.js'
 import { gridCol } from './components/grid-col.js'
 import { icon } from './components/icon.js'
@@ -14,6 +19,11 @@ import { layoutFooter } from './components/layout-footer.js'
 import { layoutSider } from './components/layout-sider.js'
 
 const components: ReadonlyMap<string, UiComponent> = new Map<string, UiComponent>([
+  ['Text', text],
+  ['Divider', divider],
+  ['Tag', tag],
+  ['Card', card],
+  ['Cell', cell],
   ['GridRow', gridRow],
   ['GridCol', gridCol],
   ['Icon', icon],
