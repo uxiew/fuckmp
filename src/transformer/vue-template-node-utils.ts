@@ -8,6 +8,7 @@ import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateEleme
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
 import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
+import type { UiRootAttributes } from './ui/render.js'
 import type { TransformContext } from '@/types/index.js'
 import { applyPropAccessMappingsToTemplate } from './prop-access-mapping.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
@@ -245,13 +246,17 @@ export function transformVueTemplateVModel(
   elementType?: string,
   modelArg?: string,
   target: NativeModelHandler['target'] = 'ref',
-  indexed?: { segments: Array<string | number>; indices: string[] }
+  indexed?: { segments: Array<string | number>; indices: string[] },
+  write?: UiRootAttributes['modelWrite']
 ): string[] {
-  const custom = isCustomComponentTag(elementType)
+  const custom = !write && isCustomComponentTag(elementType)
   let handlerPrefix = '_handleInput'
   let eventType = modifiers.includes('lazy') ? 'bindblur' : 'bindinput'
 
-  if (custom) {
+  if (write) {
+    handlerPrefix = '_handleUiModel'
+    eventType = `bind:${write.event}`
+  } else if (custom) {
     handlerPrefix = '_handleUpdate'
   } else if (elementType === 'radio-group') {
     handlerPrefix = '_handleRadio'
@@ -271,13 +276,13 @@ export function transformVueTemplateVModel(
   }
 
   const binding = { path: expression, target, detailValue: !custom, ...(indexed && { indexedSegments: indexed.segments }),
-    trim: modifiers.includes('trim'), number: modifiers.includes('number') }
+    trim: modifiers.includes('trim'), number: modifiers.includes('number'), ...(write && { uiValue: write.value }) }
   const handlers = result.modelHandlers ??= new Map()
   const base = `${handlerPrefix}_${expression.replace(/[^\w$]/g, '_')}`
   let inputHandler = base
   for (let suffix = 2; result.eventHandlers.has(inputHandler); suffix++) {
     const existing = handlers.get(inputHandler)
-    if (!indexed && existing && !existing.indexedSegments && existing.path === binding.path && existing.target === target &&
+    if (!write && !indexed && existing && !existing.uiValue && !existing.indexedSegments && existing.path === binding.path && existing.target === target &&
       existing.detailValue === binding.detailValue && existing.trim === binding.trim &&
       existing.number === binding.number) break
     inputHandler = `${base}_${suffix}`
@@ -288,10 +293,15 @@ export function transformVueTemplateVModel(
   result.eventHandlers.set(inputHandler, inputHandler)
 
   return [
-    renderVueTemplateModelValue(expression, elementType),
+    ...(write ? [...renderUiModelValue(expression, write), ...(write.dataAttr ? [write.dataAttr] : [])]
+      : [renderVueTemplateModelValue(expression, elementType)]),
     `${eventType}="${inputHandler}"`,
     ...indexAttrs
   ]
+}
+
+export function renderUiModelValue(expression: string, { attribute }: NonNullable<UiRootAttributes['modelWrite']>): string[] {
+  return attribute ? [`${attribute}="{{${expression.replace(/"/g, '&quot;')}}}"`] : []
 }
 
 export function renderVueTemplateModelValue(expression: string, elementType?: string, modelArg?: string): string {

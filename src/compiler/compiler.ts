@@ -24,6 +24,7 @@ import { parseAndTransformSfcSections, type CompilerTransformPipelineResult } fr
 import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
+import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
 import {
   createCompilerWatchHandlers,
   createVueFileWatchOptions,
@@ -141,6 +142,7 @@ export class Vue3MiniprogramCompiler {
 
       // 解析和转换各个部分
       const results = await this.parseAndTransform(parseResult, context)
+      pruneMissingImplicitComponents(results.template, context, this.configManager.getOptions().input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [

@@ -68,6 +68,6 @@ export function readGroupChecked(wxml: string, data: Record<string, unknown>, op
   return runInNewContext(`(${checked.slice(2, -2)})`, {
     ...data,
     ...(wxs && { [wxs[1]!]: scope.module.exports }),
-    [block.getAttribute('wx:for-item')!]: runInNewContext(forExpression.slice(2, -2), data)[0]
+    [block.getAttribute('wx:for-item')!]: runInNewContext(`(${forExpression.slice(2, -2)})`, data)[0]
   })
 }

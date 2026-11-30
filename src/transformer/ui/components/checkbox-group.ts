@@ -2,6 +2,7 @@ import type { InlineUiComponent } from '../contract.js'
 
 export const checkboxGroup = {
   kind: 'inline',
+  selection: { channel: 'checkbox', modelProp: 'modelValue', match: 'includes' },
   props: {
     modelValue: { type: 'string-array' }
   },

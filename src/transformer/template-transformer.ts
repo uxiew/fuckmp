@@ -48,6 +48,8 @@ export interface TemplateTransformResult {
   uiWarnings?: Array<{ message: string; line: number }>
   uiStyles?: Set<string>
   uiCheckboxModule?: string
+  uiSlotTemplates?: string[]
+  implicitComponentLines?: Map<string, number>
   uiNativeComponents?: Map<string, string>
 }
 
@@ -56,6 +58,7 @@ export interface NativeModelHandler {
   indexedSegments?: Array<string | number>
   target: 'ref' | 'reactive' | 'computed' | 'model'
   detailValue: boolean
+  uiValue?: { kind: 'prop' | 'indexInto' } | { kind: 'constant'; value: import('./ui/contract.js').UiValue | null }
   trim: boolean
   number: boolean
 }

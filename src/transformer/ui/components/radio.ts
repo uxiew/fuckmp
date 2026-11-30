@@ -2,6 +2,7 @@ import type { InlineUiComponent } from '../contract.js'
 
 export const radio = {
   kind: 'inline',
+  selectionItem: { channel: 'radio', valueProp: 'value', stateProp: 'checked' },
   props: {
     value: { type: 'string' },
     checked: { type: 'boolean' },
@@ -15,6 +16,7 @@ export const radio = {
       { prop: 'checked', to: 'attr', name: 'checked' },
       { prop: 'disabled', to: 'attr', name: 'disabled' },
       { prop: 'color', to: 'attr', name: 'color' }
-    ]
+    ],
+    children: [{ slot: 'default' }]
   }
 } satisfies InlineUiComponent

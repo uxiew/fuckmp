@@ -21,13 +21,14 @@ import {
   transformVueTemplateTextNode,
   transformVueTemplateTagName,
   transformVueTemplateVModel,
+  renderUiModelValue,
   renderVueTemplateModelValue
 } from './vue-template-node-utils.js'
 import { createModelLoop, isLoopAlias, resolveIndexedModel, type ModelLoop } from './vue-template-model-path.js'
 import { isCustomComponentTag, nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
 import { renderUiElement, type UiRootAttributes } from './ui/render.js'
-import { collectInlineUiEvents } from './ui/events.js'
+import { collectInlineUiEvents, resolveUiEventKey } from './ui/events.js'
 import type { UiSelection } from './ui/group-selection.js'
 
 /**
@@ -249,7 +250,7 @@ export function transformVueTemplateElementProps(
   let dynamicClass = ''
   let staticStyle = ''
   let dynamicStyle = ''
-  const uiEvents = uiAttrs && eventMap && !isCustomComponentTag(tagName) ? collectInlineUiEvents() : undefined
+  const uiEvents = uiAttrs && (uiAttrs.modelWrite || eventMap && !isCustomComponentTag(tagName)) ? collectInlineUiEvents() : undefined
 
   props.forEach(prop => {
     if (prop.type === 6) {
@@ -281,9 +282,9 @@ export function transformVueTemplateElementProps(
         return
       }
 
-      const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops, eventMap)
+      const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops, eventMap, uiAttrs?.modelWrite)
       if (uiEvents && transformed && (prop.name === 'on' || prop.name === 'model')) {
-        const detailValue = prop.name === 'on' && resolveStaticDirectiveArgument(prop.arg) === 'update:modelValue' &&
+        const detailValue = prop.name === 'on' && resolveUiEventKey(eventMap, resolveStaticDirectiveArgument(prop.arg) ?? '') === 'update:modelValue' &&
           !!eventMap?.['update:modelValue']
         attrs.push(...uiEvents.add(Array.isArray(transformed) ? transformed : [transformed], prop.name === 'model', detailValue))
         return
@@ -326,7 +327,8 @@ export function transformVueTemplateDirective(
   context: TransformContext,
   tagName?: string,
   loops: readonly ModelLoop[] = [],
-  eventMap?: Readonly<Record<string, string>>
+  eventMap?: Readonly<Record<string, string>>,
+  write?: UiRootAttributes['modelWrite']
 ): string | string[] | null {
   const name = directive.name
   const arg = resolveStaticDirectiveArgument(directive.arg)
@@ -362,10 +364,11 @@ export function transformVueTemplateDirective(
         recordUnsupportedTemplateFeatures(context, ...unsupported.map((modifier: string) => `v-on.${modifier}`))
         return null
       }
+      const key = resolveUiEventKey(eventMap, arg)
       const handler = extractVueTemplateExpression(directive.exp?.loc?.source ?? directive.exp, context)
       const nativeHandler = resolveNativeEventHandler(handler, context)
       return nativeHandler
-        ? transformVueTemplateEventHandler(eventMap && Object.hasOwn(eventMap, arg) ? eventMap[arg]! : mapVueTemplateEventName(arg), nativeHandler, result, modifiers, isCustomComponentTag(tagName))
+        ? transformVueTemplateEventHandler(eventMap && Object.hasOwn(eventMap, key) ? eventMap[key]! : mapVueTemplateEventName(arg), nativeHandler, result, modifiers, isCustomComponentTag(tagName))
         : null
     }
 
@@ -386,27 +389,27 @@ export function transformVueTemplateDirective(
 
     case 'model': {
       const modifiers = (directive.modifiers || []).map(readModifier)
-      const custom = isCustomComponentTag(tagName)
+      const custom = !write && isCustomComponentTag(tagName)
       const textInput = tagName === 'input' || tagName === 'textarea'
-      if (!custom && !textInput && !nativeChangeModelTags.has(tagName ?? '')) {
+      if (!write && !custom && !textInput && !nativeChangeModelTags.has(tagName ?? '')) {
         return warnModel(result, directive, `不支持标签 <${tagName}>`)
       }
       if ((!custom && arg) || modifiers.some(modifier => !['trim', 'number'].includes(modifier) &&
         !(textInput && modifier === 'lazy'))) {
         warnModel(result, directive, '不支持此参数或修饰符')
-        return exp && exp !== 'null' && !arg ? renderVueTemplateModelValue(exp, tagName) : null
+        return exp && exp !== 'null' && !arg ? (write ? renderUiModelValue(exp, write) : renderVueTemplateModelValue(exp, tagName)) : null
       }
       if (custom && arg && !/^[\w-]+$/.test(arg)) return warnModel(result, directive, '不支持此参数')
       const raw = directive.exp?.loc?.source ?? getSimpleVueExpression(directive.exp) ?? ''
       const rawRoot = raw.trim().match(/^[a-zA-Z_$][\w$]*/)?.[0]
       const target = rawRoot && !isLoopAlias(rawRoot, loops) ? resolveModelTarget(exp, context) : undefined
       const indexed = loops.length ? resolveIndexedModel(exp, loops, context) : undefined
-      if (indexed) return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, indexed.target, indexed)
+      if (indexed) return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, indexed.target, indexed, write)
       if (!target) {
         warnModel(result, directive, '目标不是可写的原生数据路径')
-        return exp && exp !== 'null' ? renderVueTemplateModelValue(exp, tagName, arg) : null
+        return exp && exp !== 'null' ? (write ? renderUiModelValue(exp, write) : renderVueTemplateModelValue(exp, tagName, arg)) : null
       }
-      return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, target)
+      return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, target, undefined, write)
     }
 
     case 'html':

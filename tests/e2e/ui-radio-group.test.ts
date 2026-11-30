@@ -26,6 +26,7 @@ function pick() { selected.value = '甲'; return selected.value }
     expect(wxml).toMatch(/<radio[^>]*value="甲"/)
     expect(wxml).toContain('value="{{selected}}"')
     expect(wxml).toContain('value="甲"')
+    expect(wxml).toMatch(/checked="{{__fmpUiSelected\d+\.value === '甲'}}"/)
     expect(wxml.match(/(?:bind|catch):?change=/g)).toHaveLength(1)
     expect(warnings).toContainEqual(expect.objectContaining({ file: path, line: 19, message: expect.stringContaining(' 的 model-value') }))
     expect(readGroupChecked(wxml, instance.viewData, '#a')).toBe(false)

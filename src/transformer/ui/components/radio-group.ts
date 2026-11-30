@@ -2,6 +2,7 @@ import type { InlineUiComponent } from '../contract.js'
 
 export const radioGroup = {
   kind: 'inline',
+  selection: { channel: 'radio', modelProp: 'modelValue', match: 'equals' },
   props: {
     modelValue: { type: 'string' }
   },

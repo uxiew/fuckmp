@@ -14,7 +14,7 @@ function update(value) { emitted.value = value }
 function change(event) { native.value = event.type }
 function pick() { selected.value = ['甲']; return selected.value }
 `, `<view>
-  <CheckboxGroup id="model" v-model="selected" @change="change" @update:modelValue="update">
+  <CheckboxGroup id="model" v-model="selected" @change="change" @update:model-value="update">
     <Checkbox id="a" value="甲" />
     <Checkbox id="b" value="乙" />
   </CheckboxGroup>
@@ -25,6 +25,8 @@ function pick() { selected.value = ['甲']; return selected.value }
     expect(wxml).toMatch(/<checkbox-group[^>]*id="model"/)
     expect(wxml).toMatch(/<checkbox[^>]*value="甲"/)
     expect(wxml).toContain('value="{{selected}}"')
+    expect(wxml).toMatch(/\.contains\(__fmpUiSelected\d+\.value, '甲'\)/)
+    expect(wxml).toContain('wx:key="key"')
     expect(wxml).toContain('value="{{[&quot;甲&quot;,&quot;乙&quot;]}}"')
     expect(wxml.match(/(?:bind|catch):?change=/g)).toHaveLength(1)
     expect(warnings).toContainEqual(expect.objectContaining({ file: path, line: 19, message: expect.stringContaining(' 的 model-value') }))

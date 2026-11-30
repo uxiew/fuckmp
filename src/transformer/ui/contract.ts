@@ -36,6 +36,13 @@ interface UiBase {
 export interface InlineUiComponent extends UiBase {
   kind: 'inline'
   root: UiNode
+  selection?: { channel: string; modelProp: string; match: 'equals' | 'includes' }
+  selectionItem?: { channel: string; valueProp: string; stateProp: string }
+  modelWrite?: {
+    event: string
+    attribute?: string
+    source: { prop: string } | { constant: UiValue | null } | { indexInto: string }
+  }
 }
 
 export interface NativeUiComponent extends UiBase {

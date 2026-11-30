@@ -13,7 +13,7 @@ import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
 </template>
 ```
 
-`fuckmp/ui` 是编译器识别的虚拟入口，不是小程序运行时模块。只支持值的具名导入（可以用 `as` 改名）；模板里用导入名或对应的 kebab-case。没有该导入时不会启用库组件，同名项目组件走普通 SFC 解析。不要在脚本逻辑中把这些导入当作函数或对象调用。只在 Vue 模板 AST 路径展开；若退回字符串转换，编译器会提示。
+`fuckmp/ui` 是编译器识别的虚拟入口，不是小程序运行时模块。只支持值的具名导入（可以用 `as` 改名）；模板里用导入名或对应的 kebab-case。与微信原生标签相同的拼写始终保留为原生标签（例如 `<button>`、`<checkbox-group>`）；此时请使用 `<Button>`、`<CheckboxGroup>` 或不冲突的别名。没有该导入时不会启用库组件，同名项目组件走普通 SFC 解析。不要在脚本逻辑中把这些导入当作函数或对象调用。只在 Vue 模板 AST 路径展开；若退回字符串转换，编译器会提示。
 
 ## 新增一个组件
 
@@ -28,6 +28,9 @@ import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
 - 节点 `map` 用 `to: 'attr'` 改名/传值（保留布尔类型）、`to: 'class'` 按声明的有限值表选类、`to: 'style'` 设置单个样式值或计算数值样式。数值可指定 `multiply/divide/unit`；间距可指定 `axis: 0` 取水平、`axis: 1` 取垂直，并可用 `fallbackProp` 指定未提供时读取的属性。`text` 把指定 prop 作为纯文本写入节点，不解析标记。`when` 按 prop 真值控制节点，`whenSlot` 按静态插槽是否提供控制节点；静态分支在编译时裁掉。自带根 `class/style` 与用户绑定合并；不得为同一属性重复写静态值与映射值。
 - `events` 把公共事件名映射到根节点的原生事件名，如 `{ click: 'tap' }`。在内联子节点声明 `events` 可把静态事件名绑定到对应子节点而非根；动态分支只由当前渲染的原生节点接收事件。外层条件、循环、修饰符、事件处理和原生 `v-model` 走已有 WXML/JS 生成链；纯布局和展示的内联展开不增加 JS/WXS，内联组件不生成注册项。原生表单按需生成模型写回及模板辅助代码。
 - 本组件的 `wxss` 写原生 WXSS，使用 `fmp-ui-*` 命名，只输出到实际使用本组件的页面/组件中，每个 SFC 去重。用户样式跟在库样式之后。公共主题常量在编译时展开；库不要依赖 Vue 主题对象或全局注入。
+- 父级 `selection` 声明 `channel`、模型属性 `modelProp` 以及等值或数组成员比较（`equals` / `includes`）；同一 `channel` 的 `selectionItem` 声明取值属性 `valueProp` 与被驱动属性 `stateProp`。该规则只应用于编译可见的内联内容。
+- 动态分支共享的纯原生插槽内容可复用为一个 WXML 模板。含自定义组件或不能静态解析绑定的插槽保留原展开方式，避免改变原生插槽和注入的作用域。
+- 内联根节点的 `modelWrite` 为普通 `v-model` 指定原生事件 `event`、可选的单向绑定属性 `attribute` 和写回源 `source`：`{ prop }` 取调用方属性，`{ constant }` 写入常量，`{ indexInto }` 用 `event.detail.value` 索引指定的数组属性（无效索引不写入）。未设置时继续使用原生表单写回。
 
 ### 原生组件（只用于必要的状态/生命周期）
 

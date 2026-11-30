@@ -1,6 +1,14 @@
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '../template-transformer.js'
 
+export function camelizeUiName(name: string): string {
+  return name.replace(/-([a-z])/g, (_, char: string) => char.toUpperCase())
+}
+
+export function resolveUiEventKey(events: Readonly<Record<string, string>> | undefined, name: string): string {
+  return events && !Object.hasOwn(events, name) ? camelizeUiName(name) : name
+}
+
 interface Listener {
   prefix: string
   method: string

@@ -2,11 +2,13 @@ import { parseExpression } from '@babel/parser'
 import { resolve } from 'node:path'
 import type { VueTemplateElement, VueTemplateNode, VueTemplateProp } from '@/parser/vue-template-ast.js'
 import type { TransformContext } from '@/types/index.js'
-import type { TemplateTransformResult } from '../template-transformer.js'
+import type { NativeModelHandler, TemplateTransformResult } from '../template-transformer.js'
 import { extractVueTemplateExpression, extractWxmlTemplateExpression, isVueTemplateSelfClosingTag, transformVueTemplateTagName } from '../vue-template-node-utils.js'
 import type { InlineUiComponent, UiMapping, UiNode, UiProp, UiSpacingPair, UiValue } from './contract.js'
 import { resolveUiTag } from './registry.js'
 import { selectionChecked, type UiSelection } from './group-selection.js'
+import { camelizeUiName } from './events.js'
+import { reuseRenderedSlots } from './slot-templates.js'
 
 type Value = { literal: UiValue | UiSpacingPair } | { expression: string }
 type Position = Pick<VueTemplateProp, 'loc'> | VueTemplateElement
@@ -15,6 +17,7 @@ export interface UiRootAttributes {
   className: string
   dynamicClass: string
   style: string
+  modelWrite?: { event: string; attribute?: string; value: NonNullable<NativeModelHandler['uiValue']>; dataAttr?: string }
 }
 
 function warnUi(result: TemplateTransformResult, node: Position, message: string): void {
@@ -69,12 +72,12 @@ function renderInlineUi(
   const rest: VueTemplateProp[] = []
   const routedNames = new Set(childEventNames(definition.root))
   const routedEvents = new Map<string, VueTemplateProp>()
-  const model = definition.events?.['update:modelValue'] &&
+  const model = (definition.events?.['update:modelValue'] || definition.modelWrite) &&
     element.props.find(prop => prop.type === 7 && prop.name === 'model' && !prop.arg)
   for (const prop of element.props) {
     if (prop.type === 7 && prop.name === 'on' && prop.arg?.type === 4 &&
-        prop.arg.isStatic && routedNames.has(prop.arg.content)) {
-      routedEvents.set(prop.arg.content, prop)
+        prop.arg.isStatic && (routedNames.has(prop.arg.content) || routedNames.has(camelizeUiName(prop.arg.content)))) {
+      routedEvents.set(routedNames.has(prop.arg.content) ? prop.arg.content : camelizeUiName(prop.arg.content), prop)
       continue
     }
     const key = prop.type === 6 ? prop.name : prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.isStatic
@@ -83,7 +86,7 @@ function renderInlineUi(
       warnUi(result, prop, `<${element.tag}> 不支持动态属性名或对象展开`)
       continue
     }
-    const name = key?.replace(/-([a-z])/g, (_, char: string) => char.toUpperCase())
+    const name = key && camelizeUiName(key)
     const rule = name && Object.hasOwn(rules, name) ? rules[name] : undefined
     if (!name || !rule) {
       rest.push(prop)
@@ -97,20 +100,20 @@ function renderInlineUi(
   for (const [name, rule] of Object.entries(rules)) {
     if (!bindings.has(name) && rule.default !== undefined) bindings.set(name, { literal: rule.default })
   }
-  const groupTag = definition.root.tag
-  const groupControl = groupTag === 'checkbox-group' ? 'checkbox' : groupTag === 'radio-group' ? 'radio' : null
-  const bound = bindings.get('modelValue')
-  const groupValue = !groupControl ? undefined : model && model.type === 7
+  const group = definition.selection
+  const item = definition.selectionItem
+  const bound = group && bindings.get(group.modelProp)
+  const groupValue = !group ? undefined : group.modelProp === 'modelValue' && model && model.type === 7
     ? extractWxmlTemplateExpression(model.exp, context)
-    : bound && ('expression' in bound ? bound.expression : JSON.stringify(bound.literal))
+    : bound && valueExpression(bound)
   const alias = `__fmpUiSelected${element.loc.start.offset}`
-  const childSelection: UiSelection | null = groupControl
-    ? (groupValue && groupValue !== 'null' ? { control: groupControl, expression: alias } : null)
+  const childSelection: UiSelection | null = group
+    ? (groupValue && groupValue !== 'null' ? { ...group, expression: alias + '.value' } : null)
     : selection
-  if (selection && groupTag === selection.control) {
-    const value = bindings.get('value')
-    const expression = value && 'expression' in value ? value.expression : JSON.stringify(value?.literal ?? '')
-    bindings.set('checked', { expression: selectionChecked(selection, expression, result, context) })
+  if (selection && item?.channel === selection.channel) {
+    const value = bindings.get(item.valueProp)
+    const expression = value ? valueExpression(value) : quote('')
+    bindings.set(item.stateProp, { expression: selectionChecked(selection, expression, result, context) })
   }
   const slots = new Map<string, VueTemplateNode[]>()
   const accepted = new Set(slotNames(definition.root))
@@ -131,8 +134,8 @@ function renderInlineUi(
   for (const prop of rest) {
     if (prop.type === 7 && prop.name === 'slot') warnUi(result, prop, `<${element.tag}> 请使用 <template #name> 投递插槽`)
   }
-  const renderedSlots = new Map<string, string>()
-  return render(definition.root, true)
+  const renderedSlots = new Map<string, { content: string; marker: string }>()
+  return reuseRenderedSlots(render(definition.root, true), renderedSlots.values(), result, context)
 
   function addSlot(name: string, children: VueTemplateNode[]) {
     const existing = slots.get(name)
@@ -179,7 +182,8 @@ function renderInlineUi(
     }
     const presentation = { className: classes.join(' '), dynamicClass: dynamicClasses.join(" + ' ' + "), style: styles.join('') }
     if (root) {
-      attrs += renderAttrs(rest, node.tag, presentation, definition.events)
+      const modelWrite = definition.modelWrite && resolveModelWrite(definition.modelWrite, bindings)
+      attrs += renderAttrs(rest, node.tag, modelWrite ? { ...presentation, modelWrite } : presentation, definition.events)
     } else {
       const dynamicClass = presentation.dynamicClass && mustache(presentation.dynamicClass)
       if (presentation.className || dynamicClass) attrs += attribute('class', [presentation.className, dynamicClass].filter(Boolean).join(' '))
@@ -194,21 +198,35 @@ function renderInlineUi(
       : escapeAttr(String(value.literal)).replace(/>/g, '&gt;').replace(/\{/g, '&#123;')
     const children = text + (node.children ?? []).map(child => {
       if (!('slot' in child)) return render(child)
-      let wxml = renderedSlots.get(child.slot)
-      if (wxml === undefined) {
-        wxml = (slots.get(child.slot) ?? []).map(value => renderChild(value, childSelection)).join('')
-        renderedSlots.set(child.slot, wxml)
+      let slot = renderedSlots.get(child.slot)
+      if (!slot) {
+        slot = {
+          content: (slots.get(child.slot) ?? []).map(value => renderChild(value, childSelection)).join(''),
+          marker: `<!--fmpUiSlot${element.loc.start.offset}_${renderedSlots.size}-->`
+        }
+        renderedSlots.set(child.slot, slot)
       }
-      return nativeSlots && child.slot !== 'default' && wxml
-        ? `<view slot="${child.slot}">${wxml}</view>`
-        : wxml
+      return nativeSlots && child.slot !== 'default' && slot.content
+        ? `<view slot="${child.slot}">${slot.marker}</view>`
+        : slot.content ? slot.marker : ''
     }).join('')
-    const content = root && groupControl && groupValue && children.includes(alias)
-      ? `<block wx:for="${mustache(`[${groupValue}]`)}" wx:for-item="${alias}" wx:for-index="${alias}Index">${children}</block>`
+    const content = root && group && groupValue && [...renderedSlots.values()].some(slot => slot.content.includes(alias))
+      ? `<block wx:for="${mustache(`[{key: 0, value: ${groupValue}}]`)}" wx:for-item="${alias}" wx:for-index="${alias}Index" wx:key="key">${children}</block>`
       : children
     return isVueTemplateSelfClosingTag(node.tag, content)
       ? `<${node.tag}${attrs} />` : `<${node.tag}${attrs}>${content}</${node.tag}>`
   }
+}
+
+function resolveModelWrite(
+  { event, attribute: attr, source }: NonNullable<InlineUiComponent['modelWrite']>,
+  bindings: ReadonlyMap<string, Value>
+): UiRootAttributes['modelWrite'] {
+  const base = attr ? { event, attribute: attr } : { event }
+  if ('constant' in source) return { ...base, value: { kind: 'constant', value: source.constant } }
+  const bound = bindings.get('prop' in source ? source.prop : source.indexInto)
+  const dataAttr = bound && attribute('data-fmp-ui-model-value', mustache(valueExpression(bound))).trimStart()
+  return { ...base, value: { kind: 'prop' in source ? 'prop' : 'indexInto' }, ...(dataAttr && { dataAttr }) }
 }
 
 function childEventNames(node: UiNode): string[] {
@@ -333,7 +351,15 @@ function renderStyle(map: Extract<UiMapping, { to: 'style' }>, value: Value, rul
 }
 
 function quote(value: string): string {
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n')}'`
+}
+
+function valueExpression(value: Value): string {
+  if ('expression' in value) return value.expression
+  const literal = value.literal
+  if (typeof literal === 'string') return quote(literal)
+  if (typeof literal === 'object') return `[${literal.map(item => typeof item === 'string' ? quote(item) : item).join(',')}]`
+  return String(literal)
 }
 
 function mustache(expression: string): string {

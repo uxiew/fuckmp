@@ -1,15 +1,17 @@
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '../template-transformer.js'
+import type { InlineUiComponent } from './contract.js'
 
 export interface UiSelection {
-  control: 'checkbox' | 'radio'
+  channel: string
+  match: NonNullable<InlineUiComponent['selection']>['match']
   expression: string
 }
 
 export function selectionChecked(
   selection: UiSelection, value: string, result: TemplateTransformResult, context: TransformContext
 ): string {
-  if (selection.control === 'radio') return `${selection.expression} === ${value}`
+  if (selection.match === 'equals') return `${selection.expression} === ${value}`
   const modules = context.templateWxsModules
   let module = result.uiCheckboxModule
   if (!module) {

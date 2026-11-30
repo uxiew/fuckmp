@@ -7,6 +7,8 @@ import { expect, it, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import type { File } from '@babel/types'
 import type { UiComponent } from '@/transformer/ui/contract.js'
+import { withUiForm } from '../helpers/ui-form.js'
+import { dispatchWeChatEvent, flushWeChatWatchers } from '../helpers/native-wechat.js'
 
 vi.mock('@/transformer/ui/registry.js', async importOriginal => {
   const actual = await importOriginal<typeof import('@/transformer/ui/registry.js')>()
@@ -17,6 +19,23 @@ vi.mock('@/transformer/ui/registry.js', async importOriginal => {
         { tag: 'view', className: 'fmp-ui-heading', children: [{ slot: 'heading' }] },
         { slot: 'default' }
       ] }
+    },
+    Choose: {
+      kind: 'inline',
+      props: { choice: { type: 'string' } },
+      root: { tag: 'view' },
+      modelWrite: { event: 'tap', source: { prop: 'choice' } }
+    },
+    Dismiss: {
+      kind: 'inline',
+      root: { tag: 'view' },
+      modelWrite: { event: 'tap', source: { constant: false } }
+    },
+    ChooseIndex: {
+      kind: 'inline',
+      props: { choices: { type: 'string-array' } },
+      root: { tag: 'picker' },
+      modelWrite: { event: 'change', source: { indexInto: 'choices' } }
     },
     Stateful: {
       kind: 'native',
@@ -43,6 +62,32 @@ vi.mock('@/transformer/ui/registry.js', async importOriginal => {
       return bindings
     }
   }
+})
+
+it.each(['Page', 'Component'] as const)('%s：内联契约声明属性值、常量和索引转换写回', async register => {
+  await withUiForm(register, `
+import { ref } from 'vue'
+import { Choose, Dismiss, ChooseIndex } from 'fuckmp/ui'
+const rows = ref([{ id: 1, choice: 'B', picked: '' }])
+const open = ref(true)
+const choices = ref(['A', 'B'])
+const chosen = ref('')
+const observed = ref('')
+function inspect() { observed.value = rows.value[0].picked }
+`, `<view>
+  <Choose v-for="(row, i) in rows" :key="row.id" id="prop" :choice="row.choice" v-model="row.picked" @tap="inspect" />
+  <Dismiss id="constant" v-model="open" />
+  <ChooseIndex id="index" :choices="choices" v-model="chosen" />
+</view>`, async ({ wxml, instance, warnings }) => {
+    expect(warnings).toEqual([])
+    dispatchWeChatEvent(instance, wxml, '#prop', 'tap', undefined, { row: instance.data.rows[0], i: 0 })
+    dispatchWeChatEvent(instance, wxml, '#constant', 'tap')
+    dispatchWeChatEvent(instance, wxml, '#index', 'change', { value: '1' })
+    dispatchWeChatEvent(instance, wxml, '#index', 'change', { value: '2' })
+    await flushWeChatWatchers()
+    expect(instance.viewData).toMatchObject({ rows: [{ picked: 'B' }], observed: 'B', open: false, chosen: 'B' })
+    expect(instance.viewData).toEqual(instance.data)
+  })
 })
 
 it('内联媒体列表在 Page/Component 中按需生成 WXML/WXSS，不增加 JS、WXS 或组件注册', async () => {
@@ -162,6 +207,20 @@ function change(value) {}
     expect(wxml).toContain('<view slot="heading"><text>Native heading</text></view>')
     expect(JSON.parse(await read('ui', page, 'json')).usingComponents).toEqual({ 'fmp-ui-stateful': '../../components/Stateful' })
     expect(await read('ui', 'components/Stateful', 'js')).toContain('Component(')
+  })
+})
+
+it('只为存在的隐式组件注册 usingComponents，缺失的 PascalCase 组件给出定位', async () => {
+  await usingProject(async ({ compile, read }) => {
+    const page = 'pages/index/index'
+    const warnings = await compile('ui', {
+      'components/Existing': '<template><view /></template>',
+      [page]: '<template>\n<view><Existing /><Space /><Button /></view>\n</template>'
+    })
+    expect(warnings).toEqual(['Space', 'Button'].map(tag => expect.objectContaining({
+      line: 2, message: expect.stringContaining(`<${tag}>`)
+    })))
+    expect(JSON.parse(await read('ui', page, 'json')).usingComponents).toEqual({ existing: '../../components/Existing' })
   })
 })
 

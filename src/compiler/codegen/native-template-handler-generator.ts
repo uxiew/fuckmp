@@ -11,14 +11,23 @@ import type { TransformContext } from '@/types/compiler.js'
 export function generateNativeTemplateHandlers(templateResult?: TemplateTransformResult): Record<string, string> {
   const handlers: Record<string, string> = Object.fromEntries(templateResult?.inlineUiEventHandlers ?? [])
 
-  templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number, indexedSegments }, handlerName) => {
+  templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number, indexedSegments, uiValue }, handlerName) => {
     const [root, ...segments] = path.split('.')
     const write = indexedSegments ? generateIndexedModelWrite(indexedSegments, target) : target === 'model'
       ? `this.setData({ ${path}: value })
     this.triggerEvent('update:${path}', value)`
       : `this.${target === 'reactive' ? path : [root, 'value', ...segments].join('.')} = value`
-    handlers[handlerName] = `function(event) {
-    ${trim || number ? 'let' : 'const'} value = event.detail${detailValue ? '.value' : ''}${trim ? `
+    const dataset = 'event.currentTarget?.dataset?.fmpUiModelValue'
+    const value = uiValue?.kind === 'constant' ? JSON.stringify(uiValue.value) : uiValue?.kind === 'prop' ? dataset
+      : uiValue?.kind === 'indexInto' ? 'values[index]' : `event.detail${detailValue ? '.value' : ''}`
+    handlers[handlerName] = `function(event) {${uiValue?.kind === 'indexInto' ? `
+    const values = ${dataset}
+    const rawIndex = event.detail?.value
+    if (typeof rawIndex !== 'number' && (typeof rawIndex !== 'string' || !/^\\d+$/.test(rawIndex))) return
+    const index = Number(rawIndex)
+    if (!Array.isArray(values) || !Number.isInteger(index) || index < 0 || index >= values.length) return` : ''}
+    ${trim || number ? 'let' : 'const'} value = ${value}${uiValue && uiValue.kind !== 'constant' ? `
+    if (value === undefined) return` : ''}${trim ? `
     if (typeof value === 'string') value = value.trim()` : ''}${number ? `
     if (typeof value === 'string') {
       const parsed = parseFloat(value)

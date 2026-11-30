@@ -1,5 +1,6 @@
 import type { File } from '@babel/types'
 import type { TransformContext } from '@/types/index.js'
+import { isMiniprogramNativeComponentTag } from '@/parser/template-parser-utils.js'
 import { toKebabCase } from '../vue-template-node-basic-utils.js'
 import { UI_IMPORT, type UiComponent } from './contract.js'
 import { text } from './components/text.js'
@@ -68,7 +69,7 @@ export function collectUiBindings(ast: File): Map<string, UiComponent | null> {
 }
 
 export function resolveUiTag(tag: string, context: TransformContext): UiComponent | null | undefined {
-  if (!context.uiBindings || context.components.has(tag)) return
+  if (!context.uiBindings || isMiniprogramNativeComponentTag(tag) || context.components.has(tag)) return
   const direct = context.uiBindings.get(tag)
   if (direct !== undefined) return direct
   if (tag !== toKebabCase(tag)) return
