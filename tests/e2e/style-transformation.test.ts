@@ -76,6 +76,8 @@ const tone = ref('#1e58b2')
   height: calc(1px + 2px);
   min-width: calc(var(--w, 1vw) * 1px);
   max-width: calc(v-bind(amount) * .5px);
+  padding: 10px 10PX 10Px;
+  margin: calc(10px + 10PX);
 }
 </style>`)
     testFiles.push('components/CalcTest.vue')
@@ -89,6 +91,8 @@ const tone = ref('#1e58b2')
       expect(wxss).toMatch(pxToRpx
         ? /calc\(var\(--fmp-css-[\w-]+\) \* 1rpx\)/
         : /calc\(var\(--fmp-css-[\w-]+\) \* \.5px\)/)
+      expect(wxss).toContain(pxToRpx ? 'padding: 20rpx 10PX 10Px' : 'padding: 10px 10PX 10Px')
+      expect(wxss).toContain(pxToRpx ? 'margin: calc(20rpx + 10PX)' : 'margin: calc(10px + 10PX)')
     }
   })
 

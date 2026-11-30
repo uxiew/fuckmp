@@ -13,6 +13,7 @@ export function convertCssLengthUnits(value: string, units: Readonly<Record<stri
     }
     if (!unit || !amount) return token
     const kind = unit.toLowerCase()
+    if (kind === 'px' && unit !== 'px') return token
     const scale = units[kind]
     return scale === undefined || calcDepth && kind !== 'px' ? token :
       `${amount.startsWith('+') ? '+' : ''}${Number(amount) * scale}rpx`
