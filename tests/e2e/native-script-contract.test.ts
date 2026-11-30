@@ -277,13 +277,13 @@ describe('阶段一：脚本原生输出契约', () => {
     expect(result.errors).toEqual([])
     for (const capability of [
       'v-for destructured alias', 'v-on.prevent', 'v-on.once', 'complex v-on handler',
-      'non-string v-bind:style array entry', 'non-native WXML expression'
+      'non-native WXML expression'
     ]) {
       expect(result.warnings).toContainEqual({ file: join(root, 'src', path + '.vue'), message: `模板降级: ${capability}` })
     }
     const wxml = await readFile(join(output, path + '.wxml'), 'utf8')
     expect(wxml).not.toMatch(/wx:for|\{\{name\}\}|\{\{base\}\}|bind:tap/)
-    expect(wxml).toContain('color: {{color}};')
+    expect(wxml).toContain(`style="{{fmpBindings.styles([1, [[0, (base)], [2, [['color', color]]]]], true)}}"`)
     expect(wxml).toContain('{{null}}')
   })
 

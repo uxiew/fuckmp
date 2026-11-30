@@ -20,7 +20,7 @@ import {
 } from './native-template-handler-generator'
 
 type SetupContext = Partial<Pick<TransformContext,
-  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries'
+  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' | 'nativeFallthrough'
 >>
 
 /**
@@ -79,6 +79,7 @@ export class MiniProgramOptionsGenerator {
 
         // Vue 组件方法（页面方法直接放在根级别）
         ...this.generateMethods(context.methods, templateResult),
+        ...context.nativeFallthrough?.methods,
         ...createWatcherEntryOptions(context),
 
         // 模板派生事件处理器
@@ -125,7 +126,7 @@ export class MiniProgramOptionsGenerator {
 
       // Vue 组件属性
       properties: Object.fromEntries(Object.entries<{ type: string; value: unknown }>(
-        createPropertyOptions(context.props)
+        createPropertyOptions({ ...context.props, ...context.nativeFallthrough?.props })
       ).map(([name, prop]) => [name, {
         type: new ExecutableOptionValue(prop.type),
         value: new LiteralOptionValue(prop.value)
@@ -137,6 +138,7 @@ export class MiniProgramOptionsGenerator {
         ...generateComponentEmitMethods(context.emits ?? []),
         ...generateNativeTemplateHandlers(templateResult),
         ...generateComputedRuntimeMethods(context.computed),
+        ...context.nativeFallthrough?.methods,
         ...createWatcherEntryOptions(context)
       },
 
@@ -151,6 +153,7 @@ export class MiniProgramOptionsGenerator {
     if (templateResult?.wxml?.includes('<slot')) {
       options.options = { multipleSlots: true }
     }
+    if (context.nativeFallthrough?.externalClasses.length) options.externalClasses = context.nativeFallthrough.externalClasses
 
     const setup = serializeSetupVariables(context)
     if (setup.length) options._reactiveVariables = setup

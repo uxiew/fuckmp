@@ -211,7 +211,7 @@ describe('vue-template-transformer-utils', () => {
         exp: { content: 'styleObj' },
         loc: { source: ':style="styleObj"' }
       }
-    ], result, context, 'view')).toBe(' style="{{styleObj}}"')
+    ], result, context, 'view')).toBe(' style="{{fmpBindings.styles([0, (styleObj)], true)}}"')
   })
 
   it('合并静态 style 与显式 :style 对象字面量', () => {

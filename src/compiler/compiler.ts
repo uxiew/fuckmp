@@ -5,6 +5,7 @@
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
+import { refreshNativeAttrs } from './compiler-native-attrs.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
@@ -114,6 +115,7 @@ export class Vue3MiniprogramCompiler {
     const previousPackages = this.packageCompilations.size
     await this.compileSourceFile(filePath, warnings)
     const { input, output } = this.configManager.getOptions()
+    const changedAttrs = refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings, filePath)
     const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath)
     await performRuntimeInjection({
       inputRoot: input,
@@ -123,7 +125,7 @@ export class Vue3MiniprogramCompiler {
       compiledPages: this.compiledPages,
       compiledComponents: this.compiledComponents,
       runtimeInjector: this.runtimeInjector,
-      ...(!needsSharedRuntime && previousPackages === this.packageCompilations.size && { singleFile: filePath })
+      ...(!needsSharedRuntime && !changedAttrs && previousPackages === this.packageCompilations.size && { singleFile: filePath })
     })
   }
 
@@ -179,7 +181,7 @@ export class Vue3MiniprogramCompiler {
         context,
         generateResult,
         ...(results.template && { template: results.template }),
-        ...('wxml' in generateResult && context.components.size > 0 && {
+        ...('wxml' in generateResult && {
           renderedWxml: {
             content: generateResult.wxml,
             source: parseResult.template?.content ?? '',
@@ -272,6 +274,7 @@ export class Vue3MiniprogramCompiler {
   /** 刷新依赖全局编译状态的项目级输出文件。 */
   async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
     const options = this.configManager.getOptions()
+    refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings)
     await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings)
 
     await refreshProjectOutputFiles({

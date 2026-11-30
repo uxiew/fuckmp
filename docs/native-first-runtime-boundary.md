@@ -142,9 +142,16 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 ### 其余不支持的 Composition API
 
-`shallowReactive`、`customRef`、`effectScope`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`useAttrs`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
+`shallowReactive`、`customRef`、`effectScope`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`。
+
+### SFC attrs、class 和 style
+
+- 对项目内可静态定位的单根 SFC，未声明为 prop 的标量属性下传到根；父级提供的值覆盖根上同名属性。原生组件边界使用按属性生成的 property，不传递通用 attrs 对象。声明的 emit 不当作根监听器转发。
+- class 顺序为根自身的静态 class、动态 class、调用方 class；使用微信原生 `externalClasses` 跨组件边界。style 顺序同样先根后调用方，以 CSS 层叠为准。动态 style 数组中的同名属性后写覆盖；对象键支持 camelCase，非零长度数值补 `px`，无单位属性和 CSS 自定义属性不补单位。
+- 未声明的监听器经根转发；同一事件先运行根自己的处理器，再向父级转发一次。组件使用处的 `.capture` / `.stop` 只能作用于转发事件，不能控制内部原生事件，会给出警告。
+- `defineOptions({ inheritAttrs: false })` 禁用隐式下传。组件内 `const attrs = useAttrs()` 支持静态读取 `class`、`style`、`id`、`title`、`role`、`aria-*` 和 `data-*`，不提供可枚举的对象、动态键或监听器。多根、运行时组件及外部原生组件不走静态 SFC 根透传。
 
 ### `useId`
 

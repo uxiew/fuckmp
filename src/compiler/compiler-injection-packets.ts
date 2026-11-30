@@ -23,7 +23,7 @@ export async function refreshInjectionPackets(
   let needsSharedRuntime = Boolean(singleFile && records.some(([, { context }]) =>
     Object.values(context.providedValues ?? {}).some(provide => provide.valueKind === 'function')
   ))
-  for (const [file, { context, renderedWxml }] of records) {
+  for (const [file, { context, renderedWxml, fallthroughWxml }] of records) {
     if (!renderedWxml) continue
     const local = new Map<string, string>()
     for (const [name, source] of context.components) {
@@ -32,7 +32,7 @@ export async function refreshInjectionPackets(
     }
     children.set(file, local)
     if (context.isPage) continue
-    const { forwarded } = injectProvidedAttrsToWxml(renderedWxml.content, context, new Set(local.keys()))
+    const { forwarded } = injectProvidedAttrsToWxml(fallthroughWxml ?? renderedWxml.content, context, new Set(local.keys()))
     for (const tag of forwarded) {
       const target = local.get(tag)!
       const parentFiles = parents.get(target) ?? new Set<string>()
@@ -53,7 +53,7 @@ export async function refreshInjectionPackets(
     else delete context.props[NATIVE_INJECT_PROPERTY]
     if (!renderedWxml) return
     const targets = new Set([...(children.get(file) ?? [])].filter(([, child]) => needsPacket.has(child)).map(([tag]) => tag))
-    const rendered = injectProvidedAttrsToWxml(renderedWxml.content, context, targets)
+    const rendered = injectProvidedAttrsToWxml(record.fallthroughWxml ?? renderedWxml.content, context, targets)
     const authored = rendered.skipped.length ? injectProvidedAttrsToWxml(renderedWxml.source, context, targets).skipped : []
     for (const { tag, reason } of hasProviders && (!singleFile || singleFile === file) ? rendered.skipped : []) {
       const matchIndex = authored.findIndex(site => kebabCase(site.tag) === kebabCase(tag) && site.reason === reason)

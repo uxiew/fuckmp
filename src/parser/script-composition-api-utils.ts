@@ -26,7 +26,7 @@ const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
   onScopeDispose: 'onScopeDispose 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   getCurrentInstance: 'getCurrentInstance 依赖 Vue 运行时组件实例，原生小程序无等价实例对象，已降级忽略',
   useSlots: 'useSlots 依赖运行时 VNode slots 对象，原生小程序仅支持模板静态 <slot>，已降级忽略',
-  useAttrs: 'useAttrs 依赖运行时透传 attrs 对象，原生小程序组件不支持透传未知属性，已降级忽略',
+  useAttrs: '仅支持组件中 const attrs = useAttrs() 后静态读取 class/style/id/title/role/aria-*/data-*；不提供运行时 attrs 对象',
   isReactive: 'isReactive 依赖 Vue 响应式代理标记，原生薄桥未提供完整标记，已降级忽略',
   isReadonly: 'isReadonly 依赖 Vue 只读代理标记，原生薄桥未提供完整标记，已降级忽略',
   onErrorCaptured: 'onErrorCaptured 无对应微信小程序单组件错误捕获生命周期，已降级忽略',
@@ -35,7 +35,7 @@ const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
   onServerPrefetch: 'onServerPrefetch 仅适用于 SSR 环境，原生小程序目标不支持，已降级忽略'
 }
 
-export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.CallExpression>): CompositionApiWarning[] {
+export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.CallExpression>, staticAttrs?: WeakSet<t.CallExpression>): CompositionApiWarning[] {
   const warnings: CompositionApiWarning[] = []
 
   // 第一步：展开 const { a, b } = toRefs(source) 为独立的 toRef 声明
@@ -104,6 +104,7 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
       if (!apiName) return
 
       if (apiName in UNSUPPORTED_COMPOSITION_APIS) {
+        if (apiName === 'useAttrs' && staticAttrs?.has(path.node)) return
         const msg = UNSUPPORTED_COMPOSITION_APIS[apiName]
         if (msg) {
           warnings.push({

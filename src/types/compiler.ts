@@ -153,6 +153,8 @@ export interface TransformContext {
   expose: Record<string, unknown>
   /** 原生目标下降级的 defineOptions 选项 */
   defineOptions?: Record<string, unknown>
+  nativeFallthrough?: { props: Record<string, TransformProp>; methods: Record<string, string>; externalClasses: string[] }
+  nativeAttrs?: import('@/parser/script-native-attrs.js').NativeAttrsReads
   /** 原生目标下降级的 defineSlots 类型宏 */
   defineSlots?: Record<string, unknown>
   /** 原生目标下降级的 watcher 副作用 API */

@@ -3,6 +3,7 @@ import type { NodePath } from '@babel/traverse'
 import { parseScript, traverseAST } from '@/utils/ast-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
+import { nativeAttrProperty } from '@/utils/native-attrs.js'
 
 const globals = new Set([
   '__fmpComposition',
@@ -21,7 +22,7 @@ function memberKey(node: t.MemberExpression | t.OptionalMemberExpression): strin
 
 export function applyComputedDependencies(context: TransformContext, variables: Map<string, VariableInfo>): void {
   const direct = new Map<string, { paths: Set<string>; computed: Set<string>; unknown: boolean }>()
-  const props = Object.keys(context.props)
+  const props = [...Object.keys(context.props), ...Array.from(context.nativeAttrs?.keys ?? [], nativeAttrProperty)]
   const observedProps = new Set<string>()
   for (const [name, computed] of Object.entries(context.computed)) {
     const dependencies = { paths: new Set<string>(), computed: new Set<string>(), unknown: false }

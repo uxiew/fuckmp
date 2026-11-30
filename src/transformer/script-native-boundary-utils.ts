@@ -37,7 +37,7 @@ export function applyDefineOptionsMacro(macroCall: MacroCall, context: Transform
   const previousKeys = Array.isArray(context.defineOptions?.keys) ? context.defineOptions.keys : []
   context.defineOptions = createDefineOptionsDegradeRecord(macroCall.arguments?.[0], previousKeys)
 
-  logger.warn(`defineOptions 已在原生小程序目标下降级: ${context.filename}`)
+  if (context.defineOptions.unsupported) logger.warn(`defineOptions 已在原生小程序目标下降级: ${context.filename}`)
 }
 
 /**

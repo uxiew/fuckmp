@@ -49,6 +49,7 @@ export interface TemplateTransformResult {
   uiStyles?: Set<string>
   uiCheckboxModule?: string
   wxmlLiterals?: { module: string; values: Map<string, string> }
+  wxmlBindingNormalization?: { module: string; kinds: Set<'class' | 'style'> }
   uiSlotTemplates?: string[]
   implicitComponentLines?: Map<string, number>
   uiNativeComponents?: Map<string, string>

@@ -113,6 +113,7 @@ export class ScriptTransformer {
 
       // 处理导入
       this.processImports(parseResult, context)
+      if (parseResult.nativeAttrs) context.nativeAttrs = parseResult.nativeAttrs
 
       // 处理宏调用
       this.processMacros(parseResult, context)

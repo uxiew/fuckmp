@@ -15,6 +15,7 @@ import { resolveUiTag } from './ui/registry.js'
 import { renderCheckboxSelectionWxs } from './ui/group-selection.js'
 import { finalizeWxmlLiterals } from './wxml-literals.js'
 import { getInlineSfc } from './sfc-inline.js'
+import { renderBindingNormalizer } from './wxml-binding-normalization.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -76,7 +77,7 @@ export class VueTemplateTransformer {
         }
       }
 
-      result.wxml = finalizeWxmlLiterals(result.wxml, result, context)
+      result.wxml = finalizeWxmlLiterals(renderBindingNormalizer(result) + result.wxml, result, context)
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {

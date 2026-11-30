@@ -3,7 +3,6 @@
  */
 
 import { parseExpression } from '@babel/parser'
-import { isExpression, type Expression } from '@babel/types'
 import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
@@ -15,7 +14,6 @@ import {
   mapVueTemplateEventName,
   resolveVueTemplateForKeyExpression,
   resolveStaticSlotTemplateName,
-  transformVueTemplateClassBinding,
   transformVueTemplateEventHandler,
   transformVueTemplateInterpolationNode,
   transformVueTemplateTextNode,
@@ -34,6 +32,7 @@ import { applyUiItemClass } from './ui/item-class.js'
 import { renderLiteralWxmlText } from './wxml-literals.js'
 import { expandInlineSfc, getInlineSfc } from './sfc-inline.js'
 import { isNativeSfcEvent } from './sfc-native-events.js'
+import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } from './wxml-binding-normalization.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -304,18 +303,18 @@ export function transformVueTemplateElementProps(
 
   if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
   if (uiAttrs?.dynamicClass) {
-    const staticAndUser = transformVueTemplateClassBinding(staticClass, dynamicClass)
+    const staticAndUser = transformVueTemplateClassBinding(staticClass, dynamicClass, result, context)
     const uiClass = `{{${escapeAttributeExpression(uiAttrs.dynamicClass)}}}`
     attrs.push(staticAndUser ? staticAndUser.slice(0, -1) + ` ${uiClass}"` : `class="${uiClass}"`)
   } else if (staticClass || dynamicClass) {
-    const classAttr = transformVueTemplateClassBinding(staticClass, dynamicClass)
+    const classAttr = transformVueTemplateClassBinding(staticClass, dynamicClass, result, context)
     if (classAttr) {
       attrs.push(classAttr)
     }
   }
 
   if (staticStyle || dynamicStyle || uiAttrs?.style) {
-    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, context, uiAttrs?.style)
+    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, result, context, uiAttrs?.style)
     if (style) attrs.push(style)
   }
 
@@ -516,72 +515,6 @@ function restoreLegacyWxAttribute(rawSource: string, attrName: string): string |
   }
 
   return valueSource.slice(1, -1)
-}
-
-/**
- * 合并静态 style 与 Vue `:style` 对象字面量，避免输出 `style="{{{...}}}"`。
- */
-function transformVueTemplateStyleBinding(staticStyle: string, dynamicStyle: string, context: TransformContext, leadingStyle?: string): string {
-  const segments = [
-    leadingStyle ?? '',
-    staticStyle.trim(),
-    formatDynamicStyleExpression(dynamicStyle, context)
-  ].filter(Boolean)
-
-  return segments.length ? `style="${joinStyleSegments(segments)}"` : ''
-}
-
-function formatDynamicStyleExpression(expression: string, context: TransformContext): string {
-  if (!expression.trim()) return ''
-  try {
-    return renderStyleExpression(parseExpression(expression), expression, context)
-  } catch {
-    return ''
-  }
-}
-
-function renderStyleExpression(node: Expression, source: string, context: TransformContext, arrayEntry = false): string {
-  if (node.type === 'ArrayExpression') {
-    return joinStyleSegments(node.elements.flatMap(element =>
-      element && element.type !== 'SpreadElement' ? [renderStyleExpression(element, source, context, true)] : []
-    ).filter(Boolean))
-  }
-
-  if (node.type === 'StringLiteral') return escapeAttributeExpression(node.value)
-  if (node.type === 'NullLiteral') return ''
-
-  if (node.type === 'ObjectExpression') {
-    return node.properties.flatMap(property => {
-      if (property.type !== 'ObjectProperty' || property.computed || !isExpression(property.value)) return []
-      const name = property.key.type === 'Identifier' ? property.key.name
-        : property.key.type === 'StringLiteral' ? property.key.value : ''
-      if (!/^[-a-zA-Z][\w-]*$/.test(name)) return []
-      const cssName = name.replace(/[A-Z]/g, char => `-${char.toLowerCase()}`)
-      const value = property.value.type === 'NumericLiteral'
-        ? String(property.value.value)
-        : renderStyleExpression(property.value, source, context)
-      return value ? [`${cssName}: ${value};`] : []
-    }).join(' ')
-  }
-
-  const value = source.slice(node.start ?? 0, node.end ?? 0)
-  if (arrayEntry && typeof context.data?.[value] !== 'string') {
-    recordUnsupportedTemplateFeatures(context, 'non-string v-bind:style array entry')
-    return ''
-  }
-  return `{{${escapeAttributeExpression(value)}}}`
-}
-
-function joinStyleSegments(segments: string[]): string {
-  return segments
-    .map((segment, index) => {
-      const trimmed = segment.trim()
-      if (index < segments.length - 1 && trimmed && !trimmed.endsWith(';')) {
-        return `${trimmed};`
-      }
-      return trimmed
-    })
-    .join(' ')
 }
 
 /** 将 Vue/HTML 源属性名收敛为微信原生属性名。 */
