@@ -42,7 +42,7 @@ import { basename, dirname, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
-import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, type InlineIssue } from './compiler-inline-sfc.js'
+import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, nativeInlineDependencyIssue, type InlineIssue } from './compiler-inline-sfc.js'
 import { normalizeInlineSfcTag, registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
@@ -449,7 +449,7 @@ export class Vue3MiniprogramCompiler {
     let definition: InlineSfc | undefined
     let emits: readonly string[] | undefined
     const considerInline = mode === 'inline' || packaged && mode !== 'native'
-    let issue = considerInline ? inlineScriptIssue(parsed) : undefined
+    let issue = considerInline ? inlineScriptIssue(parsed) : nativeInlineDependencyIssue(parsed, mode)
     if (considerInline && !issue) {
       const ctx = createInitialTransformContext(target, false)
       const children = new Map<string, InlineSfc>()
@@ -468,7 +468,8 @@ export class Vue3MiniprogramCompiler {
             const resolved = imported && this.resolveSfcImport(statement.source.value, imported, target, packaged)
             const nested = resolved && await this.getInlineCandidate(resolved.target, resolved.isPackage, warnings, [...ancestors, target])
             if (nested && nested.definition) children.set(normalizeInlineSfcTag(binding.local.name), nested.definition)
-            else issue ??= nested && nested.issue || { file: target, line: (parsed.descriptor.scriptSetup?.loc.start.line ?? 1) +
+            else if (nested && nested.issue) issue ??= { ...nested.issue, reason: `import ${statement.source.value}: ${nested.issue.reason}` }
+            else issue ??= { file: target, line: (parsed.descriptor.scriptSetup?.loc.start.line ?? 1) +
               (statement.loc?.start.line ?? 1) - 1, reason: `import ${statement.source.value} requires a native Component` }
           }
         }

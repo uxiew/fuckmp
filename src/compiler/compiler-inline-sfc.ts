@@ -130,9 +130,24 @@ export function inlineScriptIssue({ filename: file, descriptor }: ParseResult): 
   const ast = parse(setup.content, { sourceType: 'module', plugins: ['typescript'] })
   const unsupported = ast.program.body.find(statement => !isSupported(statement))
   if (unsupported) {
-    return { file, line: setup.loc.start.line + (unsupported.loc?.start.line ?? 1) - 1, reason: unsupported.type }
+    return { file, line: setup.loc.start.line + (unsupported.loc?.start.line ?? 1) - 1, reason: explain(unsupported) }
   }
   return undefined
+  function explain(statement: Node): string {
+    if (statement.type === 'ImportDeclaration') return 'script setup 不支持副作用导入或命名空间导入'
+    if (statement.type === 'VariableDeclaration' && statement.kind !== 'const') return '内联组件的 props 绑定必须使用 const'
+    const expressions = statement.type === 'ExpressionStatement' ? [statement.expression]
+      : statement.type === 'VariableDeclaration' ? statement.declarations.map(({ init }) => init) : []
+    for (const expression of expressions) {
+      if (expression?.type !== 'CallExpression' || expression.callee.type !== 'Identifier') continue
+      const name = expression.callee.name
+      if (name === 'withDefaults' && !isPropMacro(expression)) return 'withDefaults 需要类型化的 defineProps 和字面量默认值，不能使用函数默认值'
+      if (name === 'defineProps' && !isPropMacro(expression)) return 'defineProps 仅支持类型声明，不能传入运行时参数'
+      if (isPropMacro(expression)) continue
+      return `script setup 使用了 ${name}()，内联组件只支持 props 声明`
+    }
+    return 'script setup 包含逻辑层代码，内联组件只支持 props 声明'
+  }
   function isSupported(statement: Node): boolean {
     if (statement.type === 'TSTypeAliasDeclaration' || statement.type === 'TSInterfaceDeclaration') return true
     if (statement.type === 'ImportDeclaration') {
@@ -148,6 +163,17 @@ export function inlineScriptIssue({ filename: file, descriptor }: ParseResult): 
       return (id.type === 'Identifier' || id.type === 'ObjectPattern') && isPropMacro(init)
     })
   }
+}
+
+export function nativeInlineDependencyIssue(input: ParseResult, mode: string | undefined): InlineIssue {
+  const { filename: file, descriptor } = input
+  const line = descriptor.template?.loc.start.line ?? 1
+  if (mode === 'native') return { file, line, reason: '模板显式设置了 fmp-mode="native"' }
+  try {
+    const issue = inlineScriptIssue(input)
+    if (issue) return issue
+  } catch {}
+  return { file, line, reason: '本地组件未设置 fmp-mode="inline"' }
 }
 
 function isPropMacro(init: Node | null | undefined): boolean {

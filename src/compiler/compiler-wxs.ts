@@ -159,8 +159,9 @@ function inspectWxs(code: string, file: string, firstLine: number, methods: Read
         for (const property of node.arguments[0].properties) {
           if (property.type !== 'ObjectProperty' || property.computed) continue
           const name = property.key.type === 'Identifier' ? property.key.name : property.key.type === 'StringLiteral' ? property.key.value : ''
-          if (!/^[a-z][a-zA-Z0-9]*[A-Z][a-zA-Z0-9]*$/.test(name)) continue
-          const kebab = name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
+          if (!/^[a-zA-Z0-9]+$/.test(name) || !/[A-Z]/.test(name)) continue
+          const cssName = name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
+          const kebab = /^(?:-webkit-|-moz-|-ms-|-o-)/.test(cssName) ? cssName : cssName.replace(/^-/, '')
           warn(file, firstLine + (property.loc?.start.line ?? 1) - 1,
             `WXS: setStyle 样式键 ${name} 请使用连字符形式 '${kebab}'`)
         }

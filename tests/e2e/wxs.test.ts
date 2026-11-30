@@ -227,6 +227,7 @@ function move(event) {
   event.instance.setStyle({
     backgroundColor: '#ffe678',
     'fontSize': '12px',
+    WebkitTransform: 'scale(1)',
     'border-color': 'black'
   })
 }
@@ -237,11 +238,37 @@ module.exports = { move: move } // trailing comment
   expect(result.errors).toEqual([])
   expect(result.warnings).toEqual([
     { file: join(input, page), line: 4, message: expect.stringContaining("'background-color'") },
-    { file: join(input, page), line: 5, message: expect.stringContaining("'font-size'") }
+    { file: join(input, page), line: 5, message: expect.stringContaining("'font-size'") },
+    { file: join(input, page), line: 6, message: expect.stringContaining("'-webkit-transform'") }
   ])
   const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
   expect(wxml).toContain("backgroundColor: '#ffe678'")
+  expect(wxml).toContain("WebkitTransform: 'scale(1)'")
   expect(wxml).toContain('module.exports = { move: move }; // trailing comment')
+})
+
+it.each([
+  ["import { ref } from 'vue'\nconst n = ref(1)", 3, 'script setup 使用了 ref()'],
+  ['withDefaults(defineProps<{ value?: number[] }>(), { value: () => [] })', 2, '不能使用函数默认值']
+])('explains the source construct instead of the AST type for an inline script blocker', async (script, line, reason) => {
+  const { result, input } = await project({
+    ['src/' + page]: '<script setup>import K from "../components/K.vue"</script>\n<template><K /></template>',
+    'src/components/K.vue': `<script setup lang="ts">\n${script}\n</script>\n<template fmp-mode="inline"><view /></template>`
+  })
+  expect(result.errors).toEqual([expect.objectContaining({
+    file: join(input, 'components/K.vue'), line, message: expect.stringContaining(reason)
+  })])
+})
+
+it('reports why and where an imported child requires a native instance', async () => {
+  const { result, input } = await project({
+    ['src/' + page]: '<script setup>import K from "../components/K.vue"</script>\n<template><K /></template>',
+    'src/components/K.vue': '<script setup>import G from "./G.vue"</script>\n<template fmp-mode="inline"><view><G /></view></template>',
+    'src/components/G.vue': '<script setup>\nimport { ref } from "vue"\nconst n = ref(1)\n</script>\n<template><view>{{n}}</view></template>'
+  })
+  expect(result.errors).toEqual([expect.objectContaining({
+    file: join(input, 'components/G.vue'), line: 3, message: expect.stringContaining('import ./G.vue: script setup 使用了 ref()')
+  })])
 })
 
 it.each([
