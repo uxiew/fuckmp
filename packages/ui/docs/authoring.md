@@ -35,4 +35,6 @@ pnpm check:ui-generated
 pnpm build:ui-showcase
 ```
 
-展示页参照 [touchwx](https://github.com/uileader/touchwx) 的分类索引和独立组件示例。用微信开发者工具打开 `examples/ui-showcase/dist`，逐页验证导航、API 示例及原生交互。Node 快照和模拟事件不能替代 DevTools 或真机验收。
+展示页参照 [touchwx](https://github.com/uileader/touchwx) 的分类索引和独立组件示例，只从公开的 `fuckmp-ui/*` 子路径导入组件。上述构建命令使用已安装的 `fuckmp` CLI 和游客 AppID；如需指定 AppID，可从仓库根目录运行 `pnpm --filter fuckmp-ui-showcase exec fuckmp build --app-id <AppID> --clean`。
+
+用微信开发者工具打开 `examples/ui-showcase/dist`，逐页验证导航、API 示例及原生交互。Node 快照和模拟事件不能替代 DevTools 或真机验收。

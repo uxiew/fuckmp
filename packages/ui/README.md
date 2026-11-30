@@ -6,6 +6,6 @@ Vue 3 SFC 组件源码包，由支持原生小程序目标的 fuckmp 编译；�
 
 需要兼容的 `fuckmp` 编译器（版本见 `peerDependencies`）。使用 `import type { ButtonProps } from 'fuckmp-ui/button/types'` 导入公开类型。
 
-每个组件目录的 README 和最小用法随 npm 包发布。[可运行展示源码](https://github.com/uxiew/fuckmp/tree/main/examples/ui-showcase)及 [UI 开发指南](https://github.com/uxiew/fuckmp/blob/main/docs/ui-authoring.md)在项目仓库。
+每个组件目录的 README、最小用法和 [UI 开发指南](docs/authoring.md) 随 npm 包发布。[可运行展示源码](https://github.com/uxiew/fuckmp/tree/main/examples/ui-showcase)在项目仓库。
 
 在源码仓中运行 `pnpm type-check`、`pnpm test` 和 `pnpm check:generated`。测试只依赖 `fuckmp` 的公开入口；拆成独立仓时，将开发依赖中的 `workspace:^` 改为对应的发布版本。

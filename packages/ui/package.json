@@ -14,7 +14,8 @@
     "src/**/Comp.vue",
     "src/**/types.ts",
     "src/**/README.md",
-    "src/**/demo.md"
+    "src/**/demo.md",
+    "docs/authoring.md"
   ],
   "exports": {
     "./button": "./src/button/Comp.vue",
