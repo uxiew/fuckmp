@@ -36,7 +36,7 @@ describe('watch/watchEffect/onWatcherCleanup 原生目标降级', () => {
     testFiles = []
   })
 
-  it('应该擦除 watcher 调用并输出可解释降级记录', async () => {
+  it('应该对无法静态追踪的 watcher 形态擦除并输出可解释降级记录', async () => {
     const componentContent = `<template>
   <view>{{ count }}</view>
 </template>
@@ -45,8 +45,9 @@ describe('watch/watchEffect/onWatcherCleanup 原生目标降级', () => {
 import { ref, watch, watchEffect, onWatcherCleanup } from 'vue'
 
 const count = ref(0)
+const dynamicSource = () => count
 
-watch(count, () => {
+watch(dynamicSource(), () => {
   onWatcherCleanup(() => {})
 })
 
@@ -68,7 +69,7 @@ watchEffect((onCleanup) => {
     expect(jsContent).toContain('onWatcherCleanup')
     expect(jsContent).toContain('Vue 3.5 watcher cleanup')
 
-    expect(jsContent).not.toContain('watch(count')
+    expect(jsContent).not.toContain('watch(dynamicSource')
     expect(jsContent).not.toContain('watchEffect(')
     expect(jsContent).not.toContain('function watch(source, callback)')
     expect(jsContent).not.toContain('__watchers')

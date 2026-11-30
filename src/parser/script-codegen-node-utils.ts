@@ -2,8 +2,12 @@
  * Script AST 节点级代码生成工具。
  */
 
+import type { ArrayExpression, ArrowFunctionExpression, AssignmentExpression, BinaryExpression, ConditionalExpression, FunctionDeclaration, FunctionExpression, LogicalExpression, MemberExpression, NewExpression, Node, ObjectExpression, TemplateLiteral, UnaryExpression, UpdateExpression } from '@babel/types'
+
+export type ScriptArgumentValue = string | number | boolean | null | ScriptArgumentValue[] | { [key: string]: ScriptArgumentValue }
+
 export type ScriptCodegenVariables = Map<string, { isReactive: boolean }>
-export type CodegenNodeRenderer<T = string> = (node: any, variables?: ScriptCodegenVariables) => T
+export type CodegenNodeRenderer<T = string> = (node: Node, variables?: ScriptCodegenVariables) => T
 
 /** 生成安全的单引号字符串字面量。 */
 export function quoteStringLiteral(value: string): string {
@@ -30,24 +34,24 @@ export function transformVueIdentifier(name: string): string {
 
 /** 生成数组表达式代码。 */
 export function generateArrayExpressionCode(
-  node: any,
+  node: ArrayExpression,
   renderNode: CodegenNodeRenderer,
   variables?: ScriptCodegenVariables
 ): string {
   const elements = node.elements
-    .map((el: any) => el ? renderNode(el, variables) : 'null')
+    .map(el => el ? renderNode(el, variables) : 'null')
     .join(', ')
   return `[${elements}]`
 }
 
 /** 生成对象表达式代码。 */
 export function generateObjectExpressionCode(
-  node: any,
+  node: ObjectExpression,
   renderNode: CodegenNodeRenderer,
   variables?: ScriptCodegenVariables
 ): string {
   const properties = node.properties
-    .map((prop: any) => {
+    .map(prop => {
       if (prop.type === 'ObjectProperty') {
         const key = prop.key.type === 'Identifier' ? prop.key.name : renderNode(prop.key, variables)
         const value = renderNode(prop.value, variables)
@@ -62,14 +66,14 @@ export function generateObjectExpressionCode(
 
 /** 提取对象表达式参数值。 */
 export function extractObjectExpressionValue(
-  node: any,
-  extractNode: CodegenNodeRenderer<any>,
+  node: ObjectExpression,
+  extractNode: CodegenNodeRenderer<ScriptArgumentValue>,
   variables?: ScriptCodegenVariables
-): Record<string, any> {
-  const obj: Record<string, any> = {}
-  node.properties.forEach((prop: any) => {
+): Record<string, ScriptArgumentValue> {
+  const obj: Record<string, ScriptArgumentValue> = {}
+  node.properties.forEach(prop => {
     if (prop.type === 'ObjectProperty') {
-      const key = prop.key.type === 'Identifier' ? prop.key.name : prop.key.value
+      const key = prop.key.type === 'Identifier' ? prop.key.name : 'value' in prop.key ? String(prop.key.value) : 'undefined'
       obj[key] = extractNode(prop.value, variables)
     }
   })
@@ -77,8 +81,8 @@ export function extractObjectExpressionValue(
 }
 
 /** 生成函数参数列表。 */
-export function generateFunctionParamsCode(node: any): string {
-  return node.params.map((param: any) => {
+export function generateFunctionParamsCode(node: FunctionDeclaration | FunctionExpression | ArrowFunctionExpression): string {
+  return node.params.map(param => {
     if (param.type === 'Identifier') {
       return param.name
     }
@@ -88,18 +92,19 @@ export function generateFunctionParamsCode(node: any): string {
 
 /** 生成成员表达式代码。 */
 export function generateMemberExpressionCode(
-  node: any,
-  extractNode: CodegenNodeRenderer<any>,
+  node: MemberExpression,
+  extractNode: CodegenNodeRenderer<ScriptArgumentValue>,
   variables?: ScriptCodegenVariables
 ): string {
   const object = extractNode(node.object, variables)
+  const propertyName = 'name' in node.property ? node.property.name : undefined
   const property = node.computed
     ? `[${extractNode(node.property, variables)}]`
-    : `.${node.property.name}`
+    : `.${propertyName}`
 
   // 检查是否为响应式变量访问（如 visitCount.value）
   if (node.object.type === 'Identifier' &&
-    node.property.name === 'value' &&
+    propertyName === 'value' &&
     variables?.has(node.object.name) &&
     variables.get(node.object.name)?.isReactive) {
     // 转换为 this.variableName.value
@@ -113,7 +118,7 @@ export function generateMemberExpressionCode(
 
 /** 生成二元或逻辑表达式代码。 */
 export function generateInfixExpressionCode(
-  node: any,
+  node: BinaryExpression | LogicalExpression,
   renderNode: CodegenNodeRenderer,
   variables?: ScriptCodegenVariables
 ): string {
@@ -124,8 +129,8 @@ export function generateInfixExpressionCode(
 
 /** 生成条件表达式代码。 */
 export function generateTernaryExpressionCode(
-  node: any,
-  renderNode: CodegenNodeRenderer<any>,
+  node: ConditionalExpression,
+  renderNode: CodegenNodeRenderer<ScriptArgumentValue>,
   variables?: ScriptCodegenVariables
 ): string {
   const test = renderNode(node.test, variables)
@@ -136,7 +141,7 @@ export function generateTernaryExpressionCode(
 
 /** 生成更新表达式代码。 */
 export function generateUpdateExpressionCode(
-  node: any,
+  node: UpdateExpression,
   renderNode: CodegenNodeRenderer,
   variables?: ScriptCodegenVariables
 ): string {
@@ -151,7 +156,7 @@ export function generateUpdateExpressionCode(
 
 /** 生成赋值表达式代码。 */
 export function generateAssignmentExpressionCode(
-  node: any,
+  node: AssignmentExpression,
   renderNode: CodegenNodeRenderer,
   variables?: ScriptCodegenVariables
 ): string {
@@ -165,43 +170,45 @@ export function generateAssignmentExpressionCode(
 
 /** 生成一元表达式代码。 */
 export function generateUnaryExpressionCode(
-  node: any,
+  node: UnaryExpression,
   renderNode: CodegenNodeRenderer,
   variables?: ScriptCodegenVariables
 ): string {
   const argument = renderNode(node.argument, variables)
   if (node.prefix) {
-    return `${node.operator}${argument}`
+    const spacer = /^[a-zA-Z]/.test(node.operator) ? ' ' : ''
+    return `${node.operator}${spacer}${argument}`
   }
   return `${argument}${node.operator}`
 }
 
 /** 生成 new 表达式代码。 */
 export function generateNewExpressionCode(
-  node: any,
-  renderNode: CodegenNodeRenderer<any>,
+  node: NewExpression,
+  renderNode: CodegenNodeRenderer<ScriptArgumentValue>,
   variables?: ScriptCodegenVariables
 ): string {
   const callee = renderNode(node.callee, variables)
   const args = node.arguments
-    .map((arg: any) => renderNode(arg, variables))
+    .map(arg => renderNode(arg, variables))
     .join(', ')
   return `new ${callee}(${args})`
 }
 
 /** 生成模板字面量代码。 */
 export function generateTemplateLiteralCode(
-  node: any,
-  renderNode: CodegenNodeRenderer<any>,
+  node: TemplateLiteral,
+  renderNode: CodegenNodeRenderer<ScriptArgumentValue>,
   variables?: ScriptCodegenVariables
 ): string {
   let result = '`'
 
   for (let i = 0; i < node.quasis.length; i++) {
-    result += node.quasis[i].value.raw
+    result += node.quasis[i]?.value.raw
 
-    if (i < node.expressions.length) {
-      result += '${' + renderNode(node.expressions[i], variables) + '}'
+    const expression = node.expressions[i]
+    if (expression) {
+      result += '${' + renderNode(expression, variables) + '}'
     }
   }
 

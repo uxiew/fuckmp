@@ -4,10 +4,11 @@
 
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
+import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
-import { collectCompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import { collectCompiledRuntimeRecord, type AppRuntimeRecord, type CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import {
   removeGeneratedOutputFiles,
   writeGeneratedOutputFiles
@@ -19,8 +20,8 @@ import {
   createMissingInputMessage,
   createMissingInputResult
 } from './compiler-result-utils.js'
-import { parseAndTransformSfcSections } from './compiler-transform-pipeline.js'
-import { refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
+import { parseAndTransformSfcSections, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
+import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import {
@@ -56,9 +57,9 @@ export class Vue3MiniprogramCompiler {
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
-  private compiledPages: Map<string, any> = new Map()
-  private compiledComponents: Map<string, any> = new Map()
-  private appConfig: any = {}
+  private compiledPages: Map<string, CompiledRuntimeRecord> = new Map()
+  private compiledComponents: Map<string, CompiledRuntimeRecord> = new Map()
+  private appConfig: AppRuntimeRecord = {}
 
   constructor(options: Partial<CompilerOptions> = {}) {
     this.configManager = new ConfigManager(options)
@@ -98,6 +99,22 @@ export class Vue3MiniprogramCompiler {
    * 编译单个文件
    */
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
+    await this.compileSourceFile(filePath, warnings)
+    const { input, output } = this.configManager.getOptions()
+    const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath)
+    await performRuntimeInjection({
+      inputRoot: input,
+      outputRoot: output,
+      sourceFiles: this.sourceFiles,
+      appConfig: this.appConfig,
+      compiledPages: this.compiledPages,
+      compiledComponents: this.compiledComponents,
+      runtimeInjector: this.runtimeInjector,
+      ...(!needsSharedRuntime && { singleFile: filePath })
+    })
+  }
+
+  private async compileSourceFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     try {
       logger.info(`编译文件: ${filePath}`)
 
@@ -125,9 +142,10 @@ export class Vue3MiniprogramCompiler {
       // 解析和转换各个部分
       const results = await this.parseAndTransform(parseResult, context)
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+      const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
         ...(context.templateUnsupported?.capabilities ?? []).map((capability: string) => ({ message: `模板降级: ${capability}` })),
-        ...(context.watcherEffects?.apis ?? []).map((api: string) => ({ message: `watch/watchEffect 降级: ${api}` })),
+        ...(results.template?.modelWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(context.scriptWarnings ?? []).map(({ message, line }) =>
           line === undefined ? { message } : { message, line: scriptStart + line - 1 })
       ]
@@ -144,7 +162,14 @@ export class Vue3MiniprogramCompiler {
         filePath,
         context,
         generateResult,
-        template: results.template,
+        ...(results.template && { template: results.template }),
+        ...('wxml' in generateResult && context.components.size > 0 && {
+          renderedWxml: {
+            content: generateResult.wxml,
+            source: parseResult.template?.content ?? '',
+            line: parseResult.descriptor.template?.loc.start.line ?? 1
+          }
+        }),
         ...(isApp && {
           appStyles: results.styles.map(style => style?.wxss).filter(Boolean).join('\n\n')
         }),
@@ -154,7 +179,7 @@ export class Vue3MiniprogramCompiler {
       })
 
       // 写入文件（应用入口文件由运行时注入器处理）
-      if (!isApp) {
+      if ('wxml' in generateResult) {
         const options = this.configManager.getOptions()
         await writeGeneratedOutputFiles({
           inputPath: filePath,
@@ -204,10 +229,10 @@ export class Vue3MiniprogramCompiler {
       await ensureDir(options.output)
 
       // 编译每个文件
-      await compileFilesWithResult(vueFiles, result, filePath => this.compileFile(filePath, result.warnings))
+      await compileFilesWithResult(vueFiles, result, filePath => this.compileSourceFile(filePath, result.warnings))
 
       try {
-        await this.refreshProjectOutputs()
+        await this.refreshProjectOutputs(result.warnings)
       } catch (error) {
         if (!(error instanceof RuntimeInjectionError)) throw error
         result.errors.push(createCompileError(options.output, error))
@@ -229,8 +254,9 @@ export class Vue3MiniprogramCompiler {
   }
 
   /** 刷新依赖全局编译状态的项目级输出文件。 */
-  async refreshProjectOutputs(): Promise<void> {
+  async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
     const options = this.configManager.getOptions()
+    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings)
 
     await refreshProjectOutputFiles({
       inputRoot: options.input,
@@ -280,6 +306,7 @@ export class Vue3MiniprogramCompiler {
         styleTransformer: this.styleTransformer
       },
       {
+        inputRoot: this.configManager.getOptions().input,
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap')
       }
@@ -289,7 +316,7 @@ export class Vue3MiniprogramCompiler {
   /**
    * 生成代码
    */
-  private async generateCode(results: any, context: TransformContext) {
+  private async generateCode(results: CompilerTransformPipelineResult, context: TransformContext) {
     return await generateTargetCode(results, context, {
       pageGenerator: this.pageGenerator,
       componentGenerator: this.componentGenerator
@@ -309,7 +336,11 @@ export class Vue3MiniprogramCompiler {
       createVueFileWatchPattern(options.input),
       createVueFileWatchOptions()
     )
-    const handlers = createCompilerWatchHandlers(this)
+    const handlers = createCompilerWatchHandlers({
+      compileFile: filePath => this.compileSourceFile(filePath),
+      refreshProjectOutputs: () => this.refreshProjectOutputs(),
+      removeSourceFile: filePath => this.removeSourceFile(filePath)
+    })
 
     watcher.on('change', handlers.change)
     watcher.on('add', handlers.add)

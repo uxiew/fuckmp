@@ -2,10 +2,16 @@
  * 对象字面量序列化纯 helper。
  */
 
+import { parseExpression } from '@babel/parser'
+
 const MINI_PROGRAM_TYPE_CONSTRUCTORS = ['String', 'Number', 'Boolean', 'Object', 'Array'] as const
 
 export class LiteralOptionValue {
   constructor(readonly value: unknown) {}
+}
+
+export class ExecutableOptionValue {
+  constructor(readonly code: string) {}
 }
 
 /**
@@ -27,10 +33,10 @@ export function createSerializerPlaceholder(kind: string, placeholderState: Seri
  * 深度克隆对象并把函数、表达式和类型构造函数替换为占位符。
  */
 export function deepCloneWithSerializerPlaceholders(
-  obj: any,
+  obj: unknown,
   placeholders: Map<string, string>,
   placeholderState: SerializerPlaceholderState
-): any {
+): unknown {
   if (obj === null || typeof obj !== 'object') {
     return obj
   }
@@ -39,11 +45,15 @@ export function deepCloneWithSerializerPlaceholders(
     return obj.map(item => deepCloneWithSerializerPlaceholders(item, placeholders, placeholderState))
   }
 
-  const cloned: any = {}
+  const cloned: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(obj)) {
     if (value instanceof LiteralOptionValue) {
       const placeholder = createSerializerPlaceholder('DATA', placeholderState)
       placeholders.set(placeholder, stringifyObjectLiteral(value.value, 2, true))
+      cloned[key] = placeholder
+    } else if (value instanceof ExecutableOptionValue) {
+      const placeholder = createSerializerPlaceholder('EXECUTABLE', placeholderState)
+      placeholders.set(placeholder, value.code)
       cloned[key] = placeholder
     } else if (typeof value === 'function') {
       const placeholder = createSerializerPlaceholder('FUNCTION', placeholderState)
@@ -79,7 +89,7 @@ export function isSerializerFunctionString(str: string): boolean {
   if (!str || typeof str !== 'string') return false
 
   if (str.includes('=>')) return true
-  if (str.startsWith('function')) return true
+  if (/^(?:async\s+)?function\b/.test(str)) return true
 
   if (str.includes('{') && str.includes('}')) {
     return str.includes('return') || str.includes('if') || str.includes('for') || str.includes('while')
@@ -91,7 +101,7 @@ export function isSerializerFunctionString(str: string): boolean {
 /**
  * 将对象序列化为 JavaScript 对象字面量格式（不给属性名加引号）。
  */
-export function stringifyObjectLiteral(obj: any, indent: number = 0, literal = false): string {
+export function stringifyObjectLiteral(obj: unknown, indent: number = 0, literal = false): string {
   if (obj === null) return 'null'
   if (obj === undefined) return 'undefined'
   if (typeof obj === 'boolean') return obj.toString()
@@ -168,34 +178,19 @@ export function convertArrowFunctionToRegular(functionStr: string): string {
 
   const trimmed = functionStr.trim()
 
-  if (trimmed.startsWith('function')) {
+  if (/^(?:async\s+)?function\b/.test(trimmed) || !trimmed.includes('=>')) return functionStr
+  try {
+    const arrow = parseExpression(trimmed)
+    if (arrow.type !== 'ArrowFunctionExpression') return functionStr
+    const params = arrow.params.map(param => trimmed.slice(param.start!, param.end!)).join(', ')
+    const body = trimmed.slice(arrow.body.start!, arrow.body.end!)
+    const prefix = `${arrow.async ? 'async ' : ''}function(${params})`
+    return arrow.body.type === 'BlockStatement'
+      ? `${prefix} ${body}`
+      : `${prefix} { return ${body} }`
+  } catch {
     return functionStr
   }
-
-  const topLevelArrowStart = /^(?:async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/s
-  if (!topLevelArrowStart.test(trimmed)) {
-    return functionStr
-  }
-
-  const arrowFunctionRegex = /^(?:async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(.+)$/s
-  const match = trimmed.match(arrowFunctionRegex)
-
-  if (match && match[1] && match[2]) {
-    let params = match[1].trim()
-    const body = match[2].trim()
-
-    if (params.startsWith('(') && params.endsWith(')')) {
-      params = params.slice(1, -1)
-    }
-
-    if (!body.startsWith('{')) {
-      return `function(${params}) { return ${body} }`
-    }
-
-    return `function(${params}) ${body}`
-  }
-
-  return functionStr
 }
 
 /**

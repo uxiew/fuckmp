@@ -3,15 +3,25 @@
  */
 
 import type { ScriptParseResult, MacroCall } from '@/parser/index.js'
-import type { MacroHandler, TransformContext } from '@/types/index.js'
+import type { CallExpression, Identifier } from '@babel/types'
+import type { TransformContext } from '@/types/index.js'
 import {
   applyDefineExposeMacro,
   applyDefineOptionsMacro,
   applyProvideInjectMacro,
   applyWatcherMacro
 } from './script-native-boundary-utils.js'
-import { resolveTypeReferenceParameters } from './type-reference-resolver.js'
+import { resolveTypeReferenceParameters, type MacroTypeParameters } from './type-reference-resolver.js'
 import { createLiteralNodeFromValue } from './script-value-utils.js'
+
+export interface ScriptMacroHandlerNode {
+  type: 'CallExpression'
+  callee: Identifier
+  arguments: CallExpression['arguments']
+  typeParameters?: MacroTypeParameters
+}
+
+export type ScriptMacroHandler = (node: ScriptMacroHandlerNode, context: TransformContext) => unknown
 
 export type ScriptMacroErrorHandler = (macroName: string, error: unknown) => void
 
@@ -21,7 +31,7 @@ export type ScriptMacroErrorHandler = (macroName: string, error: unknown) => voi
 export function processScriptMacros(
   parseResult: ScriptParseResult,
   context: TransformContext,
-  macroHandlers: Map<string, MacroHandler>,
+  macroHandlers: Map<string, ScriptMacroHandler>,
   onMacroError?: ScriptMacroErrorHandler
 ): Set<string> {
   const handledMacros = new Set<string>()
@@ -56,7 +66,7 @@ export function createMacroHandlerNode(
   macroCall: MacroCall,
   parseResult: ScriptParseResult,
   context: TransformContext
-): any {
+): ScriptMacroHandlerNode {
   return {
     type: 'CallExpression',
     callee: { type: 'Identifier', name: macroName },
@@ -84,7 +94,7 @@ function processNativeBoundaryMacro(
     return true
   }
 
-  if (['watch', 'watchEffect', 'onWatcherCleanup'].includes(macroName)) {
+  if (['watch', 'watchEffect', 'watchPostEffect', 'watchSyncEffect', 'onWatcherCleanup'].includes(macroName)) {
     macroCalls.forEach(macroCall => applyWatcherMacro(macroCall, context))
     return true
   }

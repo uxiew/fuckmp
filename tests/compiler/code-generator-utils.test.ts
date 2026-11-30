@@ -5,7 +5,6 @@ import {
   createPropertyOptions,
   createWatcherOptions,
   filterInvalidOptions,
-  filterDataInitializationFields,
   generateCodeFileHeader,
   getRelativeRuntimePath,
   mapVueTypeToMiniProgram,
@@ -52,19 +51,6 @@ describe('code-generator utils', () => {
       title: '首页',
       tabs: [],
       onLoad: 'function(options) {}',
-    })
-  })
-
-  it('过滤 data 初始化阶段不能安全写入的数据字段', () => {
-    expect(filterDataInitializationFields({
-      count: 1,
-      props: 'defineProps({})',
-      emit: 'defineEmits([])',
-      message: 'this.message',
-      now: 'Date.now()',
-      attached: '无效的回调函数: attached'
-    })).toEqual({
-      count: 1
     })
   })
 

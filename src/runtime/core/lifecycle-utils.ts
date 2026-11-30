@@ -2,7 +2,8 @@
  * 生命周期运行时纯函数工具。
  */
 
-import type { LifecycleConfig, LifecycleHooks } from './lifecycle.js'
+import type { RuntimeInstance } from './runtime-instance.js'
+import type { LifecycleConfig, LifecycleHooks, PageLoadOptions } from './lifecycle.js'
 
 type OptionalPageHookName = Extract<
   keyof LifecycleHooks,
@@ -14,10 +15,10 @@ type OptionalPageHookName = Extract<
   | 'onTabItemTap'
 >
 
-export type RuntimeLifecycleCaller = (hookName: keyof LifecycleHooks, ...args: any[]) => void
+export type RuntimeLifecycleCaller = (hookName: keyof LifecycleHooks, ...args: unknown[]) => void
 
 export interface PageLifecycleHandlers {
-  onLoad: (options: any) => void
+  onLoad: (options: PageLoadOptions) => void
   onShow: () => void
   onReady?: () => void
   onHide: () => void
@@ -59,7 +60,7 @@ export function createPageLifecycleHandlers(
   callHook: RuntimeLifecycleCaller
 ): PageLifecycleHandlers {
   const handlers: PageLifecycleHandlers = {
-    onLoad: (options: any) => {
+    onLoad: (options: PageLoadOptions) => {
       callHook('onBeforeMount')
       hooks.onLoad?.(options)
       callHook('onMounted')
@@ -123,7 +124,7 @@ export function getOptionalPageHookNames(): readonly OptionalPageHookName[] {
 }
 
 /** 确保组件实例存在 lifetimes 对象。 */
-export function ensureLifetimes(instance: any): Record<string, Function> {
+export function ensureLifetimes(instance: RuntimeInstance): Record<string, Function> {
   instance.lifetimes = instance.lifetimes || {}
   return instance.lifetimes
 }

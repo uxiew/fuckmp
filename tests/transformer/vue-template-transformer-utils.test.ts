@@ -149,6 +149,7 @@ describe('vue-template-transformer-utils', () => {
   it('转换普通指令并保留 v-model 修饰符旧语义', () => {
     const result = createResult()
     const context = createScriptTransformContext('components/form.vue', false)
+    context.reactiveVariables?.set('form', { name: 'form', type: 'reactive', initialValue: {} })
 
     expect(transformVueTemplateDirective({
       name: 'bind',

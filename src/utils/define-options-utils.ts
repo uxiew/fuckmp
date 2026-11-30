@@ -2,13 +2,21 @@
  * defineOptions 原生目标降级工具。
  */
 
+export type DefineOptionsDegradeRecord = {
+  unsupported: true
+  strategy: 'degraded'
+  target: 'miniprogram-native'
+  keys: string[]
+  reason: string
+}
+
 const DEFINE_OPTIONS_DEGRADE_REASON =
   'defineOptions declares Vue component options; native WeChat Mini Program Page/Component output has no reliable Vue option merging equivalent.'
 
 /**
  * 创建 defineOptions 降级记录。
  */
-export function createDefineOptionsDegradeRecord(optionsArg: any, previousKeys: string[] = []): Record<string, any> {
+export function createDefineOptionsDegradeRecord(optionsArg: unknown, previousKeys: string[] = []): DefineOptionsDegradeRecord {
   const keys = Array.from(new Set([...previousKeys, ...extractOptionKeys(optionsArg)]))
 
   return {
@@ -23,7 +31,7 @@ export function createDefineOptionsDegradeRecord(optionsArg: any, previousKeys: 
 /**
  * 生成 defineOptions 在原生目标下的降级注释。
  */
-export function generateDefineOptionsDegradeComment(options: Record<string, any>, targetLabel: string): string {
+export function generateDefineOptionsDegradeComment(options: Record<string, unknown>, targetLabel: string): string {
   if (!options?.unsupported) {
     return ''
   }
@@ -41,7 +49,7 @@ export function generateDefineOptionsDegradeComment(options: Record<string, any>
 /**
  * 提取 defineOptions({ key }) 的顶层键名，仅用于降级记录。
  */
-function extractOptionKeys(optionsArg: any): string[] {
+function extractOptionKeys(optionsArg: unknown): string[] {
   if (!optionsArg || typeof optionsArg !== 'object' || Array.isArray(optionsArg)) {
     return []
   }

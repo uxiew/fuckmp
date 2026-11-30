@@ -16,7 +16,7 @@ export class ObjectLiteralSerializer {
   /**
    * 将对象序列化为字符串，保留函数。
    */
-  stringifyWithFunctions(obj: any): string {
+  stringifyWithFunctions(obj: unknown): string {
     const functionPlaceholders = new Map<string, string>()
     const placeholderState = { index: 0 }
 
@@ -34,7 +34,7 @@ export class ObjectLiteralSerializer {
   /**
    * 将对象序列化为 JavaScript 对象字面量格式（不给属性名加引号）。
    */
-  stringifyObjectLiteral(obj: any, indent: number = 0): string {
+  stringifyObjectLiteral(obj: unknown, indent: number = 0): string {
     return stringifyObjectLiteral(obj, indent)
   }
 

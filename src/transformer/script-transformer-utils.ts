@@ -3,11 +3,12 @@
  */
 
 import type { TransformContext } from '@/types/index.js'
+import type { VariableInfo } from '@/parser/script-parser.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import { logger } from '@/utils/index.js'
 import { normalizeComputedGetter } from './computed-getter-utils.js'
 import { applyPropAccessMappingsToScript } from './prop-access-mapping.js'
-import { inferConstructorFromValue } from './script-value-utils.js'
+import { inferConstructorFromValue, readInitializerRecord, readInitializerString } from './script-value-utils.js'
 
 /**
  * Script import 解析结果所需的最小字段。
@@ -103,7 +104,7 @@ export function isFunctionInitializer(initValue: unknown): initValue is string {
 /**
  * 从函数表达式初始化值构造 setup 方法记录。
  */
-export function createMethodFromFunctionInitializer(name: string, initValue: string): Record<string, any> {
+export function createMethodFromFunctionInitializer(name: string, initValue: string) {
   return {
     name,
     params: [],
@@ -117,7 +118,7 @@ export function createMethodFromFunctionInitializer(name: string, initValue: str
  * 转换 computed 属性 getter 中的响应式变量与 props 访问。
  */
 export function transformComputedGetter(
-  getter: string,
+  getter: unknown,
   parseResult: Pick<ScriptParseResult, 'variables' | 'nativeMacroReferencesLowered'>,
   context: TransformContext
 ): string {
@@ -125,6 +126,9 @@ export function transformComputedGetter(
     return 'return null'
   }
 
+  if (parseResult.nativeMacroReferencesLowered) return normalizeComputedGetter(getter, new Set(
+    Array.from(parseResult.variables).filter(([, variable]) => variable.macroType === 'ref').map(([name]) => name)
+  ))
   let transformedGetter = normalizeComputedGetter(getter)
 
   const reactiveVars = new Set<string>()
@@ -142,15 +146,13 @@ export function transformComputedGetter(
     transformedGetter = transformedGetter.replace(bareAccessRegex, `this.data.${varName}`)
   })
 
-  return parseResult.nativeMacroReferencesLowered
-    ? transformedGetter
-    : applyPropAccessMappingsToScript(transformedGetter, context)
+  return applyPropAccessMappingsToScript(transformedGetter, context)
 }
 
 /**
  * 将 prop 默认值合并到 defineProps 生成的 properties。
  */
-export function mergePropDefaults(defaults: Record<string, any>, context: TransformContext): void {
+export function mergePropDefaults(defaults: Record<string, unknown>, context: TransformContext): void {
   Object.entries(defaults).forEach(([propName, defaultValue]) => {
     const existingProp = context.props[propName]
     if (existingProp && typeof existingProp === 'object') {
@@ -172,7 +174,7 @@ export function mergePropDefaults(defaults: Record<string, any>, context: Transf
 /**
  * 将类型名称映射为小程序 property 构造函数。
  */
-export function getConstructorFromTypeName(typeName: string | undefined): any {
+export function getConstructorFromTypeName(typeName: string | undefined) {
   switch (typeName) {
     case 'Number':
       return Number
@@ -191,16 +193,17 @@ export function getConstructorFromTypeName(typeName: string | undefined): any {
 /**
  * 将 defineModel 变量信息写入原生小程序 property 与 update 事件。
  */
-export function applyDefineModelVariable(variable: any, context: TransformContext): void {
-  const modelInfo = variable.init || {}
-  const propName = modelInfo.property || 'modelValue'
-  const propType = getConstructorFromTypeName(modelInfo.type)
+export function applyDefineModelVariable(variable: VariableInfo, context: TransformContext): void {
+  const modelInfo = readInitializerRecord(variable.init)
+  const propName = readInitializerString(modelInfo.property) || 'modelValue'
+  const propType = getConstructorFromTypeName(readInitializerString(modelInfo.type))
 
   context.props[propName] = {
     type: propType,
     default: modelInfo.default,
     required: Boolean(modelInfo.required)
   }
+  if (variable.name !== propName) (context.propAliases ??= new Map()).set(variable.name, propName)
 
   const updateEvent = `update:${propName}`
   if (!context.emits.includes(updateEvent)) {
@@ -211,9 +214,10 @@ export function applyDefineModelVariable(variable: any, context: TransformContex
 /**
  * 将响应式 props 解构的默认值与局部别名合并到转换上下文。
  */
-export function applyDefinePropsDestructureVariable(variable: any, context: TransformContext): void {
-  const defaults = variable.init?.defaults || {}
-  const aliases = variable.init?.aliases || {}
+export function applyDefinePropsDestructureVariable(variable: VariableInfo, context: TransformContext): void {
+  const init = readInitializerRecord(variable.init)
+  const defaults = readInitializerRecord(init.defaults)
+  const aliases = readInitializerRecord(init.aliases)
 
   mergePropDefaults(defaults, context)
 

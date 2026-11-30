@@ -8,6 +8,10 @@
 import type { BundleResult } from '../runtime-bundler'
 import type { RuntimeInjectionConfig, Vue3FeatureUsage } from '../runtime-injector'
 import { buildRuntimeConfig, buildSelfContainedRuntimeCode } from './runtime-injection-utils.js'
+import { nativeWatcherRuntime } from './native-watcher-runtime.js'
+import { nativeDataRuntime } from './native-data-runtime.js'
+import { nativeStructuralRuntime } from './native-structural-runtime.js'
+import { nativeCompositionRuntime } from './native-composition-runtime.js'
 
 /**
  * 生成 runtime 注入文件内容。
@@ -21,7 +25,8 @@ export class RuntimeInjectionGenerator {
   generateRuntimeInjectionCode(
     bundleResult: BundleResult,
     featureUsage: Vue3FeatureUsage,
-    fileHeader: string
+    fileHeader: string,
+    hasNativeWatchers = false
   ): string {
     // 根据检测到的特性使用情况生成运行时配置
     const runtimeConfig = JSON.stringify(
@@ -33,6 +38,7 @@ export class RuntimeInjectionGenerator {
     return `${fileHeader}
 
 // ===== 自包含运行时库 =====
+${nativeCompositionRuntime}
 ${this.generateSelfContainedRuntime(featureUsage)}
 
 // ===== 运行时注入层 =====
@@ -90,37 +96,83 @@ function getRuntime() {
   return runtimeInstance;
 }
 
+${nativeDataRuntime}
+${nativeStructuralRuntime}
+
+function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false) {
+  if (typeof value === 'function' || typeof value === 'symbol') return undefined;
+  if (value && typeof value === 'object') {
+    if (nativeIsDate(value)) {
+      const date = new Date(Date.prototype.getTime.call(value));
+      return preserveDates ? date : date.toJSON();
+    }
+    if (parents.has(value)) return undefined;
+    parents.add(value);
+    const data = Array.isArray(value) ? Array.from(value, entry => toNativeSetupData(entry, parents, preserveDates) ?? null) :
+      Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
+        const projected = toNativeSetupData(entry, parents, preserveDates);
+        return projected === undefined ? [] : [[key, projected]];
+      }));
+    parents.delete(value);
+    return data;
+  }
+  return value;
+}
+
+function initializeSetupVariables(instance, variables) {
+  instance._nextTick ||= nativeNextTick;
+  for (const variable of variables || []) {
+    const { name, type, initialize } = variable;
+    const value = initialize ? initialize.call(instance) : variable.initialValue;
+    if (type === 'computed') {
+      instance[name] = computed(value, instance, name);
+      continue;
+    }
+
+    if (initialize) {
+      const dataValue = toNativeSetupData(value);
+      if (dataValue !== undefined) {
+        if (typeof instance.setData !== 'function') (instance.data || (instance.data = {}))[name] = dataValue;
+        else if (type === 'data') instance.setData({ [name]: dataValue });
+      }
+    }
+
+    if (type === 'ref') {
+      const createRef = variable.shallowRef ? shallowRef : ref;
+      instance[name] = createRef(initialize ? value : instance.data?.[name] ?? value, instance, name);
+    } else if (type === 'reactive') {
+      instance[name] = reactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
+    } else {
+      instance[name] = value;
+    }
+  }
+}
+
+${hasNativeWatchers ? nativeWatcherRuntime : ''}
+
 /**
  * 创建页面
  */
 function createPage(pageConfig) {
-  // 处理页面的响应式变量
-  if (pageConfig._reactiveVariables) {
-    const originalOnLoad = pageConfig.onLoad || function() {};
-
-    pageConfig.onLoad = function() {
-      // 创建响应式变量
-      if (pageConfig._reactiveVariables) {
-        pageConfig._reactiveVariables.forEach(varInfo => {
-          if (varInfo.type === 'ref') {
-            this[varInfo.name] = ref(varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'reactive') {
-            this[varInfo.name] = reactive(this.data?.[varInfo.name] ?? varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'computed') {
-            this[varInfo.name] = computed(varInfo.initialValue, this, varInfo.name);
-          }
-        });
-      }
-
-      // 调用原始的 onLoad 方法
-      originalOnLoad.call(this, ...arguments);
-
-      // 初始化 computed 属性值
-      if (typeof this._updateComputed === 'function') {
-        this._updateComputed();
-      }
-    };
-  }
+  ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
+  const originalOnLoad = pageConfig.onLoad || function() {};
+  pageConfig.onLoad = function() {
+    initializeNativeData(this);
+    initializeSetupVariables(this, pageConfig._reactiveVariables);
+    this._fmpPrimeInject?.();
+    this.__computedReady = !!pageConfig._reactiveVariables?.some(variable => variable.type === 'computed');
+    originalOnLoad.apply(this, arguments);
+    if (this.__computedReady) this._updateComputed();
+  };
+  pageConfig._nextTick = nativeNextTick;
+  const originalOnUnload = pageConfig.onUnload;
+  pageConfig.onUnload = function() {
+    try {
+      return originalOnUnload?.apply(this, arguments);
+    } finally {
+      disposeNativeData(this);
+    }
+  };
 
   return pageConfig;
 }
@@ -129,36 +181,26 @@ function createPage(pageConfig) {
  * 创建组件
  */
 function createComponent(componentConfig) {
-  // 处理组件的响应式变量
-  if (componentConfig._reactiveVariables) {
-    const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
-    const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
-
-    lifetimes.attached = function() {
-      // 创建响应式变量
-      if (componentConfig._reactiveVariables) {
-        componentConfig._reactiveVariables.forEach(varInfo => {
-          if (varInfo.type === 'ref') {
-            this[varInfo.name] = ref(varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'reactive') {
-            this[varInfo.name] = reactive(this.data?.[varInfo.name] ?? varInfo.initialValue, this, varInfo.name);
-          } else if (varInfo.type === 'computed') {
-            this[varInfo.name] = computed(varInfo.initialValue, this, varInfo.name);
-          }
-        });
-      }
-
-      // 调用原始的 attached 方法
-      originalAttached.call(this, ...arguments);
-
-      // 初始化 computed 属性值
-      if (this.methods && typeof this.methods._updateComputed === 'function') {
-        this.methods._updateComputed.call(this);
-      } else if (typeof this._updateComputed === 'function') {
-        this._updateComputed();
-      }
-    };
-  }
+  ${hasNativeWatchers ? 'attachNativeWatchers(componentConfig.methods);' : ''}
+  const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
+  const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
+  lifetimes.attached = function() {
+    initializeNativeData(this);
+    initializeSetupVariables(this, componentConfig._reactiveVariables);
+    this._fmpPrimeInject?.();
+    this.__computedReady = !!componentConfig._reactiveVariables?.some(variable => variable.type === 'computed');
+    originalAttached.apply(this, arguments);
+    if (this.__computedReady) this._updateComputed();
+  };
+  (componentConfig.methods || (componentConfig.methods = {}))._nextTick = nativeNextTick;
+  const originalDetached = lifetimes.detached || componentConfig.detached;
+  lifetimes.detached = function() {
+    try {
+      return originalDetached?.apply(this, arguments);
+    } finally {
+      disposeNativeData(this);
+    }
+  };
 
   return componentConfig;
 }
@@ -173,11 +215,13 @@ function createApp(appConfig) {
 
 // 导出API
 module.exports = {
+  __fmpComposition,
   initVue3Runtime,
   getRuntime,
   createPage,
   createComponent,
-  createApp
+  initializeSetupVariables,
+  createApp${hasNativeWatchers ? ',\n  attachNativeWatchers' : ''}
 };
 
 // 全局注册（可选）

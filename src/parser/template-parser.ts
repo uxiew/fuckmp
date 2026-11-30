@@ -2,7 +2,8 @@
  * Template 解析器
  */
 
-import { compileTemplate } from '@vue/compiler-sfc'
+import { compileTemplate, type CompilerOptions } from '@vue/compiler-sfc'
+import type { VueTemplateRoot, VueTemplateNode, VueTemplateElement, VueTemplateProp, VueTemplateDirective } from './vue-template-ast.js'
 import { logger } from '@/utils/index.js'
 import {
   createTemplateDirectiveInfo,
@@ -26,7 +27,7 @@ export interface TemplateParseResult {
   /** 编译后的渲染函数代码 */
   code: string
   /** AST */
-  ast: any
+  ast: VueTemplateRoot | VueTemplateElement | undefined
   /** 模板中使用的指令 */
   directives: DirectiveInfo[]
   /** 模板中使用的组件 */
@@ -48,9 +49,9 @@ export interface TemplateParseResult {
  */
 export interface DirectiveInfo {
   name: string
-  arg?: string
-  modifiers: string[]
-  expression?: string
+  arg?: string | undefined
+  modifiers: VueTemplateDirective['modifiers']
+  expression?: string | undefined
   location: string
 }
 
@@ -60,7 +61,7 @@ export interface DirectiveInfo {
 export interface EventInfo {
   name: string
   handler: string
-  modifiers: string[]
+  modifiers: VueTemplateDirective['modifiers']
   location: string
 }
 
@@ -69,7 +70,7 @@ export interface EventInfo {
  */
 export interface SlotInfo {
   name: string
-  props?: Record<string, any>
+  props?: Record<string, string | undefined>
   location: string
 }
 
@@ -79,7 +80,7 @@ export interface SlotInfo {
 export interface ModelInfo {
   property: string
   event: string
-  modifiers: string[]
+  modifiers: VueTemplateDirective['modifiers']
   location: string
 }
 
@@ -93,7 +94,7 @@ export class TemplateParser {
   async parseTemplate(
     content: string,
     filename: string,
-    options?: any
+    options?: CompilerOptions
   ): Promise<TemplateParseResult> {
     try {
       logger.debug(`解析模板: ${filename}`)
@@ -140,14 +141,14 @@ export class TemplateParser {
   /**
    * 分析模板 AST
    */
-  private analyzeAST(ast: any, result: TemplateParseResult): void {
+  private analyzeAST(ast: VueTemplateRoot, result: TemplateParseResult): void {
     this.traverseNode(ast, result)
   }
 
   /**
    * 遍历节点
    */
-  private traverseNode(node: any, result: TemplateParseResult): void {
+  private traverseNode(node: VueTemplateNode, result: TemplateParseResult): void {
     if (!node) return
 
     // 处理元素节点
@@ -156,8 +157,8 @@ export class TemplateParser {
     }
 
     // 递归处理子节点
-    if (node.children) {
-      node.children.forEach((child: any) => {
+    if ('children' in node && node.type !== 8) {
+      node.children.forEach(child => {
         this.traverseNode(child, result)
       })
     }
@@ -166,7 +167,7 @@ export class TemplateParser {
   /**
    * 处理元素节点
    */
-  private handleElementNode(node: any, result: TemplateParseResult): void {
+  private handleElementNode(node: VueTemplateElement, result: TemplateParseResult): void {
     const tag = node.tag
 
     // 检查是否为组件
@@ -176,7 +177,7 @@ export class TemplateParser {
 
     // 处理属性和指令
     if (node.props) {
-      node.props.forEach((prop: any) => {
+      node.props.forEach(prop => {
         this.handleProp(prop, result)
       })
     }
@@ -190,7 +191,7 @@ export class TemplateParser {
   /**
    * 处理属性
    */
-  private handleProp(prop: any, result: TemplateParseResult): void {
+  private handleProp(prop: VueTemplateProp, result: TemplateParseResult): void {
     const location = getTemplateNodeLocation(prop)
 
     if (prop.type === 6) { // ATTRIBUTE
@@ -217,7 +218,7 @@ export class TemplateParser {
   /**
    * 处理插槽
    */
-  private handleSlot(node: any, result: TemplateParseResult): void {
+  private handleSlot(node: VueTemplateElement, result: TemplateParseResult): void {
     const slot: SlotInfo = {
       name: getTemplateSlotName(node),
       props: getTemplateSlotProps(node),

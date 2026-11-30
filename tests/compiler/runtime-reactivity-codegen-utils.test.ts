@@ -11,8 +11,8 @@ describe('runtime reactivity codegen utils', () => {
     const code = generateRefRuntimeCode()
 
     expect(code).toContain('function ref(value, context, name)')
-    expect(code).toContain('context.setData({ [key]: value })')
-    expect(code).toContain("target._context.setData({ [target._key]: newValue })")
+    expect(code).toContain('context.setData({ [key]: toNativeSetupData(value) })')
+    expect(code).toContain("target._context.setData({ [target._key]: toNativeSetupData(newValue) })")
     expect(code).toContain('尝试修改 ref 的只读属性')
   })
 
@@ -21,9 +21,9 @@ describe('runtime reactivity codegen utils', () => {
 
     expect(code).toContain('function reactive(obj, context, name)')
     expect(code).toContain('const proxyCache = new WeakMap()')
-    expect(code).toContain("? `${key}.${[...path, prop].join('.')}`")
-    expect(code).toContain('context.setData({ [fullPath]: newValue })')
-    expect(code).toContain('context.setData({ [fullPath]: undefined })')
+    expect(code).toContain("prefix + '[' + segment + ']'")
+    expect(code).toContain('context.setData({ [nativePath]: toNativeSetupData(value) })')
+    expect(code).toContain('publishMutation(undefined, target)')
   })
 
   it('生成 computed runtime 代码片段并保留只读和循环依赖保护', () => {

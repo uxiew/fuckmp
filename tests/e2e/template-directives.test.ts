@@ -418,10 +418,10 @@ onUnmounted(() => {
 
       const jsContent = await readTestFile('output/pages/LifecyclePage.js')
 
-      expect(jsContent).toContain('onReady()')
+      expect(jsContent).toContain('onReady: function()')
       expect(jsContent).toContain("console.log('page mounted')")
       expect(jsContent).toContain('count.value++')
-      expect(jsContent).toContain('onUnload()')
+      expect(jsContent).toContain('onUnload: function()')
       expect(jsContent).toContain("console.log('page unmounted')")
     })
 
@@ -453,10 +453,10 @@ onUnmounted(() => {
       const jsContent = await readTestFile('output/components/LifecycleWidget.js')
 
       expect(jsContent).toContain('lifetimes:')
-      expect(jsContent).toContain('attached()')
+      expect(jsContent).toContain('attached: function()')
       expect(jsContent).toContain("console.log('component mounted')")
       expect(jsContent).toContain('ready.value = true')
-      expect(jsContent).toContain('detached()')
+      expect(jsContent).toContain('detached: function()')
       expect(jsContent).toContain("console.log('component unmounted')")
     })
   })

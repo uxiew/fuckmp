@@ -4,13 +4,20 @@
 
 import { parseScript, traverseAST } from '@/utils/index.js'
 import { VUE3_MACROS } from '@/types/index.js'
-import type { File, FunctionDeclaration, ImportDeclaration, CallExpression, VariableDeclaration } from '@babel/types'
+import type { File, FunctionDeclaration, ImportDeclaration, CallExpression, ExportDefaultDeclaration, ExportNamedDeclaration, VariableDeclaration } from '@babel/types'
 import { logger } from '@/utils/index.js'
 import type { NodePath } from '@babel/traverse'
 import { isCallExpression } from '@babel/types'
+import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
+import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { lowerMacroReferences } from './script-native-macro-utils.js'
+import { collectSetupInitializers } from './script-setup-initializers.js'
+import type { SetupInitializer } from '@/types/compiler.js'
+import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
+import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
+import { omitInjectedWatchSources, omitNestedWatchers } from './script-watcher-utils.js'
 import {
   createExportInfo,
   createFunctionInfo,
@@ -23,6 +30,7 @@ import {
  * Script 解析结果
  */
 export interface ScriptParseResult {
+  filename?: string
   /** AST */
   ast: File
   /** 导入的模块 */
@@ -36,7 +44,12 @@ export interface ScriptParseResult {
   /** 导出信息 */
   exports: ExportInfo[]
   nativeMacroReferencesLowered?: true
+  setupInitializers?: Map<string, SetupInitializer>
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
+  compositionWarnings?: CompositionApiWarning[]
+  nativeWatchers?: NativeWatcherSpec[]
+  nativeProvides?: NativeProvideSpec[]
+  nativeInjects?: NativeInjectSpec[]
 }
 
 /**
@@ -59,19 +72,25 @@ export interface ImportInfo {
  */
 export interface MacroCall {
   name: string
-  arguments: any[]
+  arguments: ScriptArgumentValue[]
   location: string
-  typeParameters?: any
+  typeParameters?: CallExpression['typeParameters']
   runtimeArgument?: CallExpression['arguments'][number]
 }
 
 /**
  * 变量信息
  */
+export type ScriptVariableInitializer = ScriptArgumentValue | Record<string, ScriptArgumentValue | undefined>
+
 export interface VariableInfo {
   name: string
+  line?: number
+  computedSetter?: string
+  computedWarning?: string
+  shallowRef?: true
   type: 'const' | 'let' | 'var'
-  init?: any
+  init?: ScriptVariableInitializer | undefined
   literalStringInitializer?: string
   isReactive: boolean
   macroType?: string
@@ -93,8 +112,8 @@ export interface FunctionInfo {
  */
 export interface ExportInfo {
   type: 'default' | 'named'
-  name?: string
-  value?: any
+  name?: string | undefined
+  value?: ScriptArgumentValue | undefined
 }
 
 /**
@@ -104,24 +123,36 @@ export class ScriptParser {
   /**
    * 解析脚本内容
    */
-  async parseScript(content: string, filename: string): Promise<ScriptParseResult> {
+  async parseScript(content: string, filename: string, inputRoot = process.cwd()): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
       // 解析为 AST
       const ast = parseScript(content)
       lowerLocalComposables(ast, filename)
+      const shallowRefs = new WeakSet<CallExpression>()
+      const compositionWarnings = lowerCompositionApiHelpers(ast, shallowRefs)
+      compositionWarnings.push(...omitNestedWatchers(ast))
       lowerMacroReferences(ast, filename)
+      compositionWarnings.push(...omitInjectedWatchSources(ast))
+      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot)
+      const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果
       const result: ScriptParseResult = {
+        filename,
         ast,
         imports: new Map(),
         macros: new Map(),
         variables: new Map(),
         functions: new Map(),
         exports: [],
-        nativeMacroReferencesLowered: true
+        nativeMacroReferencesLowered: true,
+        setupInitializers: collectSetupInitializers(ast),
+        ...(compositionWarnings.length > 0 && { compositionWarnings }),
+        ...(nativeWatchers.length > 0 && { nativeWatchers }),
+        ...(nativeProvides.length > 0 && { nativeProvides }),
+        ...(nativeInjects.length > 0 && { nativeInjects })
       }
       const setupStatements: NonNullable<ScriptParseResult['setupStatements']> = []
 
@@ -147,7 +178,7 @@ export class ScriptParser {
           })
         },
         VariableDeclaration: (path) => {
-          if (isSetupDeclaration(path)) this.handleVariableDeclaration(path, result)
+          if (isSetupDeclaration(path)) this.handleVariableDeclaration(path, result, shallowRefs)
         },
         FunctionDeclaration: (path) => {
           if (isSetupDeclaration(path)) this.handleFunctionDeclaration(path.node, result)
@@ -184,7 +215,7 @@ export class ScriptParser {
    */
   private handleCallExpression(path: NodePath<CallExpression>, result: ScriptParseResult): void {
     const name = getVueCallName(path.node, path.scope)
-    const macroCall = createVueMacroCall(path.node, result.variables, name)
+    const macroCall = createVueMacroCall(path.node, result.variables, name, result.filename)
     if (!macroCall) return
 
     if (!result.macros.has(macroCall.name)) {
@@ -196,12 +227,13 @@ export class ScriptParser {
   /**
    * 处理变量声明
    */
-  private handleVariableDeclaration(path: NodePath<VariableDeclaration>, result: ScriptParseResult): void {
+  private handleVariableDeclaration(path: NodePath<VariableDeclaration>, result: ScriptParseResult, shallowRefs: WeakSet<CallExpression>): void {
     const { node, scope } = path
     node.declarations.forEach(declarator => {
       const name = isCallExpression(declarator.init) ? getVueCallName(declarator.init, scope) : null
       const variableInfo = createVariableInfoFromDeclarator(declarator, node.kind as 'const' | 'let' | 'var', result, name)
       if (variableInfo) {
+        if (isCallExpression(declarator.init) && shallowRefs.has(declarator.init)) variableInfo.shallowRef = true
         result.variables.set(variableInfo.name, variableInfo)
       }
     })
@@ -211,7 +243,7 @@ export class ScriptParser {
    * 处理函数声明
    */
   private handleFunctionDeclaration(node: FunctionDeclaration, result: ScriptParseResult): void {
-    const functionInfo = createFunctionInfo(node, result.variables)
+    const functionInfo = createFunctionInfo(node, result.variables, result.filename)
     if (functionInfo) {
       result.functions.set(functionInfo.name, functionInfo)
     }
@@ -220,7 +252,7 @@ export class ScriptParser {
   /**
    * 处理导出声明
    */
-  private handleExportDeclaration(node: any, result: ScriptParseResult, type: 'default' | 'named'): void {
+  private handleExportDeclaration(node: ExportDefaultDeclaration | ExportNamedDeclaration, result: ScriptParseResult, type: 'default' | 'named'): void {
     result.exports.push(createExportInfo(node, result, type))
   }
 
@@ -238,7 +270,7 @@ export class ScriptParser {
   /**
    * 获取组件的 props 定义
    */
-  getPropsDefinition(result: ScriptParseResult): any {
+  getPropsDefinition(result: ScriptParseResult): ScriptArgumentValue {
     const definePropsCall = result.macros.get('defineProps')?.[0]
     return definePropsCall?.arguments[0] || {}
   }
@@ -246,7 +278,7 @@ export class ScriptParser {
   /**
    * 获取组件的 emits 定义
    */
-  getEmitsDefinition(result: ScriptParseResult): string[] {
+  getEmitsDefinition(result: ScriptParseResult): ScriptArgumentValue[] {
     const defineEmitsCall = result.macros.get('defineEmits')?.[0]
     const emitsArg = defineEmitsCall?.arguments[0]
 

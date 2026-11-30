@@ -14,6 +14,7 @@ import {
   type PathResolver
 } from '@/utils/index.js'
 import { applyUserConfigToJson } from './compiler-config-utils.js'
+import type { GenerateResult } from '@/types/index.js'
 
 const GENERATED_OUTPUT_EXTENSIONS = ['.js', '.json', '.wxml', '.wxss', '.js.map'] as const
 
@@ -28,13 +29,7 @@ export interface WriteGeneratedOutputFilesOptions {
   /** 编译输出根目录。 */
   outputRoot: string
   /** 生成器输出结果。 */
-  generateResult: {
-    js: string
-    json: any
-    wxml: string
-    wxss: string
-    sourceMap?: string
-  }
+  generateResult: Omit<GenerateResult, 'js'>
   /** 用户配置对象。 */
   userConfig?: UserConfig
   /** 组件路径解析器。 */
@@ -101,7 +96,7 @@ export function buildPageRoutesFromFiles(successFiles: string[], inputRoot: stri
 }
 
 /**
- * 写入单个 Vue 文件生成出的 JS/JSON/WXML/WXSS/SourceMap 产物。
+ * 写入单个 Vue 文件生成出的 JSON/WXML/WXSS/SourceMap 产物。
  */
 export async function writeGeneratedOutputFiles({
   inputPath,
@@ -120,7 +115,6 @@ export async function writeGeneratedOutputFiles({
     pathResolver
   })
 
-  await writeFile(`${outputPath}.js`, generateResult.js)
   await writeFile(`${outputPath}.json`, JSON.stringify(finalJsonConfig, null, 2))
   await writeFile(`${outputPath}.wxml`, generateResult.wxml)
   await writeFile(`${outputPath}.wxss`, generateResult.wxss)

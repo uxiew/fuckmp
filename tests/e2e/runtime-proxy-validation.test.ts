@@ -107,8 +107,8 @@ describe('运行时 Proxy 响应式系统验证', () => {
     expect(runtimeCode).toContain('} catch (error) {')
     expect(runtimeCode).toContain('} finally {')
 
-    // 验证 computed value 是只读的
-    expect(runtimeCode).toContain('writable: false // computed value 是只读的')
+    // 只有传入 setter 的 computed 可写
+    expect(runtimeCode).toContain('writable: typeof setter === \'function\'')
   })
 
   it('应该包含完整的错误处理和警告机制', () => {
@@ -131,7 +131,7 @@ describe('运行时 Proxy 响应式系统验证', () => {
     expect(runtimeCode).toContain('_dirty')
 
     // 验证包含条件更新（只在值真正改变时更新）
-    expect(runtimeCode).toContain('if (newValue !== oldValue)')
+    expect(runtimeCode).toContain('!Object.is(target[prop], oldValue)')
     expect(runtimeCode).toContain('const oldValue = target._value;')
 
     // 验证包含 Reflect API 的使用（更好的性能）
@@ -142,16 +142,16 @@ describe('运行时 Proxy 响应式系统验证', () => {
 
   it('应该正确处理 setData 集成', () => {
     // 验证所有响应式方法都正确集成了 setData
-    expect(runtimeCode).toContain('target._context.setData({ [target._key]: newValue });')
-    expect(runtimeCode).toContain('context.setData({ [fullPath]: newValue });')
+    expect(runtimeCode).toContain('target._context.setData({ [target._key]: toNativeSetupData(newValue) });')
+    expect(runtimeCode).toContain('context.setData({ [nativePath]: toNativeSetupData(value) });')
     expect(runtimeCode).toContain('target._context.setData({ [target._key]: _value });')
 
     // 验证初始化时也调用 setData
-    expect(runtimeCode).toContain('context.setData({ [key]: value });')
-    expect(runtimeCode).toContain('context.setData({ [key]: obj });')
+    expect(runtimeCode).toContain('context.setData({ [key]: toNativeSetupData(value) });')
+    expect(runtimeCode).toContain('context.setData({ [key]: toNativeSetupData(obj) });')
 
     // 验证删除属性时的 setData 处理
-    expect(runtimeCode).toContain('context.setData({ [fullPath]: undefined });')
+    expect(runtimeCode).toContain('publishMutation(undefined, target)')
   })
 
   it('应该包含完整的元数据支持', () => {
@@ -180,7 +180,7 @@ describe('运行时 Proxy 响应式系统验证', () => {
     expect(runtimeCode).toContain('writable: prop === \'value\'')
 
     // 验证 computed 的属性描述符
-    expect(runtimeCode).toContain('writable: false // computed value 是只读的')
+    expect(runtimeCode).toContain('writable: typeof setter === \'function\'')
 
     // 验证 ownKeys 返回正确的属性列表
     expect(runtimeCode).toContain('return [\'value\', \'_isRef\', \'_key\'];')
@@ -215,7 +215,7 @@ describe('运行时 Proxy 响应式系统验证', () => {
     expect(runtimeCode).toContain('const proxyCache = new WeakMap();')
     expect(runtimeCode).toContain('context.setData')
     expect(runtimeCode).toContain('尝试修改 ref 的只读属性')
-    expect(runtimeCode).toContain('computed value 是只读的')
+    expect(runtimeCode).toContain('的 value 是只读的')
   })
 
   it('不应该包含未接入调用链的占位 runtime 模块', () => {

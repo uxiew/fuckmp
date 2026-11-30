@@ -2,12 +2,14 @@
  * 编译器状态与报告纯函数工具。
  */
 
+import type { AppRuntimeRecord, CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+
 export interface CompileFileStat {
   size: number
   time: number
 }
 
-export interface CompileCacheEntry<T = any> {
+export interface CompileCacheEntry<T = unknown> {
   hash: string
   result: T
   timestamp: number
@@ -22,7 +24,7 @@ export interface CompileErrorEntry {
 }
 
 export interface RemovedCompilationState {
-  appConfig: any
+  appConfig: AppRuntimeRecord
   shouldRemoveGeneratedOutputs: boolean
 }
 
@@ -43,9 +45,9 @@ export function getAverageCompileFileSize(fileStats: Map<string, CompileFileStat
  */
 export function resetCompilationState(
   sourceFiles: Map<string, string>,
-  compiledPages: Map<string, any>,
-  compiledComponents: Map<string, any>
-): any {
+  compiledPages: Map<string, CompiledRuntimeRecord>,
+  compiledComponents: Map<string, CompiledRuntimeRecord>
+): AppRuntimeRecord {
   sourceFiles.clear()
   compiledPages.clear()
   compiledComponents.clear()
@@ -57,9 +59,9 @@ export function resetCompilationState(
  */
 export function removeFileFromCompilationState(
   sourceFiles: Map<string, string>,
-  compiledPages: Map<string, any>,
-  compiledComponents: Map<string, any>,
-  appConfig: any,
+  compiledPages: Map<string, CompiledRuntimeRecord>,
+  compiledComponents: Map<string, CompiledRuntimeRecord>,
+  appConfig: AppRuntimeRecord,
   filePath: string,
   isAppFile: boolean
 ): RemovedCompilationState {

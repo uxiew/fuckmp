@@ -2,6 +2,10 @@
  * 运行时类型定义
  */
 
+import type { ComponentConfig } from '../core/component'
+import type { PageLoadOptions } from '../core/lifecycle'
+import type { RuntimeData, RuntimeInstance } from '../core/runtime-instance'
+
 // 重新导出核心类型
 export * from '../core/reactivity'
 export * from '../core/lifecycle'
@@ -13,43 +17,43 @@ export * from '../core/component'
 /**
  * Vue3 API 兼容类型
  */
-export interface Ref<T = any> {
+export interface Ref<T = unknown> {
   value: T
 }
 
-export interface ComputedRef<T = any> extends Ref<T> {
+export interface ComputedRef<T = unknown> extends Ref<T> {
   readonly value: T
 }
 
-export interface ReactiveEffect<T = any> {
+export interface ReactiveEffect<T = unknown> {
   (): T
   active: boolean
-  deps: any[]
+  deps: unknown[]
 }
 
 /**
  * 小程序适配类型
  */
 export interface MiniProgramPage {
-  data: Record<string, any>
-  onLoad?(options: any): void
+  data: RuntimeData
+  onLoad?(options: PageLoadOptions): void
   onShow?(): void
   onReady?(): void
   onHide?(): void
   onUnload?(): void
   onPullDownRefresh?(): void
   onReachBottom?(): void
-  onShareAppMessage?(res: any): any
-  onPageScroll?(res: any): void
-  onResize?(res: any): void
-  onTabItemTap?(item: any): void
-  setData(data: Record<string, any>, callback?: () => void): void
-  [key: string]: any
+  onShareAppMessage?(res: unknown): unknown
+  onPageScroll?(res: unknown): void
+  onResize?(res: unknown): void
+  onTabItemTap?(item: unknown): void
+  setData(data: RuntimeData, callback?: () => void): void
+  [key: string]: unknown
 }
 
 export interface MiniProgramComponent {
-  data: Record<string, any>
-  properties: Record<string, any>
+  data: RuntimeData
+  properties: RuntimeData
   methods: Record<string, Function>
   lifetimes: {
     created?(): void
@@ -65,9 +69,9 @@ export interface MiniProgramComponent {
     addGlobalClass?: boolean
     pureDataPattern?: RegExp
   }
-  setData(data: Record<string, any>, callback?: () => void): void
-  triggerEvent(name: string, detail?: any, options?: any): void
-  [key: string]: any
+  setData(data: RuntimeData, callback?: () => void): void
+  triggerEvent(name: string, detail?: unknown, options?: { bubbles?: boolean; composed?: boolean; capturePhase?: boolean }): void
+  [key: string]: unknown
 }
 
 /**
@@ -76,9 +80,9 @@ export interface MiniProgramComponent {
 export interface CompileTimeConfig {
   /** 响应式数据配置 */
   reactive?: {
-    data: Record<string, any>
-    computed: Record<string, any>
-    watch: Record<string, any>
+    data: RuntimeData
+    computed: NonNullable<ComponentConfig['computed']>
+    watch: NonNullable<ComponentConfig['watch']>
   }
 
   /** 生命周期配置 */
@@ -89,22 +93,22 @@ export interface CompileTimeConfig {
 
   /** 模板配置 */
   template?: {
-    slots: Record<string, any>
-    conditionals: Record<string, any>
-    lists: Record<string, any>
+    slots: NonNullable<ComponentConfig['slots']>
+    conditionals: NonNullable<ComponentConfig['conditionals']>
+    lists: NonNullable<ComponentConfig['lists']>
   }
 
   /** 依赖注入配置 */
   di?: {
-    providers: Record<string, any>
-    injectors: Record<string, any>
-    parent?: any
+    providers: NonNullable<ComponentConfig['providers']>
+    injectors: NonNullable<ComponentConfig['injectors']>
+    parent?: RuntimeInstance
   }
 
   /** 事件配置 */
   event?: {
-    events: Record<string, any>
-    bindings: Record<string, any>
+    events: NonNullable<ComponentConfig['events']>
+    bindings: NonNullable<ComponentConfig['bindings']>
   }
 }
 
@@ -113,16 +117,16 @@ export interface CompileTimeConfig {
  */
 export interface RuntimeContext {
   /** 当前实例 */
-  instance: any
+  instance: RuntimeInstance
 
   /** 是否为页面 */
   isPage: boolean
 
   /** 父实例 */
-  parent?: any
+  parent?: RuntimeInstance
 
   /** 子实例 */
-  children: any[]
+  children: RuntimeInstance[]
 
   /** 运行时配置 */
   config: CompileTimeConfig
@@ -140,7 +144,7 @@ export interface RuntimeContext {
  */
 export interface PluginMessage {
   type: string
-  payload: any
+  payload: unknown
   source: string
   target?: string
   timestamp: number
@@ -152,8 +156,8 @@ export interface PluginMessage {
 export interface RuntimeEvent {
   type: 'lifecycle' | 'data' | 'error' | 'performance'
   name: string
-  data: any
-  instance: any
+  data: unknown
+  instance: RuntimeInstance
   timestamp: number
 }
 
@@ -188,8 +192,8 @@ export interface PerformanceMetrics {
  */
 export interface RuntimeError extends Error {
   type: 'runtime' | 'lifecycle' | 'reactive' | 'template' | 'di' | 'event'
-  instance?: any
-  context?: any
+  instance?: RuntimeInstance
+  context?: unknown
   timestamp: number
 }
 
@@ -202,13 +206,13 @@ export interface DebugInfo {
     id: string
     type: 'page' | 'component'
     name: string
-    data: Record<string, any>
+    data: RuntimeData
   }
 
   /** 响应式状态 */
   reactivity: {
-    data: Record<string, any>
-    computed: Record<string, any>
+    data: RuntimeData
+    computed: RuntimeData
     watchers: string[]
   }
 
@@ -220,8 +224,8 @@ export interface DebugInfo {
 
   /** 依赖注入状态 */
   di: {
-    provided: Record<string, any>
-    injected: Record<string, any>
+    provided: RuntimeData
+    injected: RuntimeData
   }
 
   /** 性能指标 */
@@ -252,13 +256,13 @@ declare global {
   namespace WechatMiniprogram {
     interface Wx {
       onError?(callback: (error: string) => void): void
-      onUnhandledRejection?(callback: (res: any) => void): void
+      onUnhandledRejection?(callback: (res: { reason: string }) => void): void
     }
   }
 
   const wx: WechatMiniprogram.Wx
   function Page(options: MiniProgramPage): void
   function Component(options: MiniProgramComponent): void
-  function getCurrentPages(): any[]
-  function getApp(): any
+  function getCurrentPages(): MiniProgramPage[]
+  function getApp<T extends object = Record<string, unknown>>(): T
 }

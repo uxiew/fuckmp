@@ -5,7 +5,7 @@
 
 import { BaseTransformPlugin } from '../base/transform-plugin'
 import type { TransformResult } from '../base/transform-plugin'
-import type { ASTNode } from '../../types/ast'
+import { isAstNode, type ASTNode } from '../../types/ast-base.js'
 import type { TransformContext } from '../../types/compiler'
 import {
   createVModelContextUpdates,
@@ -34,7 +34,7 @@ export class VModelPlugin extends BaseTransformPlugin {
         return this.createUnhandledResult()
       }
 
-      const modelExpression = node.expression
+      const modelExpression = isAstNode(node.expression) ? node.expression : undefined
       const modifiers = node.modifiers || []
 
       // 根据不同的表单元素类型生成不同的绑定代码
@@ -76,7 +76,7 @@ export class VModelPlugin extends BaseTransformPlugin {
    * 转换 input 的 v-model
    */
   private transformInputModel(
-    expression: ASTNode,
+    expression: ASTNode | undefined,
     modifiers: string[],
     context: TransformContext
   ): TransformResult {
@@ -109,7 +109,7 @@ export class VModelPlugin extends BaseTransformPlugin {
    * 转换 textarea 的 v-model
    */
   private transformTextareaModel(
-    expression: ASTNode,
+    expression: ASTNode | undefined,
     modifiers: string[],
     context: TransformContext
   ): TransformResult {
@@ -121,7 +121,7 @@ export class VModelPlugin extends BaseTransformPlugin {
    * 转换 picker 的 v-model
    */
   private transformPickerModel(
-    expression: ASTNode,
+    expression: ASTNode | undefined,
     modifiers: string[],
     context: TransformContext
   ): TransformResult {
@@ -147,7 +147,7 @@ export class VModelPlugin extends BaseTransformPlugin {
    * 转换 switch 的 v-model
    */
   private transformSwitchModel(
-    expression: ASTNode,
+    expression: ASTNode | undefined,
     modifiers: string[],
     context: TransformContext
   ): TransformResult {
@@ -173,7 +173,7 @@ export class VModelPlugin extends BaseTransformPlugin {
    * 转换 slider 的 v-model
    */
   private transformSliderModel(
-    expression: ASTNode,
+    expression: ASTNode | undefined,
     modifiers: string[],
     context: TransformContext
   ): TransformResult {

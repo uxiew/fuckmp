@@ -34,6 +34,103 @@ describe('阶段一：脚本原生输出契约', () => {
     return { options, wxml, js, runtime }
   }
 
+  it('initializes expressions per component instance and preserves literal data', async () => {
+    const path = 'components/Dynamic'
+    const { result, output } = await compile(path, '<view>{{ now }} {{ count }} {{ fromMethod }} {{ stamp }}</view>', `
+      import { ref, computed, onMounted } from 'vue'
+      import { external } from './not-bundled'
+      const props = defineProps<{ initial: number }>()
+      const now = 'new Date()'
+      const lastActive = 'this.cleanup()'
+      const strings = { code: '() => true', bool: 'false' }
+      const date = ref(new Date(0))
+      const stamp = ref(new Date())
+      const count = ref(props.initial)
+      function base() { return props.initial + 1 }
+      const fromMethod = ref(base())
+      const ordinary = base()
+      const derived = ref(ordinary + count.value)
+      const skipped = ref(external())
+      const sum = computed(() => fromMethod.value + derived.value + ordinary)
+      onMounted(() => { count.value++ })
+    `)
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toContainEqual({
+      file: join(root, 'src', path + '.vue'),
+      line: 16,
+      message: '脚本降级: 已省略变量 skipped 的初始化：初始表达式无法在原生实例中执行'
+    })
+    const { options, js, wxml } = await readRegistration(output, path, 'Component')
+    expect(js).toContain('Component(createComponent(componentOptions))')
+    expect(js).toContain('initialize: function()')
+    expect(js).not.toContain('external()')
+    expect(wxml).toContain('{{fromMethod}}')
+    expect(options.data).toMatchObject({
+      now: 'new Date()', lastActive: 'this.cleanup()', strings: { code: '() => true', bool: 'false' }
+    })
+    expect(options.data).not.toHaveProperty('count')
+    expect(options.data).not.toHaveProperty('skipped')
+    const first = createInstance(options, { initial: 7 })
+    const second = createInstance(options, { initial: 3 })
+    runWeChatLifecycle(first, 'attached')
+    runWeChatLifecycle(second, 'attached')
+    expect(first.data).toMatchObject({ count: 8, fromMethod: 8, ordinary: 8, derived: 15, sum: 31, date: '1970-01-01T00:00:00.000Z' })
+    expect(second.data).toMatchObject({ count: 4, fromMethod: 4, ordinary: 4, derived: 7, sum: 15 })
+    expect(first.date.value.getTime()).toBe(0)
+    expect(first.date.value).not.toBe(second.date.value)
+    expect(first.stamp.value.getTime()).toBeGreaterThan(0)
+  })
+
+  it('writes the same executable native Page from compileFile and a project build', async () => {
+    const path = 'pages/index/index'
+    const input = join(root, 'src')
+    const output = join(root, 'out')
+    const source = join(input, path + '.vue')
+    await mkdir(dirname(source), { recursive: true })
+    await writeFile(source, '<template><view>{{ count }}</view></template><script setup>const count = ref(new Date(0).getUTCFullYear())</script>')
+    const compiler = new Vue3MiniprogramCompiler({ input, output, appId: 'touristappid' })
+    await compiler.compileFile(source)
+    const single = await readRegistration(output, path, 'Page')
+    const singleInstance = createInstance(single.options)
+    runWeChatLifecycle(singleInstance, 'onLoad')
+    expect(singleInstance.data.count).toBe(1970)
+    expect(single.wxml).toContain('{{count}}')
+    expect(single.js).toContain('fmp-file-runtime/pages/index/index/runtime-injection.js')
+    await expect(readFile(join(output, 'app.js'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+
+    const result = await compiler.compile()
+    expect(result.errors).toEqual([])
+    const project = await readRegistration(output, path, 'Page')
+    const projectInstance = createInstance(project.options)
+    runWeChatLifecycle(projectInstance, 'onLoad')
+    expect(projectInstance.data).toEqual(singleInstance.data)
+    const normalize = (js: string) => js.split('\n').filter(line => !line.startsWith('// 编译时间:'))
+      .join('\n').replace('fmp-file-runtime/pages/index/index/', '')
+    expect(normalize(project.js)).toEqual(normalize(single.js))
+
+    const projectRuntime = await readFile(join(output, 'runtime-injection.js'), 'utf8')
+    const projectApp = await readFile(join(output, 'app.js'), 'utf8')
+    await new Vue3MiniprogramCompiler({ input, output, appId: 'touristappid' }).compileFile(source)
+    expect(await readFile(join(output, 'runtime-injection.js'), 'utf8')).toBe(projectRuntime)
+    expect(await readFile(join(output, 'app.js'), 'utf8')).toBe(projectApp)
+  })
+
+  it('runs deferred App initialization before the launch hook', async () => {
+    const { result, output } = await compile('app', '', `
+      import { ref, onMounted } from 'vue'
+      const year = ref(new Date(0).getUTCFullYear())
+      const launchYear = ref(0)
+      onMounted(() => { launchYear.value = year.value })
+    `)
+    expect(result.errors).toEqual([])
+    const { options, js } = await loadWeChatRegistration(output, 'app', 'App')
+    expect(js).toContain('App({')
+    expect(js).toContain('initialize: function() { return (new Date(0).getUTCFullYear()); }')
+    const instance = { ...options }
+    runWeChatLifecycle(instance, 'onLaunch', {})
+    expect(instance.launchYear.value).toBe(1970)
+  })
+
   it.each([
     { register: 'Page', path: 'pages/index/index', lifecycle: ['onLoad', 'onShow', 'onReady'] },
     { register: 'Component', path: 'components/ComputedChain', lifecycle: ['attached', 'ready'] }
@@ -114,9 +211,10 @@ describe('阶段一：脚本原生输出契约', () => {
       <button id="direct" @click="submit($event)">direct</button>
       <button id="explicit" @click="submit('done')">explicit</button>
     `, `
-      import { reactive, ref, computed, watch } from 'vue'
+      import { reactive, ref, computed, watch, watchEffect } from 'vue'
       const state = reactive({ items: [{ id: 1 }] })
       const n = ref(0)
+      const watched = ref(-1)
       const total = computed(() => n.value + state.items.length)
       function push() { state.items.push({ id: 2 }) }
       const add = (k: number) => { n.value += k }
@@ -124,27 +222,42 @@ describe('阶段一：脚本原生输出契约', () => {
         if (enabled === true && s === '2') n.value = a + b.length
       }
       function submit(payload: any) { n.value = payload.type === 'tap' ? 9 : payload === 'done' ? 10 : -1 }
-      watch(n, () => {})
+      watch(n, (next) => { watched.value = next })
+      watchEffect(() => {})
     `)
     expect(result.errors).toEqual([])
-    expect(result.warnings).toContainEqual({ file: join(root, 'src', path + '.vue'), message: 'watch/watchEffect 降级: watch' })
+    expect(result.warnings).toContainEqual({
+      file: join(root, 'src', path + '.vue'),
+      message: 'watch/watchEffect 降级: watchEffect',
+      line: expect.any(Number)
+    })
     const { options, wxml, js } = await readRegistration(output, path, 'Page')
     expect(js).toContain('watch/watchEffect 降级')
     expect(js).not.toContain('watch(n')
     const instance = createInstance(options)
     runWeChatLifecycle(instance, 'onLoad')
     expect(instance.data.total).toBe(1)
+    expect(instance.data.watched).toBe(-1)
     dispatchWeChatEvent(instance, wxml, '#push', 'tap')
+    await Promise.resolve()
     expect(instance.data.state.items).toEqual([{ id: 1 }, { id: 2 }])
     expect(instance.data.total).toBe(2)
     dispatchWeChatEvent(instance, wxml, '#add', 'tap')
+    await Promise.resolve()
     expect(instance.data.n).toBe(2)
+    expect(instance.data.watched).toBe(2)
     dispatchWeChatEvent(instance, wxml, '#two', 'tap')
+    await Promise.resolve()
     expect(instance.data.total).toBe(5)
+    expect(instance.data.watched).toBe(3)
     dispatchWeChatEvent(instance, wxml, '#direct', 'tap')
+    await Promise.resolve()
     expect(instance.data.n).toBe(9)
+    expect(instance.data.watched).toBe(9)
     dispatchWeChatEvent(instance, wxml, '#explicit', 'tap')
+    await Promise.resolve()
     expect(instance.data.n).toBe(10)
+    expect(instance.data.watched).toBe(10)
   })
 
   it('omits unsafe destructuring and reports native template degradations', async () => {

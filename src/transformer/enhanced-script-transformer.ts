@@ -4,19 +4,24 @@
  */
 
 import type { ScriptParseResult } from '@/parser/script-parser'
+import type { ScriptArgumentValue } from '@/parser/script-codegen-node-utils'
 import type { TransformContext } from '@/types/compiler'
 import type { CompilerOptions } from '@/types/compiler'
 import { logger } from '@/utils/logger'
 import { createDefaultPluginRegistry, PluginRegistry } from '@/plugins/registry'
 import { PluginManager } from '@/plugins/manager/plugin-manager'
-import type { ASTNode } from '@/types/ast'
+
+type EnhancedScriptContext = Omit<TransformContext, 'props' | 'emits'> & {
+  props: TransformContext['props'] | ScriptArgumentValue
+  emits: ScriptArgumentValue
+}
 
 /**
  * 脚本转换结果
  */
 export interface EnhancedScriptTransformResult {
   /** 转换上下文 */
-  context: TransformContext
+  context: EnhancedScriptContext
   /** 生成的代码 */
   code: string
   /** 转换统计信息 */
@@ -74,7 +79,7 @@ export class EnhancedScriptTransformer {
     // 初始化插件管理器
     await this.pluginManager.initialize(context)
 
-    const stats = {
+    const stats: EnhancedScriptTransformResult['stats'] = {
       processedNodes: 0,
       usedPlugins: 0,
       transformTime: 0,
@@ -161,7 +166,7 @@ export class EnhancedScriptTransformer {
   private async processImports(
     parseResult: ScriptParseResult,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     if (!parseResult.imports) return
 
@@ -178,7 +183,7 @@ export class EnhancedScriptTransformer {
   private async processVariables(
     parseResult: ScriptParseResult,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     for (const [name, variable] of parseResult.variables) {
       // 简化处理，直接添加到上下文
@@ -195,7 +200,7 @@ export class EnhancedScriptTransformer {
   private async processFunctions(
     parseResult: ScriptParseResult,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     for (const [name, func] of parseResult.functions) {
       // 简化处理，直接添加到上下文
@@ -209,10 +214,10 @@ export class EnhancedScriptTransformer {
    */
   private async processMacros(
     parseResult: ScriptParseResult,
-    context: TransformContext,
-    stats: any
+    context: EnhancedScriptContext,
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
-    for (const [name, macros] of parseResult.macros) {
+    for (const macros of parseResult.macros.values()) {
       for (const macro of macros) {
         // 简化处理，根据宏类型添加到相应的上下文
         if (macro.name === 'defineProps') {
@@ -229,9 +234,9 @@ export class EnhancedScriptTransformer {
    * 使用插件处理节点
    */
   private async processNodeWithPlugins(
-    node: any,
+    node: unknown,
     context: TransformContext,
-    stats: any
+    stats: EnhancedScriptTransformResult['stats']
   ): Promise<void> {
     // 简化实现，暂时跳过插件处理
     stats.processedNodes++
@@ -240,7 +245,7 @@ export class EnhancedScriptTransformer {
   /**
    * 从值创建AST节点（简化版本）
    */
-  private createASTNodeFromValue(value: any, type?: string): any {
+  private createASTNodeFromValue<T>(value: T, type?: string): T {
     // 简化实现，直接返回值
     return value
   }
@@ -248,7 +253,7 @@ export class EnhancedScriptTransformer {
   /**
    * 生成最终代码
    */
-  private generateCode(context: TransformContext): string {
+  private generateCode(context: EnhancedScriptContext): string {
     // 这里可以根据上下文生成最终的小程序代码
     // 暂时返回一个简单的JSON表示
     return JSON.stringify({
@@ -269,7 +274,7 @@ export class EnhancedScriptTransformer {
   /**
    * 添加自定义插件
    */
-  addPlugin(plugin: any) {
+  addPlugin(plugin: Parameters<PluginRegistry['registerPlugin']>[0]) {
     this.pluginRegistry.registerPlugin(plugin)
   }
 }

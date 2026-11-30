@@ -3,6 +3,7 @@
  * 提供双向绑定、事件处理等功能的运行时支持
  */
 
+import type { RuntimeInstance } from './runtime-instance.js'
 import { logger } from '../utils/logger'
 import {
   applyEventModifiers,
@@ -10,7 +11,8 @@ import {
   createEventConfig,
   extractTwoWayBindingValue,
   getBindingHandlerName,
-  shouldSetupTwoWayBindings
+  shouldSetupTwoWayBindings,
+  type RuntimeEvent
 } from './event-utils.js'
 
 /**
@@ -30,8 +32,8 @@ export interface EventHandler {
 export interface TwoWayBinding {
   property: string
   eventName: string
-  transformer?: (value: any) => any
-  validator?: (value: any) => boolean
+  transformer?: (value: unknown) => unknown
+  validator?: (value: unknown) => boolean
 }
 
 /**
@@ -43,12 +45,17 @@ export interface EventConfig {
   enableEventModifiers?: boolean
 }
 
+interface EventInstanceConfig {
+  events?: Record<string, EventHandler>
+  bindings?: Record<string, TwoWayBinding>
+}
+
 /**
  * 事件系统
  */
 export class EventSystem {
   private config: EventConfig
-  private instances: Map<any, EventInstance> = new Map()
+  private instances: Map<RuntimeInstance, EventInstance> = new Map()
   private globalEventBus: Map<string, Function[]> = new Map()
   private initialized = false
 
@@ -71,10 +78,7 @@ export class EventSystem {
   /**
    * 为实例设置事件系统
    */
-  setupInstance(instance: any, config: {
-    events?: Record<string, EventHandler>
-    bindings?: Record<string, TwoWayBinding>
-  }): void {
+  setupInstance(instance: RuntimeInstance, config: EventInstanceConfig): void {
     const eventInstance = new EventInstance(instance, config, this.config)
     this.instances.set(instance, eventInstance)
     eventInstance.setup()
@@ -83,7 +87,7 @@ export class EventSystem {
   /**
    * 全局事件发射
    */
-  emit(eventName: string, ...args: any[]): void {
+  emit(eventName: string, ...args: unknown[]): void {
     const handlers = this.globalEventBus.get(eventName)
     if (handlers) {
       for (const handler of handlers) {
@@ -127,7 +131,7 @@ export class EventSystem {
   /**
    * 清理实例
    */
-  cleanupInstance(instance: any): void {
+  cleanupInstance(instance: RuntimeInstance): void {
     const eventInstance = this.instances.get(instance)
     if (eventInstance) {
       eventInstance.cleanup()
@@ -159,13 +163,13 @@ export class EventSystem {
  * 事件实例
  */
 class EventInstance {
-  private instance: any
-  private config: any
+  private instance: RuntimeInstance
+  private config: EventInstanceConfig
   private eventConfig: EventConfig
   private bindings: Map<string, TwoWayBinding> = new Map()
   private boundMethods: Map<string, Function> = new Map()
 
-  constructor(instance: any, config: any, eventConfig: EventConfig) {
+  constructor(instance: RuntimeInstance, config: EventInstanceConfig, eventConfig: EventConfig) {
     this.instance = instance
     this.config = config
     this.eventConfig = eventConfig
@@ -186,7 +190,7 @@ class EventInstance {
     if (!this.config.events) return
 
     for (const [name, handler] of Object.entries(this.config.events)) {
-      const eventHandler = handler as EventHandler
+      const eventHandler = handler
 
       // 创建包装的处理器
       const wrappedHandler = this.createWrappedHandler(eventHandler)
@@ -201,10 +205,10 @@ class EventInstance {
    * 设置双向绑定
    */
   private setupTwoWayBindings(): void {
-    if (!shouldSetupTwoWayBindings(this.config.bindings, this.eventConfig)) return
+    if (!this.config.bindings || !shouldSetupTwoWayBindings(this.config.bindings, this.eventConfig)) return
 
     for (const [name, binding] of Object.entries(this.config.bindings)) {
-      const bindingDef = binding as TwoWayBinding
+      const bindingDef = binding
       this.bindings.set(name, bindingDef)
 
       // 创建绑定处理器
@@ -220,7 +224,7 @@ class EventInstance {
    * 创建包装的事件处理器
    */
   private createWrappedHandler(eventHandler: EventHandler): Function {
-    return (event: any, ...args: any[]) => {
+    return (event: RuntimeEvent, ...args: unknown[]) => {
       try {
         if (this.eventConfig.debug) {
           logger.debug(`执行事件处理器: ${eventHandler.name}`, { event, args })
@@ -228,10 +232,11 @@ class EventInstance {
 
         // 应用事件修饰符
         if (this.eventConfig.enableEventModifiers && eventHandler.modifiers) {
-          event = applyEventModifiers(event, eventHandler.modifiers)
-          if (event === null) {
+          const modifiedEvent = applyEventModifiers(event, eventHandler.modifiers)
+          if (modifiedEvent === null) {
             return undefined
           }
+          event = modifiedEvent
         }
 
         // 执行处理器
@@ -254,7 +259,7 @@ class EventInstance {
    * 创建双向绑定处理器
    */
   private createBindingHandler(binding: TwoWayBinding): Function {
-    return (event: any) => {
+    return (event: RuntimeEvent) => {
       try {
         let value = extractTwoWayBindingValue(event)
 

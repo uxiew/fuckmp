@@ -15,7 +15,7 @@ export function buildRuntimeConfig(
   config: RuntimeInjectionConfig,
   bundleResult: BundleResult,
   featureUsage: Vue3FeatureUsage
-): Record<string, any> {
+) {
   return {
     ...config.runtimeConfig,
     features: featureUsage,

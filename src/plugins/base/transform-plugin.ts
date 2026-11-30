@@ -143,7 +143,7 @@ export abstract class BaseTransformPlugin implements TransformPlugin {
   protected isReactiveAPI(node: ASTNode, apiName: string): boolean {
     return node.type === 'CallExpression' &&
       node.callee?.type === 'Identifier' &&
-      ['ref', 'reactive', 'computed', 'watch', 'watchEffect'].includes(node.callee?.name) &&
+      ['ref', 'reactive', 'computed', 'watch', 'watchEffect'].includes(node.callee.name ?? '') &&
       (apiName === 'any' || node.callee?.name === apiName)
   }
 
@@ -155,7 +155,7 @@ export abstract class BaseTransformPlugin implements TransformPlugin {
       return node.value
     }
     if (node.type === 'StringLiteral') {
-      return node.value
+      return typeof node.value === 'string' ? node.value : null
     }
     return null
   }
@@ -165,7 +165,7 @@ export abstract class BaseTransformPlugin implements TransformPlugin {
    */
   protected extractIdentifierName(node: ASTNode): string | null {
     if (node.type === 'Identifier') {
-      return node.name
+      return node.name ?? null
     }
     return null
   }
@@ -189,7 +189,7 @@ export abstract class BaseTransformPlugin implements TransformPlugin {
   /**
    * 记录调试信息
    */
-  protected debug(message: string, data?: any): void {
+  protected debug(message: string, data?: unknown): void {
     if (process.env.NODE_ENV === 'development') {
       console.log(`[${this.name}] ${message}`, data || '')
     }
@@ -198,14 +198,14 @@ export abstract class BaseTransformPlugin implements TransformPlugin {
   /**
    * 记录警告信息
    */
-  protected warn(message: string, data?: any): void {
+  protected warn(message: string, data?: unknown): void {
     console.warn(`[${this.name}] ${message}`, data || '')
   }
 
   /**
    * 记录错误信息
    */
-  protected error(message: string, data?: any): void {
+  protected error(message: string, data?: unknown): void {
     console.error(`[${this.name}] ${message}`, data || '')
   }
 }

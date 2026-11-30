@@ -1,0 +1,192 @@
+export const nativeWatcherRuntime = `
+const nativeWatcherMethods = {
+  _watcherPlainObject(value) {
+    if (!value || typeof value !== 'object') return false;
+    var proto = Object.getPrototypeOf(value);
+    return proto === null || proto === Object.prototype;
+  },
+  _watcherKey(val, entry, shapeVersions) {
+    if (entry.deep) return nativeStructuralSnapshot(val, undefined, shapeVersions);
+    if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(val)) {
+      return val.slice();
+    }
+    if (entry.shallowResult && this._watcherPlainObject(val)) {
+      return Object.assign(Object.create(null), val);
+    }
+    return val;
+  },
+  _watcherChanged(entry, nextVal, nextKey) {
+    if (entry.deep) {
+      return !nativeStructuralEqual(nextKey, entry.prevKey);
+    }
+    if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(nextKey) && Array.isArray(entry.prevKey)) {
+      if (nextKey.length !== entry.prevKey.length) return true;
+      for (var i = 0; i < nextKey.length; i++) {
+        if (!Object.is(nextKey[i], entry.prevKey[i])) return true;
+      }
+      return false;
+    }
+    if (entry.shallowResult && this._watcherPlainObject(nextKey) && this._watcherPlainObject(entry.prevKey)) {
+      var keys = Object.keys(nextKey);
+      return keys.length !== Object.keys(entry.prevKey).length || keys.some(function(key) {
+        return !Object.prototype.hasOwnProperty.call(entry.prevKey, key) || !Object.is(nextKey[key], entry.prevKey[key]);
+      });
+    }
+    return !Object.is(nextVal, entry.prev);
+  },
+  _watcherTriggerVersions(entry) {
+    return (entry.triggerRefs || []).map(name => __fmpComposition.triggerVersion(this[name]));
+  },
+  _flushWatcherCleanups(entry) {
+    if (!entry || !entry.cleanups || !entry.cleanups.length) return;
+    var list = entry.cleanups.splice(0);
+    for (var i = 0; i < list.length; i++) {
+      try {
+        list[i]();
+      } catch (e) {
+        console.error('watcher cleanup 执行失败:', e);
+      }
+    }
+  },
+  _initWatchers() {
+    if (this.__watchersInit) return;
+    this.__watchersInit = true;
+    this.__watcherEntries = this._createWatcherEntries();
+    initializeNativeData(this);
+    this.__watchersInitializing = true;
+    try {
+      for (var i = 0; i < this.__watcherEntries.length; i++) {
+        var entry = this.__watcherEntries[i];
+        if (!entry.active) continue;
+        var initialVal = entry.getter.call(this);
+        entry.shapeVersions = entry.deep ? new Map() : undefined;
+        entry.prevKey = this._watcherKey(initialVal, entry, entry.shapeVersions);
+        entry.prev = entry.deep ? nativeStructuralSnapshot(entry.prevKey) : initialVal;
+        entry.triggerVersions = this._watcherTriggerVersions(entry);
+        if (entry.kind === 'watchEffect' && entry.flush === 'post') {
+          entry.pendingInitial = true;
+          this._queueWatchers();
+        } else if (entry.kind === 'watchEffect') {
+          var regEffect = (function(targetEntry) {
+            return function(fn) { if (typeof fn === 'function') targetEntry.cleanups.push(fn); };
+          })(entry);
+          entry.cb.call(this, regEffect);
+          if (entry.once) {
+            entry.active = false;
+            this._flushWatcherCleanups(entry);
+          }
+        } else if (entry.immediate) {
+          var regWatch = (function(targetEntry) {
+            return function(fn) { if (typeof fn === 'function') targetEntry.cleanups.push(fn); };
+          })(entry);
+          entry.cb.call(this, entry.prev, undefined, regWatch);
+          if (entry.once) {
+            entry.active = false;
+            this._flushWatcherCleanups(entry);
+          }
+        }
+      }
+    } finally {
+      this.__watchersInitializing = false;
+    }
+    if (this.__watchersDirty) {
+      this.__watchersDirty = false;
+      this._queueWatchers();
+    }
+  },
+  _queueWatchers() {
+    if (!this.__watcherEntries || this.__watchersStopped) return;
+    if (this.__watchersInitializing) {
+      this.__watchersDirty = true;
+      return;
+    }
+    if (this.__watchersPre) this.__watchersPre.dirty = true;
+    this._runWatchers('sync');
+    queueNativeWatchers(this);
+  },
+  _runWatchers(phase) {
+    if (!this.__watcherEntries || this.__watchersStopped) return;
+    var slot = phase === 'sync' ? '__watchersSync' : '__watchersPre';
+    var previous = phase !== 'post' && this[slot];
+    if (previous) {
+      previous.dirty = true;
+      return;
+    }
+    var run = { dirty: false };
+    if (phase !== 'post') this[slot] = run;
+    var passes = 0;
+    try {
+      do {
+        run.dirty = false;
+        passes++;
+        for (var i = 0; i < this.__watcherEntries.length; i++) {
+          var entry = this.__watcherEntries[i];
+          if (!entry.active || entry.flush !== phase) continue;
+          var nextVal = entry.getter.call(this);
+          var shapeVersions = entry.deep ? new Map() : undefined;
+          var nextKey = this._watcherKey(nextVal, entry, shapeVersions);
+          var shapeChanged = false;
+          if (shapeVersions) {
+            for (const [target, version] of shapeVersions) {
+              if (entry.shapeVersions.has(target) && entry.shapeVersions.get(target) !== version) {
+                shapeChanged = true;
+                break;
+              }
+            }
+            entry.shapeVersions = shapeVersions;
+          }
+          var triggerVersions = this._watcherTriggerVersions(entry);
+          if (entry.pendingInitial || shapeChanged || triggerVersions.some((version, i) => version !== entry.triggerVersions[i]) ||
+              this._watcherChanged(entry, nextVal, nextKey)) {
+            entry.pendingInitial = false;
+            this._flushWatcherCleanups(entry);
+            var oldVal = entry.prev;
+            entry.prevKey = nextKey;
+            entry.prev = entry.deep ? nativeStructuralSnapshot(nextKey) : nextVal;
+            entry.triggerVersions = triggerVersions;
+            var registerCleanup = (function(targetEntry) {
+              return function(fn) {
+                if (typeof fn === 'function') targetEntry.cleanups.push(fn);
+              };
+            })(entry);
+            if (entry.kind === 'watchEffect') {
+              entry.cb.call(this, registerCleanup);
+            } else {
+              entry.cb.call(this, entry.prev, oldVal, registerCleanup);
+            }
+            if (entry.once) {
+              entry.active = false;
+              this._flushWatcherCleanups(entry);
+            }
+          }
+        }
+      } while (run.dirty && passes < 16);
+      if (run.dirty) {
+        console.warn('原生 watcher 更新达到 16 轮上限，已中止本次刷新');
+      }
+    } finally {
+      if (phase !== 'post') this[slot] = undefined;
+    }
+  },
+  _stopWatcher(index) {
+    if (!this.__watcherEntries || !this.__watcherEntries[index]) return;
+    var entry = this.__watcherEntries[index];
+    if (!entry.active) return;
+    entry.active = false;
+    this._flushWatcherCleanups(entry);
+  },
+  _stopAllWatchers() {
+    this.__watchersStopped = true;
+    if (!this.__watcherEntries) return;
+    for (var i = 0; i < this.__watcherEntries.length; i++) {
+      this._stopWatcher(i);
+    }
+  }
+};
+
+function attachNativeWatchers(methods) {
+  if (methods && typeof methods._createWatcherEntries === 'function') {
+    Object.assign(methods, nativeWatcherMethods);
+  }
+}
+`

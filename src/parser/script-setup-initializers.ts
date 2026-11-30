@@ -1,0 +1,118 @@
+import type { NodePath } from '@babel/traverse'
+import * as t from '@babel/types'
+import type { SetupInitializer } from '@/types/compiler.js'
+import { generateCode, traverseAST } from '@/utils/index.js'
+import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import { readStaticScriptValue } from './script-static-value.js'
+
+export function collectSetupInitializers(ast: t.File): Map<string, SetupInitializer> {
+  const initializers = new Map<string, SetupInitializer>()
+  const refKinds = new Map<string, string>()
+  traverseAST(ast, {
+    VariableDeclarator(path) {
+      const { id, init } = path.node
+      if (!t.isIdentifier(id) || !isSetupDeclaration(path.parentPath) ||
+        t.isFunctionExpression(init) || t.isArrowFunctionExpression(init)) return
+      const macro = t.isCallExpression(init) ? getVueCallName(init, path.scope) : null
+      if (macro && macro !== 'ref' && macro !== 'reactive') return
+      const value = macro && t.isCallExpression(init) ? init.arguments[0] : init
+      const staticValue = readStaticScriptValue(value)
+      if (staticValue !== undefined || (!value && macro !== 'reactive') ||
+        (t.isIdentifier(value, { name: 'undefined' }) && !path.scope.getBinding('undefined'))) {
+        initializers.set(id.name, { kind: 'static', value: staticValue })
+      } else {
+        const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds) : null
+        if (expression) {
+          initializers.set(id.name, { kind: 'deferred', expression: generateCode(expression, { comments: false }).code })
+        } else {
+          const line = value?.loc?.start.line ?? id.loc?.start.line
+          initializers.set(id.name, {
+            kind: 'unsupported',
+            reason: '初始表达式无法在原生实例中执行',
+            ...(line !== undefined && { line })
+          })
+        }
+      }
+      if (macro) refKinds.set(id.name, macro)
+    }
+  })
+
+  traverseAST(ast, {
+    ReferencedIdentifier(path) {
+      const name = path.node.name
+      if (initializers.get(name)?.kind !== 'deferred' || refKinds.has(name) || !path.getFunctionParent() ||
+        path.findParent(parent => parent.isTSType())) return
+      const binding = path.scope.getBinding(name)
+      if (binding?.path.isVariableDeclarator() && isSetupDeclaration(binding.path.parentPath)) {
+        path.replaceWith(instanceValue(name))
+      }
+    }
+  })
+  return initializers
+}
+
+function lowerExpression(
+  expression: t.Expression,
+  declaration: NodePath<t.VariableDeclarator>,
+  initializers: ReadonlyMap<string, SetupInitializer>,
+  refKinds: ReadonlyMap<string, string>
+): t.Expression | null {
+  const clone = t.cloneNode(expression)
+  const file = t.file(t.program([t.expressionStatement(clone)]))
+  let supported = true
+  traverseAST(file, {
+    enter(path) {
+      const node = path.node
+      if (path.isTSAsExpression() || path.isTSSatisfiesExpression() || path.isTSTypeAssertion() ||
+        path.isTSNonNullExpression()) {
+        path.replaceWith(path.node.expression)
+        return
+      }
+      if (!t.isProgram(node) && !t.isExpressionStatement(node) && !t.isIdentifier(node) &&
+        !t.isThisExpression(node) && !t.isStringLiteral(node) && !t.isNumericLiteral(node) &&
+        !t.isBooleanLiteral(node) && !t.isNullLiteral(node) && !t.isTemplateLiteral(node) && !t.isArrayExpression(node) &&
+        !t.isObjectExpression(node) && !t.isObjectProperty(node) && !t.isTemplateElement(node) &&
+        !t.isMemberExpression(node) && !t.isOptionalMemberExpression(node) &&
+        !t.isCallExpression(node) && !t.isNewExpression(node) && !t.isUnaryExpression(node) &&
+        !t.isBinaryExpression(node) && !t.isLogicalExpression(node) && !t.isConditionalExpression(node)) {
+        supported = false
+        path.stop()
+      }
+    },
+    ReferencedIdentifier(path) {
+      const name = path.node.name
+      const binding = declaration.scope.getBinding(name)
+      const parent = path.parentPath
+      if (!binding && name === '__fmpComposition' && parent.isMemberExpression({ object: path.node })) return
+      if (!binding && name === 'Date' &&
+        (parent.isNewExpression({ callee: path.node }) || parent.isCallExpression({ callee: path.node }) ||
+          parent.isMemberExpression({ object: path.node }))) return
+      const fn = binding?.path.isFunctionDeclaration() && isSetupDeclaration(binding.path) ? binding.path.node :
+        binding?.path.isVariableDeclarator() && isSetupDeclaration(binding.path.parentPath) ? binding.path.node.init : null
+      if ((t.isFunctionDeclaration(fn) || t.isFunctionExpression(fn) || t.isArrowFunctionExpression(fn)) &&
+        !fn.async && !fn.generator &&
+        parent.isCallExpression({ callee: path.node })) {
+        parent.node.callee = instanceValue(name)
+        return
+      }
+      const initial = initializers.get(name)
+      if (initial && initial.kind !== 'unsupported' && binding?.path.isVariableDeclarator() &&
+        binding.path.node !== declaration.node && isSetupDeclaration(binding.path.parentPath)) {
+        const kind = refKinds.get(name)
+        path.replaceWith(kind || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name))
+        return
+      }
+      supported = false
+      path.stop()
+    }
+  })
+  return supported ? (file.program.body[0] as t.ExpressionStatement).expression : null
+}
+
+function instanceValue(name: string): t.MemberExpression {
+  return t.memberExpression(t.thisExpression(), t.identifier(name))
+}
+
+function instanceData(name: string): t.MemberExpression {
+  return t.memberExpression(t.memberExpression(t.thisExpression(), t.identifier('data')), t.identifier(name))
+}

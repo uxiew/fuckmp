@@ -5,7 +5,7 @@
 /**
  * 缓存条目最小结构。
  */
-export interface CacheEntryLike<T = any> {
+export interface CacheEntryLike<T = unknown> {
   /** 缓存值。 */
   value: T
   /** 创建时间。 */

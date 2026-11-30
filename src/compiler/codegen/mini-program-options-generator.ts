@@ -3,21 +3,25 @@
  */
 
 import { ObjectLiteralSerializer } from './object-serializer'
-import { LiteralOptionValue } from './object-serializer-utils.js'
+import { ExecutableOptionValue, LiteralOptionValue, convertArrowFunctionToRegular } from './object-serializer-utils.js'
+import type { ReactiveVariableInfo, TransformContext } from '@/types/compiler.js'
 import type { TemplateTransformResult } from '@/transformer/index.js'
 import {
   createComputedOptions,
   createLifecycleOptions,
   createPropertyOptions,
   createWatcherOptions,
-  filterDataInitializationFields,
   filterInvalidOptions
 } from './code-generator-utils'
 import {
-  generateComponentTemplateHandlers,
+  generateComponentEmitMethods,
   generateComputedRuntimeMethods,
-  generatePageTemplateHandlers
+  generateNativeModelHandlers
 } from './native-template-handler-generator'
+
+type SetupContext = Partial<Pick<TransformContext,
+  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries'
+>>
 
 /**
  * 生成小程序 options 对象字面量字符串。
@@ -32,17 +36,18 @@ export class MiniProgramOptionsGenerator {
   /**
    * 生成应用选项对象。
    */
-  generateAppOptions(context: any): string {
+  generateAppOptions(context: SetupContext | undefined): string {
     if (!context) {
       return '{}'
     }
 
-    const options: any = {
+    const options: Record<string, unknown> = {
       // Vue 组件数据
       data: this.generateDataFunction(context.data),
 
       // Vue 组件方法
       ...this.generateMethods(context.methods),
+      ...createWatcherEntryOptions(context),
 
       // Vue 计算属性
       ...createComputedOptions(context.computed),
@@ -54,14 +59,18 @@ export class MiniProgramOptionsGenerator {
       ...createAppLifecycleOptions(context.lifecycle)
     }
 
+    const setup = serializeSetupVariables(context)
+    if (setup.some(variable => 'initialize' in variable) || context.nativeWatcherEntries) {
+      options._reactiveVariables = setup
+    }
     return this.serializer.stringifyWithFunctions(filterInvalidOptions(options))
   }
 
   /**
    * 生成页面选项对象。
    */
-  generatePageOptions(context: any, config: any, templateResult?: any): string {
-    const options: any = {}
+  generatePageOptions(context: SetupContext | undefined, config: Record<string, unknown> | null, templateResult?: TemplateTransformResult): string {
+    const options: Record<string, unknown> = {}
 
     if (context) {
       Object.assign(options, {
@@ -70,9 +79,10 @@ export class MiniProgramOptionsGenerator {
 
         // Vue 组件方法（页面方法直接放在根级别）
         ...this.generateMethods(context.methods, templateResult),
+        ...createWatcherEntryOptions(context),
 
         // 模板派生事件处理器
-        ...generatePageTemplateHandlers(templateResult),
+        ...generateNativeModelHandlers(templateResult),
 
         // Vue 计算属性
         ...generateComputedRuntimeMethods(context.computed),
@@ -84,9 +94,8 @@ export class MiniProgramOptionsGenerator {
         ...createLifecycleOptions(context.lifecycle)
       })
 
-      if (context.reactiveVariables && context.reactiveVariables.size > 0) {
-        options._reactiveVariables = serializeReactiveVariables(context.reactiveVariables)
-      }
+      const setup = serializeSetupVariables(context)
+      if (setup.length) options._reactiveVariables = setup
     }
 
     if (config) {
@@ -103,27 +112,32 @@ export class MiniProgramOptionsGenerator {
   /**
    * 生成组件选项对象。
    */
-  generateComponentOptions(context: any, config: any, templateResult?: any): string {
+  generateComponentOptions(context: SetupContext | undefined, config: null, templateResult?: TemplateTransformResult): string {
     void config
 
     if (!context) {
       return '{}'
     }
 
-    const options: any = {
+    const options: Record<string, unknown> = {
       // Vue 组件数据
       data: this.generateDataFunction(context.data),
 
       // Vue 组件属性
       properties: Object.fromEntries(Object.entries<{ type: string; value: unknown }>(
         createPropertyOptions(context.props)
-      ).map(([name, prop]) => [name, { ...prop, value: new LiteralOptionValue(prop.value) }])),
+      ).map(([name, prop]) => [name, {
+        type: new ExecutableOptionValue(prop.type),
+        value: new LiteralOptionValue(prop.value)
+      }])),
 
       // Vue 组件方法
       methods: {
         ...this.generateMethods(context.methods, templateResult),
-        ...generateComponentTemplateHandlers(templateResult, context.emits),
-        ...generateComputedRuntimeMethods(context.computed)
+        ...generateComponentEmitMethods(context.emits ?? []),
+        ...generateNativeModelHandlers(templateResult),
+        ...generateComputedRuntimeMethods(context.computed),
+        ...createWatcherEntryOptions(context)
       },
 
       // Vue 监听器
@@ -138,9 +152,8 @@ export class MiniProgramOptionsGenerator {
       options.options = { multipleSlots: true }
     }
 
-    if (context.reactiveVariables && context.reactiveVariables.size > 0) {
-      options._reactiveVariables = serializeReactiveVariables(context.reactiveVariables)
-    }
+    const setup = serializeSetupVariables(context)
+    if (setup.length) options._reactiveVariables = setup
 
     return this.serializer.stringifyWithFunctions(options)
   }
@@ -148,25 +161,25 @@ export class MiniProgramOptionsGenerator {
   /**
    * 生成 data 初始化对象。
    */
-  private generateDataFunction(data: any): any {
+  private generateDataFunction(data: Record<string, unknown> | undefined): LiteralOptionValue | (() => object) {
     if (!data || Object.keys(data).length === 0) {
       return function () { return {} }
     }
 
-    return new LiteralOptionValue(filterDataInitializationFields(data))
+    return new LiteralOptionValue(data)
   }
 
   /**
    * 生成方法选项。
    */
-  private generateMethods(methods: any, template?: TemplateTransformResult): any {
+  private generateMethods(methods: SetupContext['methods'], template?: TemplateTransformResult): Record<string, string> {
     if (!methods || Object.keys(methods).length === 0) {
       return {}
     }
 
-    const result: any = {}
-    Object.entries(methods).forEach(([name, method]: [string, any]) => {
-      if (method && typeof method.body === 'string') {
+    const result: Record<string, string> = {}
+    Object.entries(methods).forEach(([name, method]) => {
+      if (method && typeof method === 'object' && 'body' in method && typeof method.body === 'string') {
         result[name] = this.serializer.convertEventHandlerFunction(name, method.body, {
           singleParamSource: template?.customEventHandlers?.has(name) ? 'detail' :
             template?.datasetEventHandlers ? 'event' : 'dataset',
@@ -178,12 +191,47 @@ export class MiniProgramOptionsGenerator {
   }
 }
 
-function serializeReactiveVariables(variables: Map<string, { type: string; initialValue?: unknown }>) {
-  return Array.from(variables.values(), variable =>
-    variable.type === 'ref' || variable.type === 'reactive'
-      ? { ...variable, initialValue: new LiteralOptionValue(variable.initialValue) }
-      : variable
-  )
+type SetupVariable = {
+  name: string
+  type: ReactiveVariableInfo['type'] | 'data'
+  shallowRef?: true
+  initialValue?: unknown
+  initialize?: ExecutableOptionValue
+}
+
+function createWatcherEntryOptions(context: SetupContext): Record<string, ExecutableOptionValue> {
+  return context.nativeWatcherEntries
+    ? { _createWatcherEntries: new ExecutableOptionValue(context.nativeWatcherEntries) }
+    : {}
+}
+
+function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariables' | 'setupInitializers'>): SetupVariable[] {
+  const remaining = new Map(context.reactiveVariables)
+  const setup: SetupVariable[] = []
+  const appendStatic = (variable: ReactiveVariableInfo) => {
+    setup.push(variable.type === 'computed' ? {
+      ...variable, initialValue: typeof variable.initialValue === 'string'
+        ? new ExecutableOptionValue(convertArrowFunctionToRegular(variable.initialValue))
+        : variable.initialValue
+    } :
+      { ...variable, initialValue: new LiteralOptionValue(variable.initialValue) })
+  }
+  for (const [name, initializer] of context.setupInitializers ?? []) {
+    const variable = remaining.get(name)
+    remaining.delete(name)
+    if (initializer.kind === 'deferred') {
+      setup.push({
+        name,
+        type: variable?.type ?? 'data',
+        ...(variable?.shallowRef && { shallowRef: true }),
+        initialize: new ExecutableOptionValue(`function() { return (${initializer.expression}); }`)
+      })
+    } else if (initializer.kind === 'static' && variable) {
+      appendStatic(variable)
+    }
+  }
+  remaining.forEach(appendStatic)
+  return setup
 }
 
 
@@ -194,7 +242,7 @@ function serializeReactiveVariables(variables: Map<string, { type: string; initi
  * 映射为 `attached` 时，需要在 App 生成路径收敛为微信原生 `onLaunch`，
  * 否则回调会停留在不可调用的 `lifetimes.attached` 中。
  */
-function createAppLifecycleOptions(lifecycle: any): any {
+function createAppLifecycleOptions(lifecycle: SetupContext['lifecycle']): ReturnType<typeof createLifecycleOptions> {
   const options = createLifecycleOptions(lifecycle)
   const attached = options.lifetimes?.attached
 

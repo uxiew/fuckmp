@@ -2,7 +2,8 @@
  * defineProps 宏处理器
  */
 
-import type { TransformContext, MacroHandler } from '@/types/index.js'
+import type { TransformContext } from '@/types/index.js'
+import type { ScriptMacroHandler, ScriptMacroHandlerNode } from '../script-macro-processing-utils.js'
 import { logger } from '@/utils/index.js'
 import {
   extractPropsDefinition,
@@ -20,7 +21,7 @@ export { generatePropertiesCode } from './define-props-utils.js'
 /**
  * defineProps 宏处理器
  */
-export const definePropsHandler: MacroHandler = (node: any, context: TransformContext) => {
+export const definePropsHandler: ScriptMacroHandler = (node: ScriptMacroHandlerNode, context: TransformContext) => {
   try {
     logger.debug(`处理 defineProps 宏: ${context.filename}`)
 
@@ -49,13 +50,13 @@ export const definePropsHandler: MacroHandler = (node: any, context: TransformCo
 /**
  * 从 defineProps 调用节点解析 props 定义。
  */
-function resolvePropsDefinition(node: any, context: TransformContext): PropsDefinition {
+function resolvePropsDefinition(node: ScriptMacroHandlerNode, context: TransformContext): PropsDefinition {
   const arg = node.arguments[0]
   if (arg) {
     return extractPropsDefinition(arg)
   }
 
-  if (node.typeParameters?.params && node.typeParameters.params.length > 0) {
+  if (node.typeParameters?.params[0]) {
     const typeParam = node.typeParameters.params[0]
     const propsDefinition = extractPropsDefinition(typeParam)
     logger.debug(`从 TypeScript 泛型解析 props: ${Object.keys(propsDefinition).length} 个属性`)

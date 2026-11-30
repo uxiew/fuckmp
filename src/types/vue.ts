@@ -19,11 +19,31 @@ export const VUE3_MACROS = {
   
   // 运行时 API
   ref: 'ref',
+  shallowRef: 'shallowRef',
   reactive: 'reactive',
+  shallowReactive: 'shallowReactive',
+  readonly: 'readonly',
+  shallowReadonly: 'shallowReadonly',
   computed: 'computed',
+  toRef: 'toRef',
+  toRefs: 'toRefs',
+  unref: 'unref',
+  toValue: 'toValue',
+  isRef: 'isRef',
+  isReactive: 'isReactive',
+  isReadonly: 'isReadonly',
+  toRaw: 'toRaw',
+  markRaw: 'markRaw',
+  triggerRef: 'triggerRef',
+  customRef: 'customRef',
   watch: 'watch',
   watchEffect: 'watchEffect',
+  watchPostEffect: 'watchPostEffect',
+  watchSyncEffect: 'watchSyncEffect',
   onWatcherCleanup: 'onWatcherCleanup',
+  effectScope: 'effectScope',
+  getCurrentScope: 'getCurrentScope',
+  onScopeDispose: 'onScopeDispose',
   onMounted: 'onMounted',
   onUnmounted: 'onUnmounted',
   onUpdated: 'onUpdated',
@@ -32,11 +52,17 @@ export const VUE3_MACROS = {
   onBeforeUpdate: 'onBeforeUpdate',
   onActivated: 'onActivated',
   onDeactivated: 'onDeactivated',
+  onErrorCaptured: 'onErrorCaptured',
+  onRenderTracked: 'onRenderTracked',
+  onRenderTriggered: 'onRenderTriggered',
+  onServerPrefetch: 'onServerPrefetch',
   nextTick: 'nextTick',
   
   // 组件通信
   provide: 'provide',
   inject: 'inject',
+  useSlots: 'useSlots',
+  useAttrs: 'useAttrs',
   
   // 模板引用
   templateRef: 'templateRef',
@@ -102,7 +128,7 @@ export const LIFECYCLE_MAP = {
  */
 export interface PropDefinition {
   type: string
-  default?: any
+  default?: unknown
   required?: boolean
   validator?: Function
 }
@@ -112,7 +138,7 @@ export interface PropDefinition {
  */
 export interface EmitDefinition {
   name: string
-  payload?: any[]
+  payload?: unknown[]
 }
 
 /**
@@ -142,7 +168,7 @@ export interface WatchDefinition {
  */
 export interface ReactiveDefinition {
   type: 'ref' | 'reactive' | 'computed'
-  value: any
+  value: unknown
   reactive: boolean
 }
 
@@ -153,7 +179,7 @@ export interface ComponentOptions {
   name?: string
   props?: Record<string, PropDefinition>
   emits?: EmitDefinition[]
-  data?: Record<string, any>
+  data?: Record<string, unknown>
   computed?: Record<string, ComputedDefinition>
   watch?: Record<string, WatchDefinition>
   methods?: Record<string, Function>

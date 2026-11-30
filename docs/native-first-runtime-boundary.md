@@ -47,7 +47,8 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 | 响应式 props 解构 | `Component.properties.value` + 模板别名 / computed getter / 生命周期回调 / setup 方法访问静态还原 | 不注入 props runtime |
 | `defineModel` | `Component.properties` + `update:*` 事件；tuple 解构配合原生 input 修饰符 handler | 不注入 v-model runtime |
 | `defineEmits` | 运行时声明 / TypeScript call signature / named tuple / 本地类型 / 相对 import type 事件名提取 + `this.triggerEvent` | 不注入 event runtime |
-| 同文件静态 composable | 顶层 `const { count, increment } = useCounter(0)` 展开为独立的原生状态及方法 | 复用原有响应式薄桥，无 composable runtime |
+| 本地静态 composable（同 SFC + 跨文件相对路径） | 顶层 `const { count, increment } = useCounter(0)` 展开为独立的原生状态、方法与静态 watcher | 复用原有响应式薄桥，无 composable 专用运行时 |
+| 响应式工具 API（`shallowRef`/`triggerRef`/`toRef`/`toRefs`/`readonly`/`shallowReadonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 浅 ref 整体替换或手动刷新；深浅只读写入警告；原始对象、ref 工具和 `wx.nextTick`（含 Promise 回退） | 复用原生薄桥，不加载 Vue 运行时 |
 | 生命周期 | Page/Component 原生生命周期 | 不注入 lifecycle runtime |
 | 样式与 SCSS | `wxss` | 不注入 style runtime |
 | JS 方法调用（`.includes()` 等） | `helpers.wxs` + `wxsH.xxx()` WXS 调用 | 编译时转换为 WXS，不注入 JS runtime |
@@ -57,9 +58,11 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 ### 静态 composable 边界
 
-只展开同一 SFC 内以 `useXxx` 命名的顶层同步函数声明。实参是静态标量，函数体只允许简单 `const` 声明和末尾返回局部绑定的对象。局部绑定支持以数字、布尔值或 `null` 初始化的 `ref`、无参箭头 `computed` 和同步无参箭头方法；内部只允许通过 `.value` 引用局部 `ref`，不支持捕获外部状态或保留运行时调用。每次静态调用拥有独立状态；导入或动态 composable 不在此契约内。
+支持同一 SFC 内或通过相对路径导入的本地 `.ts`/`.js` 模块中以 `useXxx` 命名的顶层同步函数/箭头函数。实参是静态标量，函数体只允许简单 `const` 声明、具名同步函数声明、顶层静态 watcher 注册和末尾返回局部绑定的对象。局部绑定支持静态初始值的 `ref`/`shallowRef`/`reactive`、无参箭头 `computed` 和同步方法；不支持捕获外部状态、第三方包 composable 或保留运行时调用，违反契约直接报错。每次静态调用拥有独立状态和 watcher。
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
+
+页面和组件的表单 `v-model` 生成原生事件方法，写回普通 ref、静态响应式路径、可写 computed 或 `defineModel`。文本输入默认监听 `input`，`.lazy` 改为在 `blur` 提交；`.trim` 和 `.number` 可组合，无法转换成数字的字符串保持原值。原生选择控件监听 `change`。遍历可写响应式数组时，`row.title` 和 `rows[i].title` 通过事件 dataset 下标写回；嵌套循环携带各层下标。过滤结果、任意动态键或被遮蔽的索引无法可靠写回时，报告文件和行号；能渲染的值仍保留单向绑定。
 
 ### `defineExpose`
 
@@ -114,23 +117,34 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 ### `provide` / `inject`
 
-`provide` / `inject` 依赖 Vue component/app 实例树上的依赖注入解析。当前微信原生输出不提供 Vue DI 上下文桥接，因此当前处理为**明确降级**：
+静态字符串或本地 `const KEY = Symbol(...)`（可通过相对路径导入）作为键时，`provide` / `inject` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
-- 编译产物输出 `provide/inject 降级` 注释、API 和 key。
-- 擦除 `provide()` / `inject()` 调用，不让 `inject()` 变量落入 `data`。
-- 不生成 `__provide`、`__inject` 或 `di` runtime 模块。
+- 支持响应式值、静态字面量及 setup 函数；函数不会写入视图数据，而是由随实例释放的令牌在脚本层解析。没有提供方时返回声明的默认值（页面也适用）；第三个参数为 `true` 的函数默认值仅在需要时调用一次，其他函数默认值直接返回。
+- 只有自身注入或需要向后代透传的组件才接收注入包；同键值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容的提供方无法通过此属性可靠还原：省略注入绑定，并报告组件在模板中的位置及能够解析的注入键。
+- `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。
+- 不生成 `di` runtime 模块，不引入完整 Vue 实例树。
+- 动态键和不可静态解析的默认值表达式保持**明确降级**，输出 `provide/inject 降级` 注释和编译警告。
 
-验证测试：`tests/e2e/slots-provide-inject-boundary.test.ts`。
+验证测试：`tests/e2e/slots-provide-inject-boundary.test.ts`、`tests/e2e/composition-api-native.test.ts`。
 
 ### `watch` / `watchEffect` / `onWatcherCleanup`
 
-`watch` 与 `watchEffect` 是 Vue runtime 副作用调度 API；Vue 3.5 `onWatcherCleanup` 还要求在 `watch` 回调或 `watchEffect` effect 的同步执行期间注册清理函数。当前微信原生 thin runtime 不提供等价 watcher 调度、失效重跑和 cleanup 桥接，因此当前处理为**明确降级**：
+对可静态追踪的 `watch`（`ref`/`reactive`/getter/多源数组，支持 `immediate`/`deep`/`once`）、`watchEffect`/`watchPostEffect`/`watchSyncEffect` 与回调内 `onWatcherCleanup`/`onCleanup`，编译器将其**原生映射**为 `setData` 后的依赖快照比较 + 组件 props 原生 `observers` + `stop()` 句柄，并在 `onUnload`（Page）/ `detached`（Component）自动停止并执行清理回调：
 
-- 编译产物输出 `watch/watchEffect 降级` 注释。
-- 擦除 `watch()`、`watchEffect()` 与 `onWatcherCleanup()` 调用，不生成 watcher runtime 桥接。
-- 不恢复旧版页面内联 `setInterval` 轮询式 `watch` helper。
+- 不恢复旧版页面内联 `setInterval` 轮询式 `watch` helper，也不引入完整 Vue 响应式运行时。
+- 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
+- 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。getter 返回的数组及普通对象浅比较。达到 16 轮更新上限会发出运行时警告。
+- computed 的引用身份、视图发布与回调通知分别判定，详见 [原生 computed / watch 的变更判定](native-computed-watch-semantics.md)。
+- 嵌套 watcher 不会注册，并会报告文件和行号。
+- 无法静态追踪的形态（动态 source 表达式、含 `onTrack`/`onTrigger` 的动态 options、无静态响应式依赖的 `watchEffect`、顶层独立 `onWatcherCleanup`）保持**明确降级**，输出 `watch/watchEffect 降级` 注释与编译 warning。
 
-验证测试：`tests/e2e/watcher-degrade.test.ts`。
+验证测试：`tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts`。
+
+### 其余不支持的 Composition API
+
+`shallowReactive`、`customRef`、`effectScope`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`useAttrs`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
+
+验证测试：`tests/e2e/composition-api-native.test.ts`。
 
 ### `useId`
 
@@ -191,6 +205,7 @@ Vue `<Transition>` 负责进入/离开阶段的 class、hook 与时序管理；`
 - `tests/e2e/define-slots-degrade.test.ts`
 - `tests/e2e/slots-provide-inject-boundary.test.ts`
 - `tests/e2e/watcher-degrade.test.ts`
+- `tests/e2e/composition-api-native.test.ts`
 - `tests/e2e/use-id-native.test.ts`
 - `tests/e2e/use-template-ref-degrade.test.ts`
 - `tests/e2e/unsupported-template-boundary.test.ts`

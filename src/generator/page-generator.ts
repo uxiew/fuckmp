@@ -3,23 +3,9 @@
  */
 
 import type { TransformContext, GenerateResult, CompilerOptions } from '@/types/index.js'
-import type { ScriptTransformResult, TemplateTransformResult, StyleTransformResult } from '@/transformer/index.js'
-import { generateDefineExposeDegradeComment, generateDefineOptionsDegradeComment, generateDefineSlotsDegradeComment, generateProvideInjectDegradeComment, generateUseIdNativeComment, generateUseTemplateRefDegradeComment, generateUnsupportedTemplateDegradeComment, generateWatcherDegradeComment, logger } from '@/utils/index.js'
-import {
-  addPageHeader,
-  generatePageEventHandlers,
-  generatePageComputedMethods,
-  generatePageComputedUpdate,
-  generatePageLifecycleCode,
-  generatePageMethodsCode,
-  getPagePath,
-  getPageTitle,
-  generatePageReactivitySetup,
-  generatePageTemplateEventHandlers,
-  generatePageWXSS,
-  hasPageLoadingState,
-  hasPageRefreshHandler
-} from './page-generator-utils.js'
+import type { TemplateTransformResult, StyleTransformResult } from '@/transformer/index.js'
+import { logger } from '@/utils/index.js'
+import { generatePageWXSS, getPageTitle, hasPageLoadingState, hasPageRefreshHandler } from './page-generator-utils.js'
 import { addScopeAttributes, generateScopeId, generateUsingComponents, removeCtxPrefixes, needsWxsHelpers, injectWxsHelpersImport } from './shared-generator-utils.js'
 
 /**
@@ -36,17 +22,15 @@ export class PageGenerator {
    * 生成页面代码
    */
   async generatePage(
-    scriptResult: ScriptTransformResult,
     templateResult: TemplateTransformResult,
     styleResults: StyleTransformResult | StyleTransformResult[],
     context: TransformContext
-  ): Promise<GenerateResult> {
+  ): Promise<Omit<GenerateResult, 'js'>> {
     try {
       logger.debug(`生成页面代码: ${context.filename}`)
 
-      const result: GenerateResult = {
-        js: this.generateJS(scriptResult, templateResult, context),
-        json: this.generateJSON(scriptResult, templateResult, context),
+      const result: Omit<GenerateResult, 'js'> = {
+        json: this.generateJSON(context),
         wxml: this.generateWXML(templateResult, context),
         wxss: this.generateWXSS(styleResults)
       }
@@ -61,117 +45,10 @@ export class PageGenerator {
   }
 
   /**
-   * 生成 JavaScript 代码
-   */
-  private generateJS(scriptResult: ScriptTransformResult, templateResult: TemplateTransformResult, context: TransformContext): string {
-    const { data, methods, computed, lifecycle, reactiveVariables } = context
-
-    // 生成页面定义的各个部分
-    const parts: string[] = []
-
-    // 页面数据
-    parts.push(`  // 页面数据
-  data: ${JSON.stringify(data, null, 2)}`)
-
-    // 添加响应式变量信息（供运行时使用）
-    if (reactiveVariables && reactiveVariables.size > 0) {
-      const reactiveVarsArray = Array.from(reactiveVariables.values())
-      parts.push(`  // 响应式变量信息
-  _reactiveVariables: ${JSON.stringify(reactiveVarsArray, null, 2)}`)
-    }
-
-    // 页面生命周期函数
-    const lifecycleCode = generatePageLifecycleCode(lifecycle)
-    if (lifecycleCode) {
-      parts.push(`  // 页面生命周期函数
-${lifecycleCode}`)
-    }
-
-    // 页面方法
-    const methodsCode = generatePageMethodsCode(methods)
-    if (methodsCode) {
-      parts.push(`  // 页面方法
-${methodsCode}`)
-    }
-
-    // 模板生成的必要事件处理器
-    const templateEventHandlers = generatePageTemplateEventHandlers(templateResult)
-    if (templateEventHandlers) {
-      parts.push(`  // 模板事件处理器
-${templateEventHandlers}`)
-    }
-
-    // 计算属性方法
-    const computedMethods = generatePageComputedMethods(computed)
-    if (computedMethods) {
-      parts.push(`  // 计算属性方法
-${computedMethods}`)
-    }
-
-    // 事件处理器（仅在配置启用时生成）
-    if (!this.options.pureMode && this.options.page.eventHandlers) {
-      const eventHandlers = generatePageEventHandlers(context)
-      if (eventHandlers) {
-        parts.push(`  // 事件处理器
-${eventHandlers}`)
-      }
-    }
-
-    const reactivitySetup = generatePageReactivitySetup({
-      hasComputed: Object.keys(computed).length > 0,
-      includeLoadingState: !this.options.pureMode && this.options.page.loadingState
-    })
-
-    // 响应式系统设置（始终生成，支撑程序运行）
-    parts.push(`  // 响应式系统设置
-  _setupReactivity() {
-${reactivitySetup}
-  }`)
-
-    // 更新计算属性（始终生成，支撑程序运行）
-    parts.push(`  // 更新计算属性
-  _updateComputed() {
-${generatePageComputedUpdate(computed)}
-  }`)
-
-    // 页面分享（仅在配置启用时生成）
-    if (!this.options.pureMode && this.options.page.shareAppMessage) {
-      parts.push(`  // 页面分享
-  onShareAppMessage() {
-    return {
-      title: '${getPageTitle(context.filename)}',
-      path: '${getPagePath(context.filename)}'
-    }
-  }`)
-    }
-
-    // 页面分享到朋友圈（仅在配置启用时生成）
-    if (!this.options.pureMode && this.options.page.shareTimeline) {
-      parts.push(`  // 页面分享到朋友圈
-  onShareTimeline() {
-    return {
-      title: '${getPageTitle(context.filename)}'
-    }
-  }`)
-    }
-
-    // 生成页面定义
-    const pageCode = `${generateDefineExposeDegradeComment(context.expose, '页面')}${generateDefineOptionsDegradeComment(context.defineOptions || {}, '页面')}${generateDefineSlotsDegradeComment(context.defineSlots || {}, '页面')}${generateWatcherDegradeComment(context.watcherEffects || {}, '页面')}${generateUseTemplateRefDegradeComment(context.templateRefs || {}, '页面')}${generateUseIdNativeComment(context.useIds || {}, '页面')}${generateProvideInjectDegradeComment(context.provideInject || {}, '页面')}${generateUnsupportedTemplateDegradeComment(context.templateUnsupported || {}, '页面')}Page({
-${parts.join(',\n\n')}
-})`
-
-    return addPageHeader(pageCode, context.filename)
-  }
-
-  /**
    * 生成 JSON 配置
    */
-  private generateJSON(
-    scriptResult: ScriptTransformResult,
-    templateResult: TemplateTransformResult,
-    context: TransformContext
-  ): Record<string, any> {
-    const config: any = {
+  private generateJSON(context: TransformContext): Record<string, unknown> {
+    const config: Record<string, unknown> = {
       usingComponents: generateUsingComponents(context.components, {
         debugLabel: '页面组件引用',
         errorLabel: '处理页面组件路径失败'

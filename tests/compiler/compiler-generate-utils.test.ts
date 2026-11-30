@@ -14,7 +14,7 @@ describe('compiler generate utils', () => {
       componentGenerator: componentGenerator as any
     })).resolves.toBe(pageResult)
 
-    expect(pageGenerator.generatePage).toHaveBeenCalledWith(results.script, results.template, [], context)
+    expect(pageGenerator.generatePage).toHaveBeenCalledWith(results.template, [], context)
     expect(componentGenerator.generateComponent).not.toHaveBeenCalled()
   })
 
@@ -30,7 +30,7 @@ describe('compiler generate utils', () => {
       componentGenerator: componentGenerator as any
     })).resolves.toBe(componentResult)
 
-    expect(componentGenerator.generateComponent).toHaveBeenCalledWith(results.script, results.template, results.styles, context)
+    expect(componentGenerator.generateComponent).toHaveBeenCalledWith(results.template, results.styles, context)
     expect(pageGenerator.generatePage).not.toHaveBeenCalled()
   })
 })

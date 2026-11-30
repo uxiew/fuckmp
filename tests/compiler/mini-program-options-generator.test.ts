@@ -52,7 +52,10 @@ describe('mini-program-options-generator', () => {
   it('生成 page options 时把模板事件和 computed runtime methods 放在根级', () => {
     const generator = new MiniProgramOptionsGenerator()
     const templateResult = {
-      eventHandlers: new Map([['_handleUpdate_title', '']])
+      eventHandlers: new Map([['_handleUpdate_title', '']]),
+      modelHandlers: new Map([['_handleUpdate_title', {
+        path: 'title', target: 'ref', detailValue: false, trim: false, number: false
+      }]])
     }
 
     const options = generator.generatePageOptions({
@@ -72,7 +75,7 @@ describe('mini-program-options-generator', () => {
     expect(options).toContain('submit: function() { return this.data.title }')
     expect(options).toContain('_handleUpdate_title: function(event)')
     expect(options).toContain('_computed_summary: function()')
-    expect(options).toContain('_updateComputed: function()')
+    expect(options).toContain('_updateComputed: function(changes)')
     expect(options).toContain('_reactiveVariables: [')
     expect(options).not.toContain('methods: {')
   })
@@ -111,7 +114,10 @@ describe('mini-program-options-generator', () => {
   it('生成 component options 时把用户方法、模板 handler 和 computed runtime methods 合并到 methods', () => {
     const generator = new MiniProgramOptionsGenerator()
     const templateResult = {
-      eventHandlers: new Map([['_handleTrimInput_modelValue', '']])
+      eventHandlers: new Map([['_handleTrimInput_modelValue', '']]),
+      modelHandlers: new Map([['_handleTrimInput_modelValue', {
+        path: 'modelValue', target: 'model', detailValue: true, trim: true, number: false
+      }]])
     }
 
     const options = generator.generateComponentOptions({

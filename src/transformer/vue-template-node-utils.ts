@@ -4,9 +4,10 @@
  * 这些 helper 只依赖传入参数，不持有 `VueTemplateTransformer` 实例状态，
  * 便于让主转换器聚焦 AST 遍历与上下文流转。
  */
+import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
-import type { TemplateTransformResult } from './template-transformer.js'
+import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
 import type { TransformContext } from '@/types/index.js'
 import { applyPropAccessMappingsToTemplate } from './prop-access-mapping.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
@@ -16,6 +17,7 @@ import {
   formatVueTemplateEventDataArgument,
   getVueTemplateEventDataArgumentType,
   parseVueTemplateEventArguments,
+  renderVueTemplateComponentModelValue,
   toKebabCase,
   transformVueTemplateComponentVModel
 } from './vue-template-node-basic-utils.js'
@@ -36,14 +38,14 @@ export function transformVueTemplateTagName(tagName: string): string {
 /**
  * 转换 Vue AST 文本节点。
  */
-export function transformVueTemplateTextNode(node: any): string {
+export function transformVueTemplateTextNode(node: VueTemplateText): string {
   return node.content || ''
 }
 
 /**
  * 转换 Vue AST 插值节点为 WXML moustache 表达式。
  */
-export function transformVueTemplateInterpolationNode(node: any, context?: TransformContext): string {
+export function transformVueTemplateInterpolationNode(node: VueTemplateInterpolation, context?: TransformContext): string {
   if (!node.content) return ''
 
   if (node.content.type === 4 && node.content.content) {
@@ -57,8 +59,8 @@ export function transformVueTemplateInterpolationNode(node: any, context?: Trans
 
     if (node.content.children) {
       const expressions = node.content.children
-        .filter((child: any) => child.type === 4)
-        .map((child: any) => child.content)
+        .filter(child => typeof child === 'object' && child.type === 4)
+        .map(getSimpleVueExpression)
         .join('')
 
       if (expressions) {
@@ -77,7 +79,7 @@ export function transformVueTemplateInterpolationNode(node: any, context?: Trans
 /**
  * 提取 Vue AST 表达式内容，移除 `_ctx.` 前缀并应用 props 别名映射。
  */
-export function extractVueTemplateExpression(exp: any, context?: TransformContext): string {
+export function extractVueTemplateExpression(exp: VueExpressionSource | string | undefined, context?: TransformContext): string {
   let expression = ''
 
   if (typeof exp === 'string') {
@@ -100,26 +102,29 @@ export function extractVueTemplateExpression(exp: any, context?: TransformContex
   return expression
 }
 
-export function extractWxmlTemplateExpression(exp: any, context?: TransformContext): string {
-  return validateWxmlExpression(extractVueTemplateExpression(exp?.loc?.source || exp, context), context)
+export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext): string {
+  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context), context)
 }
 
 /**
  * 从 `v-for` 子节点上的 `:key` 推断 WXML `wx:key` 表达式。
  */
 export function resolveVueTemplateForKeyExpression(
-  node: any,
+  node: VueTemplateFor,
   valueAlias: string,
   context?: TransformContext
 ): string | undefined {
   const firstChild = node.children?.[0]
-  const keyProp = firstChild?.props?.find((prop: any) =>
-    prop.type === 7 && prop.name === 'bind' && prop.arg?.content === 'key'
-  )
+  const keyProp = firstChild && 'props' in firstChild
+    ? firstChild.props?.find(prop => prop.type === 7 && prop.name === 'bind' && getSimpleVueExpression(prop.arg) === 'key')
+    : undefined
 
-  const templateKey = node.codegenNode?.children?.arguments?.[1]?.returns?.props?.properties
-    ?.find((property: any) => property.key?.content === 'key')?.value
-  const key = keyProp?.exp ?? templateKey
+  const rendered = node.codegenNode?.children?.arguments?.[1]?.returns
+  const props = rendered?.type === 13 ? rendered.props : undefined
+  const templateKey = props?.type === 15
+    ? props.properties.find(property => getSimpleVueExpression(property.key) === 'key')?.value
+    : undefined
+  const key = (keyProp?.type === 7 ? keyProp.exp : undefined) ?? templateKey
   if (!key) return undefined
 
   const fullKeyExpression = extractVueTemplateExpression(key, context)
@@ -231,16 +236,17 @@ export function transformVueTemplateVModel(
   result: TemplateTransformResult,
   modifiers: string[] = [],
   elementType?: string,
-  modelArg?: string
+  modelArg?: string,
+  target: NativeModelHandler['target'] = 'ref',
+  indexed?: { segments: Array<string | number>; indices: string[] }
 ): string[] {
-  if (isCustomComponentTag(elementType)) {
-    return transformVueTemplateComponentVModel(expression, result, modelArg)
-  }
-
+  const custom = isCustomComponentTag(elementType)
   let handlerPrefix = '_handleInput'
-  let eventType = 'bindinput'
+  let eventType = modifiers.includes('lazy') ? 'bindblur' : 'bindinput'
 
-  if (elementType === 'radio-group') {
+  if (custom) {
+    handlerPrefix = '_handleUpdate'
+  } else if (elementType === 'radio-group') {
     handlerPrefix = '_handleRadio'
     eventType = 'bindchange'
   } else if (elementType === 'checkbox-group') {
@@ -249,28 +255,56 @@ export function transformVueTemplateVModel(
   } else if (elementType === 'picker') {
     handlerPrefix = '_handlePicker'
     eventType = 'bindchange'
+  } else if (elementType === 'switch' || elementType === 'slider') {
+    eventType = 'bindchange'
   } else if (modifiers.includes('number')) {
     handlerPrefix = '_handleNumberInput'
   } else if (modifiers.includes('trim')) {
     handlerPrefix = '_handleTrimInput'
   }
 
-  const inputHandler = `${handlerPrefix}_${expression.replace(/\./g, '_')}`
+  const binding = { path: expression, target, detailValue: !custom, ...(indexed && { indexedSegments: indexed.segments }),
+    trim: modifiers.includes('trim'), number: modifiers.includes('number') }
+  const handlers = result.modelHandlers ??= new Map()
+  const base = `${handlerPrefix}_${expression.replace(/[^\w$]/g, '_')}`
+  let inputHandler = base
+  for (let suffix = 2; result.eventHandlers.has(inputHandler); suffix++) {
+    const existing = handlers.get(inputHandler)
+    if (!indexed && existing && !existing.indexedSegments && existing.path === binding.path && existing.target === target &&
+      existing.detailValue === binding.detailValue && existing.trim === binding.trim &&
+      existing.number === binding.number) break
+    inputHandler = `${base}_${suffix}`
+  }
+  handlers.set(inputHandler, binding)
+  const indexAttrs = indexed?.indices.map((alias, i) => `data-fmp-model-i${i}="{{${alias}}}"`) ?? []
+  if (custom) return [...transformVueTemplateComponentVModel(expression, result, modelArg, inputHandler), ...indexAttrs]
   result.eventHandlers.set(inputHandler, inputHandler)
 
   return [
-    `value="{{${expression}}}"`,
-    `${eventType}="${inputHandler}"`
+    renderVueTemplateModelValue(expression, elementType),
+    `${eventType}="${inputHandler}"`,
+    ...indexAttrs
   ]
+}
+
+export function renderVueTemplateModelValue(expression: string, elementType?: string, modelArg?: string): string {
+  const escaped = expression.replace(/"/g, '&quot;')
+  if (isCustomComponentTag(elementType)) return renderVueTemplateComponentModelValue(escaped, modelArg)
+  return `${elementType === 'switch' ? 'checked' : 'value'}="{{${escaped}}}"`
 }
 
 /**
  * 在 Vue 模板 AST 不可用时执行保守字符串回退转换。
  */
-export function transformVueTemplateFallbackString(source: string): string {
+export function transformVueTemplateFallbackString(source: string, result: TemplateTransformResult): string {
   logger.warn(`使用字符串回退处理`)
 
   let wxml = source
+  wxml = wxml.replace(/\sv-model(?=[:.\s=/>])[^\s=/>]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g, (match, offset: number) => {
+    const line = source.slice(0, offset + match.indexOf('v-model')).split('\n').length
+    ;(result.modelWarnings ??= []).push({ message: '模板降级: 无法分析 v-model 绑定', line })
+    return ''
+  })
 
   const tagReplacements = [
     ['<div', '<view'],
@@ -319,7 +353,7 @@ export function transformJSMethodsToWXS(expression: string, context?: TransformC
 
   // 标记需要 WXS 辅助模块
   if (context) {
-    (context as any)._needsWxsHelpers = true
+    context._needsWxsHelpers = true
   }
 
   // 重置 lastIndex

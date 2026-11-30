@@ -4,10 +4,12 @@
  */
 
 import { compileTemplate } from '@vue/compiler-sfc'
-import { recordUnsupportedTemplateCapabilities, logger } from '@/utils/index.js'
+import { recordUnsupportedTemplateCapabilities, recordUnsupportedTemplateFeatures, logger } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
+import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 import type { TemplateParseResult } from '@/parser/index.js'
 import { transformVueTemplateFallbackString } from './vue-template-node-utils.js'
+import { nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { transformVueTemplateASTNode } from './vue-template-transformer-utils.js'
 
 // 导入标准的转换结果类型
@@ -44,6 +46,7 @@ export class VueTemplateTransformer {
         id: context.filename,
         compilerOptions: {
           mode: 'module',
+          isCustomElement: tag => nativeChangeModelTags.has(tag),
           prefixIdentifiers: false,
           hoistStatic: false,
           cacheHandlers: false
@@ -61,20 +64,23 @@ export class VueTemplateTransformer {
       } else {
         // 如果没有 AST，回退到字符串处理
         logger.warn(`无法获取 AST，使用字符串处理: ${context.filename}`)
-        result.wxml = transformVueTemplateFallbackString(parseResult.source)
+        result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
       }
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
         result.components.add(component)
-        context.components.set(component, `./${component}`)
+        if (!context.components.has(component) && !nativeChangeModelTags.has(component)) {
+          context.components.set(component, `./${component}`)
+        }
       })
 
       logger.debug(`Vue AST 模板转换完成: ${context.filename}`)
       return result
 
     } catch (error) {
-      logger.error(`Vue AST 模板转换失败: ${context.filename}`, error as Error)
+      logger.error(`Vue AST 模板转换失败: ${context.filename}`, error instanceof Error ? error : undefined)
+      recordUnsupportedTemplateFeatures(context, 'Vue AST 转换异常，已回退到模板字符串转换')
       // 回退到字符串处理
       return this.fallbackTransform(parseResult, context)
     }
@@ -87,24 +93,28 @@ export class VueTemplateTransformer {
     logger.warn(`使用完全回退处理: ${context.filename}`)
 
     const result: TemplateTransformResult = {
-      wxml: transformVueTemplateFallbackString(parseResult.source),
+      wxml: '',
       components: new Set(),
       eventHandlers: new Map(),
       customEventHandlers: new Set()
     }
 
+    result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
     return result
   }
 }
 
-function collectWxsModules(node: any, modules = new Set<string>()): Set<string> {
+function collectWxsModules(node: VueTemplateNode, modules = new Set<string>()): Set<string> {
   if (node.type === 1 && node.tag === 'wxs') {
-    const name = node.props?.find((prop: any) => prop.type === 6 && prop.name === 'module')?.value?.content
+    const moduleProp = node.props?.find(prop => prop.type === 6 && prop.name === 'module')
+    const name = moduleProp?.type === 6 ? moduleProp.value?.content : undefined
     if (name) modules.add(name)
   }
-  if (Array.isArray(node.children)) {
-    node.children.forEach((child: any) => collectWxsModules(child, modules))
+  if ('children' in node && node.type !== 8) {
+    node.children.forEach(child => collectWxsModules(child, modules))
   }
-  node.branches?.forEach((branch: any) => collectWxsModules(branch, modules))
+  if (node.type === 9) {
+    node.branches?.forEach(branch => collectWxsModules(branch, modules))
+  }
   return modules
 }

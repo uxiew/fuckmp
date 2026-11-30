@@ -2,27 +2,31 @@
  * TypeScript 类型引用解析工具。
  */
 
+import type { CallExpression, File, Statement, TSInterfaceDeclaration, TSType, TSTypeReference, TypeParameterInstantiation, TSTypeParameterInstantiation } from '@babel/types'
 import type { ScriptParseResult } from '@/parser/index.js'
 import { existsSync, readFileSync } from 'fs'
 import { dirname, extname, resolve } from 'path'
 import { parseScript } from '@/utils/index.js'
 
+type ResolvedType = TSType | TSInterfaceDeclaration
+export type MacroTypeParameters = TypeParameterInstantiation | (Omit<TSTypeParameterInstantiation, 'params'> & { params: ResolvedType[] }) | null | undefined
+
 /**
  * 将宏泛型参数中的本地类型引用解析为实际 AST 类型声明。
  */
 export function resolveTypeReferenceParameters(
-  typeParameters: any,
+  typeParameters: CallExpression['typeParameters'],
   parseResult: ScriptParseResult,
   filename?: string
-): any {
+): MacroTypeParameters {
   const firstParam = typeParameters?.params?.[0]
-  if (!firstParam || firstParam.type !== 'TSTypeReference') {
+  if (typeParameters?.type !== 'TSTypeParameterInstantiation' || firstParam?.type !== 'TSTypeReference') {
     return typeParameters
   }
 
   const typeName = getTypeReferenceName(firstParam)
   const resolvedType = typeName
-    ? findLocalTypeDeclaration(parseResult, typeName) || findImportedTypeDeclaration(parseResult, typeName, filename)
+    ? findLocalTypeDeclaration(parseResult.ast, typeName) || findImportedTypeDeclaration(parseResult, typeName, filename)
     : null
   if (!resolvedType) {
     return typeParameters
@@ -37,7 +41,7 @@ export function resolveTypeReferenceParameters(
 /**
  * 获取简单类型引用名，如 Props。
  */
-function getTypeReferenceName(typeNode: any): string {
+function getTypeReferenceName(typeNode: TSTypeReference): string {
   const typeName = typeNode.typeName
   return typeName?.type === 'Identifier' ? typeName.name : ''
 }
@@ -45,8 +49,8 @@ function getTypeReferenceName(typeNode: any): string {
 /**
  * 在当前 SFC 脚本中查找本地 interface 或 type alias。
  */
-function findLocalTypeDeclaration(parseResult: ScriptParseResult, typeName: string): any | null {
-  const body = parseResult.ast?.program?.body || []
+function findLocalTypeDeclaration(ast: File, typeName: string): ResolvedType | null {
+  const body = ast?.program?.body || []
 
   for (const statement of body) {
     const declaration = unwrapTypeDeclaration(statement, typeName)
@@ -59,7 +63,7 @@ function findLocalTypeDeclaration(parseResult: ScriptParseResult, typeName: stri
 /**
  * 在相对 import type 文件中查找 interface 或 type alias。
  */
-function findImportedTypeDeclaration(parseResult: ScriptParseResult, typeName: string, filename?: string): any | null {
+function findImportedTypeDeclaration(parseResult: ScriptParseResult, typeName: string, filename?: string): ResolvedType | null {
   if (!filename) return null
 
   for (const [source, importInfo] of parseResult.imports) {
@@ -74,8 +78,7 @@ function findImportedTypeDeclaration(parseResult: ScriptParseResult, typeName: s
 
     try {
       const ast = parseScript(readFileSync(importedFile, 'utf8'))
-      const importedParseResult = { ...parseResult, ast } as ScriptParseResult
-      const declaration = findLocalTypeDeclaration(importedParseResult, importedName)
+      const declaration = findLocalTypeDeclaration(ast, importedName)
       if (declaration) return declaration
     } catch {
       return null
@@ -100,7 +103,7 @@ function resolveImportFile(filename: string, source: string): string {
 /**
  * 从普通或 export 包裹的 TS 声明中提取可复用类型节点。
  */
-function unwrapTypeDeclaration(statement: any, typeName: string): any | null {
+function unwrapTypeDeclaration(statement: Statement, typeName: string): ResolvedType | null {
   const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
   if (declaration?.type === 'TSInterfaceDeclaration' && declaration.id?.name === typeName) {
     return declaration

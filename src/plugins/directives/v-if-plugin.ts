@@ -5,7 +5,7 @@
 
 import { BaseTransformPlugin } from '../base/transform-plugin'
 import type { TransformResult } from '../base/transform-plugin'
-import type { ASTNode } from '../../types/ast'
+import { isAstNode, type ASTNode } from '../../types/ast-base.js'
 import type { TransformContext } from '../../types/compiler'
 
 export class VIfPlugin extends BaseTransformPlugin {
@@ -16,7 +16,7 @@ export class VIfPlugin extends BaseTransformPlugin {
   supports(node: ASTNode, _context: TransformContext): boolean {
     // 检查是否为 v-if、v-else-if、v-else 指令
     return node.type === 'VueDirective' &&
-      ['if', 'else-if', 'else'].includes(node.name)
+      ['if', 'else-if', 'else'].includes(node.name ?? '')
   }
 
   async transform(node: ASTNode, _context: TransformContext): Promise<TransformResult> {
@@ -26,7 +26,7 @@ export class VIfPlugin extends BaseTransformPlugin {
       }
 
       const directiveName = node.name
-      const expression = node.expression
+      const expression = isAstNode(node.expression) ? node.expression : undefined
 
       switch (directiveName) {
         case 'if':
@@ -47,7 +47,7 @@ export class VIfPlugin extends BaseTransformPlugin {
   /**
    * 转换 v-if 指令
    */
-  private transformVIf(expression: ASTNode): TransformResult {
+  private transformVIf(expression: ASTNode | undefined): TransformResult {
     const condition = this.extractCondition(expression)
     if (!condition) {
       return this.createErrorResult('v-if 指令需要一个条件表达式')
@@ -64,7 +64,7 @@ export class VIfPlugin extends BaseTransformPlugin {
   /**
    * 转换 v-else-if 指令
    */
-  private transformVElseIf(expression: ASTNode): TransformResult {
+  private transformVElseIf(expression: ASTNode | undefined): TransformResult {
     const condition = this.extractCondition(expression)
     if (!condition) {
       return this.createErrorResult('v-else-if 指令需要一个条件表达式')
@@ -89,12 +89,12 @@ export class VIfPlugin extends BaseTransformPlugin {
   /**
    * 提取条件表达式
    */
-  private extractCondition(expression: ASTNode): string | null {
+  private extractCondition(expression: ASTNode | undefined): string | null {
     if (!expression) return null
 
     switch (expression.type) {
       case 'Identifier':
-        return expression.name
+        return expression.name ?? null
       case 'BinaryExpression':
         return this.extractBinaryExpression(expression)
       case 'UnaryExpression':
@@ -123,7 +123,7 @@ export class VIfPlugin extends BaseTransformPlugin {
     const operator = node.operator
 
     // 转换操作符
-    const miniProgramOperator = this.convertOperator(operator)
+    const miniProgramOperator = this.convertOperator(operator ?? '')
 
     return `${left} ${miniProgramOperator} ${right}`
   }
@@ -132,7 +132,7 @@ export class VIfPlugin extends BaseTransformPlugin {
    * 提取一元表达式
    */
   private extractUnaryExpression(node: ASTNode): string {
-    const argument = this.extractCondition(node.argument)
+    const argument = this.extractCondition(isAstNode(node.argument) ? node.argument : undefined)
     const operator = node.operator
 
     return `${operator}${argument}`
@@ -145,7 +145,7 @@ export class VIfPlugin extends BaseTransformPlugin {
     const object = this.extractCondition(node.object)
     const property = node.computed ?
       `[${this.extractCondition(node.property)}]` :
-      `.${node.property.name}`
+      `.${node.property?.name}`
 
     return `${object}${property}`
   }
@@ -155,7 +155,7 @@ export class VIfPlugin extends BaseTransformPlugin {
    */
   private extractCallExpression(node: ASTNode): string {
     const callee = this.extractCondition(node.callee)
-    const args = node.arguments?.map((arg: any) => this.extractCondition(arg)).join(', ') || ''
+    const args = node.arguments?.map((arg) => this.extractCondition(arg)).join(', ') || ''
 
     return `${callee}(${args})`
   }
@@ -187,7 +187,7 @@ export class VIfPlugin extends BaseTransformPlugin {
   /**
    * 生成条件渲染的运行时配置
    */
-  generateRuntimeConfig(conditions: Record<string, any>): any {
+  generateRuntimeConfig(conditions: Record<string, { type?: string; condition?: unknown; template?: string }>) {
     return {
       type: 'conditional',
       conditions: Object.entries(conditions).map(([key, config]) => ({

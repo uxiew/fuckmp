@@ -8,7 +8,9 @@ import { Lifecycle } from './core/lifecycle'
 import { TemplateEngine } from './core/template'
 import { DependencyInjection } from './core/di'
 import { EventSystem } from './core/event'
-import { ComponentManager } from './core/component'
+import { ComponentManager, type ComponentConfig } from './core/component'
+import type { MiniProgramComponentConfig } from './core/component-mini-program-config-utils.js'
+import type { RuntimeInstance } from './core/runtime-instance.js'
 import { logger } from './utils/logger'
 
 /**
@@ -20,9 +22,9 @@ export interface RuntimeConfig {
   /** 性能监控 */
   performance?: boolean
   /** 错误处理 */
-  errorHandler?: (error: Error, instance?: any) => void
+  errorHandler?: (error: Error, instance?: RuntimeInstance) => void
   /** 警告处理 */
-  warnHandler?: (message: string, instance?: any) => void
+  warnHandler?: (message: string, instance?: RuntimeInstance) => void
 }
 
 /**
@@ -104,7 +106,7 @@ export class Vue3MiniRuntime {
   /**
    * 创建页面实例
    */
-  createPage(pageConfig: any): any {
+  createPage(pageConfig: ComponentConfig): MiniProgramComponentConfig {
     if (!this.initialized) {
       throw new Error('运行时未初始化，请先调用 initialize()')
     }
@@ -115,7 +117,7 @@ export class Vue3MiniRuntime {
   /**
    * 创建组件实例
    */
-  createComponent(componentConfig: any): any {
+  createComponent(componentConfig: ComponentConfig): MiniProgramComponentConfig {
     if (!this.initialized) {
       throw new Error('运行时未初始化，请先调用 initialize()')
     }
@@ -179,7 +181,7 @@ export class Vue3MiniRuntime {
         }
       })
 
-      wx.onUnhandledRejection?.((res: any) => {
+      wx.onUnhandledRejection?.(res => {
         if (this.config.errorHandler) {
           this.config.errorHandler(new Error(res.reason))
         } else {
@@ -220,7 +222,7 @@ export class Vue3MiniRuntime {
   getStats(): {
     initialized: boolean
     modules: Record<string, boolean>
-    performance?: any
+    performance?: Readonly<Record<string, number>> | undefined
   } {
     return {
       initialized: this.initialized,
@@ -239,7 +241,7 @@ export class Vue3MiniRuntime {
   /**
    * 获取性能统计
    */
-  private getPerformanceStats(): any {
+  private getPerformanceStats(): Readonly<Record<string, number>> {
     // 实现性能统计逻辑
     return {
       // TODO: 实现性能监控
@@ -259,14 +261,14 @@ export async function initVue3Runtime(config?: RuntimeConfig): Promise<Vue3MiniR
 /**
  * 创建页面的便捷函数
  */
-export function definePage(config: any): any {
+export function definePage(config: ComponentConfig): MiniProgramComponentConfig {
   return Vue3MiniRuntime.getInstance().createPage(config)
 }
 
 /**
  * 创建组件的便捷函数
  */
-export function defineComponent(config: any): any {
+export function defineComponent(config: ComponentConfig): MiniProgramComponentConfig {
   return Vue3MiniRuntime.getInstance().createComponent(config)
 }
 

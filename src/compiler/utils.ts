@@ -85,8 +85,8 @@ export class CompileStats {
 /**
  * 编译缓存管理器
  */
-export class CompileCache {
-  private cache: Map<string, CompileCacheEntry> = new Map()
+export class CompileCache<T = unknown> {
+  private cache: Map<string, CompileCacheEntry<T>> = new Map()
   private maxAge: number = 24 * 60 * 60 * 1000 // 24小时
 
   constructor(maxAge?: number) {
@@ -98,7 +98,7 @@ export class CompileCache {
   /**
    * 获取缓存
    */
-  get(filePath: string, contentHash: string): any | null {
+  get(filePath: string, contentHash: string): T | null {
     const cached = this.cache.get(filePath)
 
     const missReason = getCompileCacheMissReason(cached, contentHash, Date.now(), this.maxAge)
@@ -115,7 +115,7 @@ export class CompileCache {
   /**
    * 设置缓存
    */
-  set(filePath: string, contentHash: string, result: any): void {
+  set(filePath: string, contentHash: string, result: T): void {
     this.cache.set(filePath, {
       hash: contentHash,
       result,

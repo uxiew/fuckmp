@@ -82,7 +82,7 @@ const props = withDefaults(defineProps<{
 
     expect(jsContent).toContain('tags: {')
     expect(jsContent).toContain('type: Array')
-    expect(jsContent).toContain('value: ["vue","wx"]')
+    expect(jsContent).toContain('value: ["vue", "wx"]')
     expect(jsContent).not.toContain('"props": "withDefaults')
   })
 })

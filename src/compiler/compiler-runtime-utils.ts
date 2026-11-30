@@ -8,28 +8,33 @@ import { getRelativePath, isAppComponent } from '@/utils/index.js'
 /**
  * 编译过程中为运行时注入保留的单文件数据。
  */
-export interface CompiledRuntimeRecord {
-  config: any
+export type CompiledRuntimeRecord = {
+  config: Record<string, unknown>
   context: TransformContext
   template?: TemplateTransformResult
+  renderedWxml?: { content: string; source: string; line: number }
+  injectionWxml?: string
 }
 
 /**
  * 编译记录收集参数。
  */
+export type AppRuntimeRecord = Partial<CompiledRuntimeRecord> & { appStyles?: string }
+
 export interface CollectCompiledRuntimeRecordOptions {
   /** 当前编译文件路径。 */
   filePath: string
   /** 当前转换上下文。 */
   context: TransformContext
   /** 生成结果，至少包含 JSON 配置。 */
-  generateResult: { json: any }
+  generateResult: { json: Record<string, unknown> }
   /** 模板转换结果。 */
   template?: TemplateTransformResult
+  renderedWxml?: CompiledRuntimeRecord['renderedWxml']
   /** 应用入口的全局 WXSS。 */
   appStyles?: string
   /** 当前 app 配置记录。 */
-  currentAppConfig: any
+  currentAppConfig: AppRuntimeRecord
   /** 页面编译记录集合。 */
   compiledPages: Map<string, CompiledRuntimeRecord>
   /** 组件编译记录集合。 */
@@ -39,8 +44,9 @@ export interface CollectCompiledRuntimeRecordOptions {
 /**
  * 将单文件编译结果收集到运行时注入所需的 app/page/component 状态中。
  */
-export function collectCompiledRuntimeRecord(options: CollectCompiledRuntimeRecordOptions): any {
+export function collectCompiledRuntimeRecord(options: CollectCompiledRuntimeRecordOptions): AppRuntimeRecord {
   const record = createCompiledRuntimeRecord(options.generateResult, options.context, options.template)
+  if (options.renderedWxml) record.renderedWxml = options.renderedWxml
 
   options.compiledPages.delete(options.filePath)
   options.compiledComponents.delete(options.filePath)
@@ -86,7 +92,7 @@ export function buildRuntimeInjectionEntries(
  * 创建单文件运行时编译记录，避免可选字段写入 undefined。
  */
 function createCompiledRuntimeRecord(
-  generateResult: { json: any },
+  generateResult: { json: Record<string, unknown> },
   context: TransformContext,
   template?: TemplateTransformResult
 ): CompiledRuntimeRecord {

@@ -2,14 +2,26 @@
  * useId 原生目标映射工具。
  */
 
+export interface UseIdEntry {
+  variable: string
+  baseId: string
+}
+
+export type UseIdNativeRecord = {
+  supported: true
+  strategy: 'native-stable-id'
+  target: 'miniprogram-native'
+  ids: UseIdEntry[]
+}
+
 /**
  * 创建 useId 原生映射记录。
  */
 export function createUseIdNativeRecord(
   filename: string,
   variableName: string,
-  previousIds: Array<Record<string, string>> = []
-): Record<string, any> {
+  previousIds: UseIdEntry[] = []
+): UseIdNativeRecord {
   const entry = {
     variable: variableName,
     baseId: createStableUseIdBase(filename, variableName)
@@ -28,7 +40,7 @@ export function createUseIdNativeRecord(
 /**
  * 生成 useId 在原生目标下的映射注释。
  */
-export function generateUseIdNativeComment(useIds: Record<string, any>, targetLabel: string): string {
+export function generateUseIdNativeComment(useIds: Record<string, unknown>, targetLabel: string): string {
   if (!useIds?.supported) {
     return ''
   }
@@ -48,7 +60,7 @@ export function generateUseIdNativeComment(useIds: Record<string, any>, targetLa
 /**
  * 生成组件实例级 useId 计数器。
  */
-export function generateUseIdCounterDeclaration(useIds: Record<string, any>): string {
+export function generateUseIdCounterDeclaration(useIds: Record<string, unknown>): string {
   if (!useIds?.supported || getUseIdEntries(useIds).length === 0) {
     return ''
   }
@@ -59,7 +71,7 @@ export function generateUseIdCounterDeclaration(useIds: Record<string, any>): st
 /**
  * 生成组件 attached 阶段的 useId 初始化代码。
  */
-export function generateUseIdComponentInitCode(entry: Record<string, string>): string {
+export function generateUseIdComponentInitCode(entry: UseIdEntry): string {
   return `this.setData({
         ${entry.variable}: \`${entry.baseId}-\${++__vue3wxUseIdCounter}\`
       })`
@@ -68,7 +80,7 @@ export function generateUseIdComponentInitCode(entry: Record<string, string>): s
 /**
  * 获取 useId 记录条目。
  */
-export function getUseIdEntries(useIds: Record<string, any>): Array<Record<string, string>> {
+export function getUseIdEntries(useIds: Record<string, unknown>): UseIdEntry[] {
   return Array.isArray(useIds?.ids) ? useIds.ids : []
 }
 

@@ -3,34 +3,23 @@
  */
 
 import { VUE_DIRECTIVE_MAP } from '@/types/index.js'
-import type { DirectiveTransformer, TransformContext } from '@/types/index.js'
-import { buildClassBindingExpression } from './template-string-utils.js'
+import type { TransformContext } from '@/types/index.js'
+import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateProp } from '@/parser/vue-template-ast.js'
+import { buildClassBindingExpression, type TemplateDirectiveLike } from './template-string-utils.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 
-/**
- * Vue AST 属性节点所需的最小字段。
- */
-export interface TemplateAttributeNodeLike {
-  type: number
-  name: string
-  value?: {
-    content?: string
-  }
-  arg?: {
-    content?: string
-  }
-  exp?: {
-    content?: string
-  }
-  modifiers?: string[]
+export type TemplateDirectiveTransformer = (node: object, directive: TemplateDirectiveLike) => Record<string, string | boolean | undefined>
+
+function readLegacyModifiers(modifiers: readonly unknown[]): string[] {
+  return modifiers.filter((modifier): modifier is string => typeof modifier === 'string')
 }
 
 /**
  * 转换 Vue AST 属性列表为 WXML 属性字符串，保留旧 class 合并与属性输出顺序。
  */
 export function transformTemplateAttributes(
-  props: TemplateAttributeNodeLike[],
-  directiveTransformers: Map<string, DirectiveTransformer>,
+  props: VueTemplateProp[],
+  directiveTransformers: Map<string, TemplateDirectiveTransformer>,
   result: TemplateTransformResult,
   context: TransformContext
 ): string {
@@ -47,8 +36,8 @@ export function transformTemplateAttributes(
         attrs.push(`${prop.name}="${prop.value?.content || ''}"`)
       }
     } else if (prop.type === 7) { // DIRECTIVE
-      if (prop.name === 'bind' && prop.arg?.content === 'class') {
-        dynamicClass = prop.exp?.content || ''
+      if (prop.name === 'bind' && getSimpleVueExpression(prop.arg) === 'class') {
+        dynamicClass = getSimpleVueExpression(prop.exp) || ''
       } else {
         const transformed = transformTemplateDirective(prop, directiveTransformers, result, context)
         Object.entries(transformed).forEach(([key, value]) => {
@@ -75,27 +64,26 @@ export function transformTemplateAttributes(
  * 转换单个 Vue AST 指令为 WXML 属性映射。
  */
 export function transformTemplateDirective(
-  directive: TemplateAttributeNodeLike,
-  directiveTransformers: Map<string, DirectiveTransformer>,
+  directive: VueTemplateDirective,
+  directiveTransformers: Map<string, TemplateDirectiveTransformer>,
   _result: TemplateTransformResult,
   _context: TransformContext
-): Record<string, any> {
+): Record<string, string | boolean | undefined> {
   const directiveName = directive.name === 'on' ? 'v-on' : `v-${directive.name}`
   const transformer = directiveTransformers.get(directiveName)
 
   if (transformer) {
     return transformer({}, {
-      name: directiveName,
-      arg: directive.arg?.content,
-      modifiers: directive.modifiers || [],
-      expression: directive.exp?.content
+      arg: getSimpleVueExpression(directive.arg),
+      modifiers: readLegacyModifiers(directive.modifiers || []),
+      expression: getSimpleVueExpression(directive.exp)
     })
   }
 
   // 默认处理
   const mappedName = VUE_DIRECTIVE_MAP[directiveName as keyof typeof VUE_DIRECTIVE_MAP]
   if (mappedName) {
-    return { [mappedName]: `{{${directive.exp?.content || ''}}}` }
+    return { [mappedName]: `{{${getSimpleVueExpression(directive.exp) || ''}}}` }
   }
 
   return {}

@@ -73,7 +73,7 @@ module.exports = {
 }
 
 /** 生成页面运行时代码。 */
-export function generatePageRuntimeCode(config: RuntimeIntegrationConfig, pageConfig: any): string {
+export function generatePageRuntimeCode(config: RuntimeIntegrationConfig, pageConfig: unknown): string {
   if (!config.enableRuntime) {
     return generateLegacyPageCode(pageConfig)
   }
@@ -91,7 +91,7 @@ Page(createPage(pageConfig))
 }
 
 /** 生成组件运行时代码。 */
-export function generateComponentRuntimeCode(config: RuntimeIntegrationConfig, componentConfig: any): string {
+export function generateComponentRuntimeCode(config: RuntimeIntegrationConfig, componentConfig: unknown): string {
   if (!config.enableRuntime) {
     return generateLegacyComponentCode(componentConfig)
   }
@@ -109,7 +109,7 @@ Component(createComponent(componentConfig))
 }
 
 /** 生成 App 运行时代码。 */
-export function generateAppRuntimeCode(config: RuntimeIntegrationConfig, appConfig: any): string {
+export function generateAppRuntimeCode(config: RuntimeIntegrationConfig, appConfig: unknown): string {
   if (!config.enableRuntime) {
     return generateLegacyAppCode(appConfig)
   }
@@ -150,14 +150,14 @@ export function transpileRuntimeTypeScript(content: string): string {
     .replace(/type\s+\w+\s*=\s*[^;]+;/g, '')
 }
 
-function generateLegacyPageCode(pageConfig: any): string {
+function generateLegacyPageCode(pageConfig: unknown): string {
   return `Page(${JSON.stringify(pageConfig, null, 2)})`
 }
 
-function generateLegacyComponentCode(componentConfig: any): string {
+function generateLegacyComponentCode(componentConfig: unknown): string {
   return `Component(${JSON.stringify(componentConfig, null, 2)})`
 }
 
-function generateLegacyAppCode(appConfig: any): string {
+function generateLegacyAppCode(appConfig: unknown): string {
   return `App(${JSON.stringify(appConfig, null, 2)})`
 }

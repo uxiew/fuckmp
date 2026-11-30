@@ -3,14 +3,22 @@
  */
 
 import { parse } from '@babel/parser'
-import _traverse, { type Visitor } from '@babel/traverse'
-import _generate from '@babel/generator'
+import _traverse, { type NodePath, type Visitor } from '@babel/traverse'
+import _generate, { type GeneratorOptions, type GeneratorResult } from '@babel/generator'
 import * as t from '@babel/types'
+import type { Node, File } from '@babel/types'
 
 // 处理 ES 模块和 CommonJS 的兼容性
-const traverse = (_traverse as any).default || _traverse
-const generate = (_generate as any).default || _generate
-import type { Node, File } from '@babel/types'
+function unwrapBabelDefault<T>(module: T): T {
+  if (module && (typeof module === 'function' || typeof module === 'object') && 'default' in module) {
+    const nested = module.default
+    if (typeof nested === 'function') return nested as T
+  }
+  return module
+}
+
+const traverse = unwrapBabelDefault(_traverse)
+const generate = unwrapBabelDefault(_generate)
 
 /**
  * 解析 JavaScript 代码为 AST
@@ -33,10 +41,7 @@ export function traverseAST(ast: Node, visitor: Visitor): void {
 /**
  * 生成代码
  */
-export function generateCode(ast: Node, options?: any): {
-  code: string
-  map?: any
-} {
+export function generateCode(ast: Node, options?: GeneratorOptions): GeneratorResult {
   return generate(ast, {
     compact: false,
     comments: true,
@@ -249,27 +254,27 @@ export function cloneNode<T extends Node>(node: T): T {
 /**
  * 移除节点
  */
-export function removeNode(path: any): void {
+export function removeNode(path: NodePath): void {
   path.remove()
 }
 
 /**
  * 替换节点
  */
-export function replaceNode(path: any, replacement: Node): void {
+export function replaceNode(path: NodePath, replacement: Node): void {
   path.replaceWith(replacement)
 }
 
 /**
  * 在节点前插入
  */
-export function insertBefore(path: any, nodes: Node | Node[]): void {
+export function insertBefore(path: NodePath, nodes: Node | Node[]): void {
   path.insertBefore(nodes)
 }
 
 /**
  * 在节点后插入
  */
-export function insertAfter(path: any, nodes: Node | Node[]): void {
+export function insertAfter(path: NodePath, nodes: Node | Node[]): void {
   path.insertAfter(nodes)
 }

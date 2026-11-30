@@ -2,6 +2,7 @@
  * Runtime template pure helpers.
  */
 
+import type { RuntimeData } from './runtime-instance.js'
 import {
   evaluateTemplateCondition,
   evaluateTemplateItems,
@@ -31,9 +32,9 @@ export interface RuntimeTemplateLogger {
  * Runtime slot definition used by registered render helpers.
  */
 export interface RuntimeSlotDefinition {
-  props?: Record<string, any>
-  fallback?: any
-  content?: any
+  props?: RuntimeData
+  fallback?: unknown
+  content?: unknown
 }
 
 /**
@@ -49,7 +50,7 @@ export interface RuntimeConditionalDefinition {
  * Runtime list definition used by registered render helpers.
  */
 export interface RuntimeListDefinition {
-  items: string | (() => any[])
+  items: string | (() => unknown[])
   itemName: string
   indexName?: string
   keyField?: string
@@ -97,9 +98,9 @@ export function registerTemplateDefinitions<T>(
  * 合并插槽默认 props 与调用方 props。
  */
 export function mergeSlotRenderProps(
-  slotProps?: Record<string, any>,
-  renderProps?: Record<string, any>
-): Record<string, any> {
+  slotProps?: RuntimeData,
+  renderProps?: RuntimeData
+): RuntimeData {
   return { ...slotProps, ...renderProps }
 }
 
@@ -107,9 +108,9 @@ export function mergeSlotRenderProps(
  * 按旧 truthy 规则选择 slot content/fallback 模板。
  */
 export function resolveSlotRenderTemplate(slot: {
-  content?: any
-  fallback?: any
-}): any {
+  content?: unknown
+  fallback?: unknown
+}): unknown {
   if (slot.content) return slot.content
   if (slot.fallback) return slot.fallback
   return null
@@ -122,16 +123,18 @@ export function createListItemRenderContext(
   itemName: string,
   indexName: string | undefined,
   keyField: string | undefined,
-  item: any,
+  item: unknown,
   index: number
-): Record<string, any> {
-  const context: Record<string, any> = {
+): RuntimeData {
+  const context: RuntimeData = {
     [itemName]: item,
     [indexName || 'index']: index
   }
 
-  if (keyField && item[keyField] !== undefined) {
-    context.key = item[keyField]
+  if (keyField) {
+    if (item == null) throw new TypeError(`无法读取列表项的 ${keyField} 字段`)
+    const entry: object = Object(item)
+    if (Reflect.get(entry, keyField) !== undefined) context.key = Reflect.get(entry, keyField)
   }
 
   return context
@@ -143,10 +146,10 @@ export function createListItemRenderContext(
 export function renderRegisteredSlotTemplate(
   slots: Map<string, RuntimeSlotDefinition>,
   name: string,
-  props: Record<string, any> | undefined,
-  instanceData: Record<string, any>,
+  props: RuntimeData | undefined,
+  instanceData: RuntimeData | undefined,
   logger: RuntimeTemplateLogger
-): any {
+): unknown {
   const slot = slots.get(name)
   if (!slot) {
     logger.warn(`插槽 ${name} 不存在`)
@@ -174,9 +177,9 @@ export function renderRegisteredSlotTemplate(
 export function renderRegisteredConditionalTemplate(
   conditionals: Map<string, RuntimeConditionalDefinition>,
   name: string,
-  instanceData: Record<string, any>,
+  instanceData: RuntimeData | undefined,
   logger: RuntimeTemplateLogger
-): any {
+): unknown {
   const conditional = conditionals.get(name)
   if (!conditional) {
     logger.warn(`条件渲染 ${name} 不存在`)
@@ -207,9 +210,9 @@ export function renderRegisteredConditionalTemplate(
 export function renderRegisteredListTemplate(
   lists: Map<string, RuntimeListDefinition>,
   name: string,
-  instanceData: Record<string, any>,
+  instanceData: RuntimeData | undefined,
   logger: RuntimeTemplateLogger
-): any {
+): unknown[] | null {
   const list = lists.get(name)
   if (!list) {
     logger.warn(`列表渲染 ${name} 不存在`)

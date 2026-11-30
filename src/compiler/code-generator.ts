@@ -12,12 +12,30 @@ import {
 } from './codegen/code-generator-utils'
 import { MiniProgramOptionsGenerator } from './codegen/mini-program-options-generator'
 import { logger } from '@/utils/logger'
-import { generateUnsupportedTemplateDegradeComment } from '@/utils/unsupported-template-utils.js'
-import { generateWatcherDegradeComment } from '@/utils/watcher-degrade-utils.js'
+import {
+  generateDefineExposeDegradeComment, generateDefineOptionsDegradeComment, generateDefineSlotsDegradeComment,
+  generateProvideInjectDegradeComment, generateUnsupportedTemplateDegradeComment, generateUseIdCounterDeclaration,
+  generateUseIdNativeComment, generateUseTemplateRefDegradeComment, generateWatcherDegradeComment
+} from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
+import type { TemplateTransformResult } from '@/transformer/index.js'
 
-function generateScriptDegradeComments(warnings: TransformContext['scriptWarnings'] = []): string {
-  return warnings.map(({ message }) => `// ${message}\n`).join('')
+interface NativeCodeSource extends Record<string, unknown> {
+  context?: TransformContext
+  template?: TemplateTransformResult
+}
+
+function generateNativeComments(context: TransformContext | undefined, target: string): string {
+  if (!context) return ''
+  return generateDefineExposeDegradeComment(context.expose, target)
+    + generateDefineOptionsDegradeComment(context.defineOptions ?? {}, target)
+    + generateDefineSlotsDegradeComment(context.defineSlots ?? {}, target)
+    + generateWatcherDegradeComment(context.watcherEffects ?? {}, target)
+    + generateUseTemplateRefDegradeComment(context.templateRefs ?? {}, target)
+    + generateUseIdNativeComment(context.useIds ?? {}, target)
+    + generateProvideInjectDegradeComment(context.provideInject ?? {}, target)
+    + generateUnsupportedTemplateDegradeComment(context.templateUnsupported ?? {}, target)
+    + (context.scriptWarnings ?? []).map(({ message }) => `// ${message}\n`).join('')
 }
 
 /**
@@ -31,7 +49,8 @@ export interface CodeGenerationOptions {
   /** 是否启用严格模式 */
   strict: boolean
   /** 自定义模板变量 */
-  templateVars: Record<string, any>
+  templateVars: Record<string, unknown>
+  runtimeDirectory?: string
 }
 
 /**
@@ -72,17 +91,18 @@ export class CodeGenerator {
   /**
    * 生成运行时注入文件
    */
-  generateRuntimeInjection(bundleResult: BundleResult, featureUsage: Vue3FeatureUsage): GeneratedFile {
+  generateRuntimeInjection(bundleResult: BundleResult, featureUsage: Vue3FeatureUsage, hasNativeWatchers = false): GeneratedFile {
     logger.info('生成运行时注入文件...')
 
     const content = this.runtimeInjectionGenerator.generateRuntimeInjectionCode(
       bundleResult,
       featureUsage,
-      generateCodeFileHeader(this.config, this.options)
+      generateCodeFileHeader(this.config, this.options),
+      hasNativeWatchers
     )
 
     return {
-      path: 'runtime-injection.js',
+      path: this.getRuntimePath(),
       content,
       type: 'js',
       isRuntime: true
@@ -93,21 +113,24 @@ export class CodeGenerator {
   /**
    * 生成应用入口代码
    */
-  generateAppCode(appData: any): GeneratedFile {
+  generateAppCode(appData: NativeCodeSource | null | undefined): GeneratedFile {
     // 提取应用上下文（如果存在）
     const context = appData?.context
     const appOptions = context ? this.optionsGenerator.generateAppOptions(context) : '{}'
+    const hasNativeWatchers = Boolean(context?.nativeWatcherEntries)
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { initVue3Runtime, createApp } = require('./runtime-injection.js');
+const { initVue3Runtime, createApp, initializeSetupVariables, __fmpComposition${hasNativeWatchers ? ', attachNativeWatchers' : ''} } = require('./${this.getRuntimePath()}');
 
 // 应用选项
-${generateScriptDegradeComments(context?.scriptWarnings)}${generateWatcherDegradeComment(context?.watcherEffects, '应用')}const appOptions = ${appOptions};
+${generateNativeComments(context, '应用')}const appOptions = ${appOptions};
+${hasNativeWatchers ? 'attachNativeWatchers(appOptions);' : ''}
 
 // 应用实例
 App({
+  ...(appOptions._reactiveVariables${hasNativeWatchers ? ' || appOptions._createWatcherEntries' : ''} ? appOptions : {}),
   onLaunch(options) {
     try {
       // 初始化Vue3运行时（同步）
@@ -118,6 +141,7 @@ App({
 
       // 创建应用实例
       const app = createApp(appOptions);
+      initializeSetupVariables(this, appOptions._reactiveVariables);
 
       // 调用原始的onLaunch
       if (appOptions.onLaunch) {
@@ -152,7 +176,7 @@ App({
   /**
    * 生成页面代码
    */
-  generatePageCode(pageData: any, pagePath: string): GeneratedFile {
+  generatePageCode(pageData: NativeCodeSource, pagePath: string): GeneratedFile {
     // 提取上下文和小程序配置
     const context = pageData.context
     const templateResult = pageData.template
@@ -164,10 +188,10 @@ App({
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createPage } = require('${getRelativeRuntimePath(pagePath)}');
+const { createPage, __fmpComposition } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath())}');
 
 // 页面选项
-${generateUnsupportedTemplateDegradeComment(context?.templateUnsupported, '页面')}${generateScriptDegradeComments(context?.scriptWarnings)}${generateWatcherDegradeComment(context?.watcherEffects, '页面')}const pageOptions = ${pageOptions};
+${generateNativeComments(context, '页面')}const pageOptions = ${pageOptions};
 
 // 创建页面
 Page(createPage(pageOptions));
@@ -184,7 +208,7 @@ Page(createPage(pageOptions));
   /**
    * 生成组件代码
    */
-  generateComponentCode(componentData: any, componentPath: string): GeneratedFile {
+  generateComponentCode(componentData: NativeCodeSource, componentPath: string): GeneratedFile {
     // 只提取上下文，不使用小程序配置
     const context = componentData.context
     const templateResult = componentData.template
@@ -195,10 +219,10 @@ Page(createPage(pageOptions));
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createComponent } = require('${getRelativeRuntimePath(componentPath)}');
+const { createComponent, __fmpComposition } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath())}');
 
 // 组件选项
-${generateUnsupportedTemplateDegradeComment(context?.templateUnsupported, '组件')}${generateScriptDegradeComments(context?.scriptWarnings)}${generateWatcherDegradeComment(context?.watcherEffects, '组件')}const componentOptions = ${componentOptions};
+${generateNativeComments(context, '组件')}${generateUseIdCounterDeclaration(context?.useIds ?? {})}const componentOptions = ${componentOptions};
 
 // 创建组件
 Component(createComponent(componentOptions));
@@ -243,20 +267,22 @@ Component(createComponent(componentOptions));
   generateAllFiles(
     bundleResult: BundleResult,
     featureUsage: Vue3FeatureUsage,
-    appConfig: any,
-    pages: Map<string, any>,
-    components: Map<string, any>
+    appConfig: NativeCodeSource | null | undefined,
+    pages: ReadonlyMap<string, NativeCodeSource>,
+    components: ReadonlyMap<string, NativeCodeSource>
   ): GeneratedFile[] {
     const files: GeneratedFile[] = []
 
     // 生成运行时注入文件
-    files.push(this.generateRuntimeInjection(bundleResult, featureUsage))
+    const hasNativeWatchers = [appConfig, ...pages.values(), ...components.values()]
+      .some(source => source?.context?.nativeWatcherEntries)
+    files.push(this.generateRuntimeInjection(bundleResult, featureUsage, hasNativeWatchers))
 
     // 生成运行时配置文件
-    files.push(this.generateRuntimeConfig(featureUsage))
+    if (!this.options.runtimeDirectory) files.push(this.generateRuntimeConfig(featureUsage))
 
     // 生成应用文件
-    files.push(this.generateAppCode(appConfig))
+    if (!this.options.runtimeDirectory || appConfig) files.push(this.generateAppCode(appConfig))
 
     // 生成页面文件
     for (const [pagePath, pageConfig] of pages) {
@@ -270,5 +296,9 @@ Component(createComponent(componentOptions));
 
     logger.info(`生成了 ${files.length} 个文件`)
     return files
+  }
+
+  private getRuntimePath(): string {
+    return this.options.runtimeDirectory ? `${this.options.runtimeDirectory}/runtime-injection.js` : 'runtime-injection.js'
   }
 }

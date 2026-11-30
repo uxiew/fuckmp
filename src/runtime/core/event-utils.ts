@@ -2,7 +2,18 @@
  * 事件系统纯函数工具。
  */
 
+import type { RuntimeData, RuntimeInstance } from './runtime-instance.js'
 import type { EventConfig, TwoWayBinding } from './event.js'
+
+export interface RuntimeEvent {
+  detail?: unknown
+  key?: string
+  keyCode?: number
+  target?: unknown
+  currentTarget?: unknown
+  stopPropagation?: () => void
+  preventDefault?: () => void
+}
 
 const KEY_MODIFIER_MAP: Record<string, string | number> = {
   enter: 'Enter',
@@ -40,17 +51,19 @@ export function getBindingHandlerName(name: string): string {
 }
 
 /** 从小程序事件对象中提取双向绑定值。 */
-export function extractTwoWayBindingValue(event: any): any {
-  return event.detail?.value ?? event.detail
+export function extractTwoWayBindingValue(event: RuntimeEvent): unknown {
+  const { detail } = event
+  const value: unknown = detail == null ? undefined : Reflect.get(Object(detail), 'value')
+  return value ?? event.detail
 }
 
 /** 构造双向绑定 setData 更新对象。 */
-export function createBindingUpdate(property: string, value: any): Record<string, any> {
+export function createBindingUpdate(property: string, value: unknown): RuntimeData {
   return { [property]: value }
 }
 
 /** 将双向绑定值写入小程序实例。 */
-export function applyTwoWayBindingValueToInstance(instance: any, property: string, value: any): void {
+export function applyTwoWayBindingValueToInstance(instance: RuntimeInstance, property: string, value: unknown): void {
   const updateData = createBindingUpdate(property, value)
 
   if (instance.setData) {
@@ -63,7 +76,7 @@ export function applyTwoWayBindingValueToInstance(instance: any, property: strin
 }
 
 /** 应用事件修饰符，保持原事件系统的阻止规则。 */
-export function applyEventModifiers(event: any, modifiers: string[]): any {
+export function applyEventModifiers<T extends RuntimeEvent>(event: T, modifiers: string[]): T | null {
   const modifiedEvent = { ...event }
 
   for (const modifier of modifiers) {
@@ -100,7 +113,7 @@ export function applyEventModifiers(event: any, modifiers: string[]): any {
 }
 
 /** 判断键盘修饰符是否阻止当前事件。 */
-export function isKeyModifier(modifier: string, event: any): boolean {
+export function isKeyModifier(modifier: string, event: RuntimeEvent): boolean {
   if (!event.key && !event.keyCode) {
     return false
   }

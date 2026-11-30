@@ -11,8 +11,8 @@ import {
 /**
  * 缓存管理器
  */
-export class CacheManager {
-  private cache: Map<string, CacheEntry> = new Map()
+export class CacheManager<T = unknown> {
+  private cache: Map<string, CacheEntry<T>> = new Map()
   private maxSize: number
   private maxAge: number
 
@@ -24,7 +24,7 @@ export class CacheManager {
   /**
    * 获取缓存
    */
-  get(key: string): any | null {
+  get(key: string): T | null {
     const entry = this.cache.get(key)
     if (!entry) return null
 
@@ -42,7 +42,7 @@ export class CacheManager {
   /**
    * 设置缓存
    */
-  set(key: string, value: any): void {
+  set(key: string, value: T): void {
     // 检查缓存大小
     if (this.cache.size >= this.maxSize) {
       this.evictOldest()
@@ -111,8 +111,8 @@ export class CacheManager {
 /**
  * 缓存条目接口
  */
-export interface CacheEntry {
-  value: any
+export interface CacheEntry<T = unknown> {
+  value: T
   timestamp: number
   lastAccess: number
 }

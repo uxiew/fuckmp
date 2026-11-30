@@ -24,6 +24,21 @@ export function generateRefRuntimeCode(): string {
   return `
 // 创建 ref (基于 Proxy 的实现)
 function ref(value, context, name) {
+  return createRefProxy(value, context, name, false);
+}
+
+function shallowRef(value, context, name) {
+  return createRefProxy(value, context, name, true);
+}
+
+function isRefProxyTarget(value) {
+  if (!value || typeof value !== 'object' || rawObjects.has(value)) return false;
+  if (Array.isArray(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || (Object.getPrototypeOf(proto) === null && proto.constructor?.name === 'Object');
+}
+
+function createRefProxy(value, context, name, shallow) {
   const key = name || \`ref_\${Math.random().toString(36).substr(2, 9)}\`;
 
   const target = {
@@ -32,6 +47,14 @@ function ref(value, context, name) {
     _value: value,
     _context: context
   };
+
+  let rawValue = value;
+  function wrap(raw) {
+    if (shallow || !isRefProxyTarget(raw)) return raw;
+    const proxy = createReactiveDataProxy(raw, context, key, () => target._value === proxy, isRefProxyTarget);
+    return proxy;
+  }
+  target._value = wrap(value);
 
   const refProxy = new Proxy(target, {
     get(target, prop) {
@@ -42,14 +65,11 @@ function ref(value, context, name) {
     set(target, prop, newValue) {
       if (prop === 'value') {
         const oldValue = target._value;
-        if (newValue !== oldValue) {
-          target._value = newValue;
+        if (!Object.is(newValue, rawValue) && !Object.is(newValue, oldValue)) {
+          rawValue = newValue;
+          target._value = wrap(newValue);
           if (target._context && typeof target._context.setData === 'function') {
-            target._context.setData({ [target._key]: newValue });
-            // 自动触发 computed 属性重新计算
-            if (typeof target._context._updateComputed === 'function') {
-              target._context._updateComputed();
-            }
+            target._context.setData({ [target._key]: toNativeSetupData(newValue) });
           }
         }
         return true;
@@ -87,7 +107,7 @@ function ref(value, context, name) {
   });
 
   if (context && typeof context.setData === 'function') {
-    context.setData({ [key]: value });
+    context.setData({ [key]: toNativeSetupData(value) });
   }
 
   return refProxy;
@@ -101,55 +121,99 @@ function ref(value, context, name) {
 export function generateReactiveRuntimeCode(): string {
   return `
 // 创建 reactive (优化的 Proxy 实现)
-function reactive(obj, context, name) {
-  const proxyCache = new WeakMap();
-  const key = name || \`reactive_\${Math.random().toString(36).substr(2, 9)}\`;
+const reactiveArrayMutators = new Set([
+  'push', 'pop', 'splice', 'sort', 'reverse', 'shift', 'unshift', 'fill', 'copyWithin'
+]);
 
-  function createProxy(target, path = []) {
-    if (!target || typeof target !== 'object') return target;
+function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
+  canProxy = value => value && typeof value === 'object' && !(value instanceof Date)) {
+  const proxyCache = new WeakMap();
+  const rawValues = new WeakMap();
+
+  function createProxy(target, getPath = () => []) {
+    if (!canProxy(target) || rawObjects.has(target)) return target;
 
     if (proxyCache.has(target)) {
       return proxyCache.get(target);
     }
 
+    const array = Array.isArray(target);
+    const pathSegment = prop => array && /^(0|[1-9]\\d*)$/.test(prop) && Number(prop) < 4294967295
+      ? Number(prop) : prop;
+    const mutations = new Map();
+    let mutationDepth = 0;
+    let arrayChanged = false;
+    function publish(prop, value) {
+      if (!isCurrent() || typeof context?.setData !== 'function') return;
+      const path = getPath();
+      if (!path) return;
+      const segments = prop === undefined ? path : [...path, pathSegment(prop)];
+      const nativePath = segments.reduce((prefix, segment) =>
+        typeof segment === 'number' ? prefix + '[' + segment + ']' : prefix + '.' + segment, key);
+      context.setData({ [nativePath]: toNativeSetupData(value) });
+    }
+    function publishMutation(prop, value) {
+      if (mutationDepth) arrayChanged = true;
+      else if (prop === undefined || value === undefined || (array && prop === 'length')) publish(undefined, target);
+      else publish(prop, value);
+    }
+
     const proxy = new Proxy(target, {
       get(target, prop) {
         const value = target[prop];
-        if (value && typeof value === 'object' && typeof prop === 'string') {
-          return createProxy(value, [...path, prop]);
+        if (array && reactiveArrayMutators.has(prop) && typeof value === 'function') {
+          const previous = mutations.get(prop);
+          if (previous?.method === value) return previous.wrapper;
+          const wrapper = function() {
+            if (this !== proxy) return Reflect.apply(value, this, arguments);
+            mutationDepth++;
+            try {
+              return Reflect.apply(value, proxy, arguments);
+            } finally {
+              if (--mutationDepth === 0 && arrayChanged) {
+                arrayChanged = false;
+                publish(undefined, target);
+              }
+            }
+          };
+          mutations.set(prop, { method: value, wrapper });
+          return wrapper;
+        }
+        if (typeof prop === 'string' && canProxy(value)) {
+          return createProxy(value, () => {
+            const path = getPath();
+            if (!path) return null;
+            const segment = pathSegment(prop);
+            if (target[prop] === value) return [...path, segment];
+            if (typeof segment !== 'number') return null;
+            const index = Array.prototype.indexOf.call(target, value);
+            return index === -1 ? null : [...path, index];
+          });
         }
         return value;
       },
       set(target, prop, newValue) {
-        if (typeof prop === 'string') {
-          const oldValue = target[prop];
-          if (newValue !== oldValue) {
-            target[prop] = newValue;
-            if (context && typeof context.setData === 'function') {
-              const fullPath = path.length > 0
-                ? \`\${key}.\${[...path, prop].join('.')}\`
-                : \`\${key}.\${prop}\`;
-              context.setData({ [fullPath]: newValue });
-              // 自动触发 computed 属性重新计算
-              if (typeof context._updateComputed === 'function') {
-                context._updateComputed();
-              }
-            }
-          }
+        if (typeof prop !== 'string') return true;
+        const oldValue = target[prop];
+        const existed = Object.prototype.hasOwnProperty.call(target, prop);
+        const rawValue = rawValues.get(newValue) ?? newValue;
+        if (!Reflect.set(target, prop, rawValue)) return false;
+        if (!existed && nativeHasOwn(target, prop)) {
+          nativeShapeVersions.set(target, (nativeShapeVersions.get(target) || 0) + 1);
+        }
+        if (!existed || !Object.is(target[prop], oldValue)) {
+          publishMutation(prop, target[prop]);
         }
         return true;
       },
       deleteProperty(target, prop) {
-        if (prop in target) {
-          delete target[prop];
-          if (context && typeof context.setData === 'function') {
-            const fullPath = path.length > 0
-              ? \`\${key}.\${[...path, prop].join('.')}\`
-              : \`\${key}.\${prop}\`;
-            context.setData({ [fullPath]: undefined });
-          }
+        const existed = Object.prototype.hasOwnProperty.call(target, prop);
+        if (!Reflect.deleteProperty(target, prop)) return false;
+        if (existed && typeof prop === 'string') {
+          nativeShapeVersions.set(target, (nativeShapeVersions.get(target) || 0) + 1);
+          publishMutation(undefined, target);
         }
-        return Reflect.deleteProperty(target, prop);
+        return true;
       },
       ownKeys(target) {
         return Reflect.ownKeys(target);
@@ -160,13 +224,20 @@ function reactive(obj, context, name) {
     });
 
     proxyCache.set(target, proxy);
+    rawValues.set(proxy, target);
+    proxyTargets.set(proxy, target);
     return proxy;
   }
 
-  const result = createProxy(obj);
+  return createProxy(obj);
+}
+
+function reactive(obj, context, name) {
+  const key = name || \`reactive_\${Math.random().toString(36).substr(2, 9)}\`;
+  const result = createReactiveDataProxy(obj, context, key);
 
   if (context && typeof context.setData === 'function') {
-    context.setData({ [key]: obj });
+    context.setData({ [key]: toNativeSetupData(obj) });
   }
 
   return result;
@@ -179,8 +250,26 @@ function reactive(obj, context, name) {
  */
 export function generateComputedRuntimeCode(): string {
   return `
+function isFreshShallowEqualComputedValue(previous, next) {
+  if (previous === next || !previous || !next ||
+      typeof previous !== 'object' || typeof next !== 'object') return false;
+  if (Array.isArray(previous)) {
+    if (!Array.isArray(next) || previous.length !== next.length) return false;
+  } else {
+    const previousProto = Object.getPrototypeOf(previous);
+    const nextProto = Object.getPrototypeOf(next);
+    if ((previousProto !== null && previousProto !== Object.prototype) ||
+        (nextProto !== null && nextProto !== Object.prototype)) return false;
+  }
+  const keys = Object.keys(previous);
+  return keys.length === Object.keys(next).length && keys.every(key =>
+    Object.prototype.hasOwnProperty.call(next, key) && Object.is(previous[key], next[key])
+  );
+}
+
 // 创建 computed (基于 Proxy 的实现)
 function computed(getter, context, name) {
+  const setter = context?.['_setComputed_' + name];
   const key = name || \`computed_\${Math.random().toString(36).substr(2, 9)}\`;
   let _value;
   let _dirty = true;
@@ -206,10 +295,20 @@ function computed(getter, context, name) {
         if (target._dirty) {
           target._computing = true;
           try {
-            _value = target._getter.call(target._context);
+            const previous = _value;
+            const next = target._getter.call(target._context);
+            _value = isFreshShallowEqualComputedValue(previous, next) ? previous : next;
             target._dirty = false;
-            if (target._context && typeof target._context.setData === 'function') {
-              target._context.setData({ [target._key]: _value });
+
+            const instance = target._context;
+            const shouldPublish = (_value !== null && typeof _value === 'object') ||
+              (!Object.is(previous, _value) && !Object.is(instance?.data?.[target._key], _value));
+            if (instance && shouldPublish) {
+              if (typeof instance._setComputedData === 'function') {
+                instance._setComputedData({ [target._key]: _value });
+              } else if (typeof instance.setData === 'function') {
+                target._context.setData({ [target._key]: _value });
+              }
             }
           } catch (error) {
             console.error(\`计算属性 \${target._key} 计算失败:\`, error);
@@ -225,6 +324,10 @@ function computed(getter, context, name) {
     },
     set(target, prop, newValue) {
       if (prop === 'value') {
+        if (typeof setter === 'function') {
+          setter.call(context, newValue);
+          return true;
+        }
         console.warn(\`计算属性 \${target._key} 的 value 是只读的\`);
         return false;
       }
@@ -246,7 +349,7 @@ function computed(getter, context, name) {
         return {
           enumerable: true,
           configurable: true,
-          writable: false // computed value 是只读的
+          writable: typeof setter === 'function'
         };
       }
       if (prop === '_isComputed' || prop === '_key') {

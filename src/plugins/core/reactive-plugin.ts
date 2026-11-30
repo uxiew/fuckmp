@@ -5,7 +5,7 @@
 
 import { BaseTransformPlugin } from '../base/transform-plugin'
 import type { TransformResult } from '../base/transform-plugin'
-import type { ASTNode } from '../../types/ast'
+import { isAstNode, type ASTNode } from '../../types/ast-base.js'
 import type { TransformContext } from '../../types/compiler'
 
 export class ReactivePlugin extends BaseTransformPlugin {
@@ -105,9 +105,9 @@ export class ReactivePlugin extends BaseTransformPlugin {
     const getter = args[0]
     let getterCode = ''
 
-    if (getter.type === 'ArrowFunctionExpression') {
+    if (getter?.type === 'ArrowFunctionExpression') {
       getterCode = this.transformArrowFunction(getter)
-    } else if (getter.type === 'FunctionExpression') {
+    } else if (getter?.type === 'FunctionExpression') {
       getterCode = this.transformFunction(getter)
     } else {
       return this.createErrorResult('computed() 参数必须是一个函数')
@@ -123,7 +123,8 @@ export class ReactivePlugin extends BaseTransformPlugin {
   /**
    * 提取节点值
    */
-  private extractValue(node: ASTNode): any {
+  private extractValue(node: ASTNode | undefined): unknown {
+    if (!node) return null
     switch (node.type) {
       case 'Literal':
         return node.value
@@ -150,14 +151,14 @@ export class ReactivePlugin extends BaseTransformPlugin {
   /**
    * 提取对象表达式的值
    */
-  private extractObjectValue(node: ASTNode): Record<string, any> {
-    const result: Record<string, any> = {}
+  private extractObjectValue(node: ASTNode): Record<string, unknown> {
+    const result: Record<string, unknown> = {}
 
     if (node.properties) {
       for (const prop of node.properties) {
         if (prop.type === 'ObjectProperty' || prop.type === 'Property') {
           const key = this.extractPropertyKey(prop.key)
-          const value = this.extractValue(prop.value)
+          const value = this.extractValue(isAstNode(prop.value) ? prop.value : undefined)
           if (key !== null) {
             result[key] = value
           }
@@ -171,8 +172,8 @@ export class ReactivePlugin extends BaseTransformPlugin {
   /**
    * 提取数组表达式的值
    */
-  private extractArrayValue(node: ASTNode): any[] {
-    const result: any[] = []
+  private extractArrayValue(node: ASTNode): unknown[] {
+    const result: unknown[] = []
 
     if (node.elements) {
       for (const element of node.elements) {
@@ -193,7 +194,7 @@ export class ReactivePlugin extends BaseTransformPlugin {
   private extractNewExpression(node: ASTNode): string {
     const calleeName = node.callee?.name || 'Unknown'
     const args = node.arguments || []
-    const argStrings = args.map((arg: any) => {
+    const argStrings = args.map((arg) => {
       if (arg.type === 'Literal' || arg.type === 'StringLiteral') {
         return JSON.stringify(arg.value)
       }
@@ -206,11 +207,11 @@ export class ReactivePlugin extends BaseTransformPlugin {
   /**
    * 提取属性键
    */
-  private extractPropertyKey(keyNode: ASTNode): string | null {
-    if (keyNode.type === 'Identifier') {
-      return keyNode.name
+  private extractPropertyKey(keyNode: ASTNode | undefined): string | null {
+    if (keyNode?.type === 'Identifier') {
+      return keyNode.name ?? null
     }
-    if (keyNode.type === 'Literal' || keyNode.type === 'StringLiteral') {
+    if (keyNode?.type === 'Literal' || keyNode?.type === 'StringLiteral') {
       return String(keyNode.value)
     }
     return null
@@ -220,10 +221,11 @@ export class ReactivePlugin extends BaseTransformPlugin {
    * 转换箭头函数
    */
   private transformArrowFunction(node: ASTNode): string {
-    const params = node.params?.map((p: any) => p.name).join(', ') || ''
-    const body = this.transformFunctionBody(node.body)
+    const params = node.params?.map((p) => p.name).join(', ') || ''
+    const bodyNode = Array.isArray(node.body) ? undefined : node.body
+    const body = this.transformFunctionBody(bodyNode)
 
-    if (node.body?.type === 'BlockStatement') {
+    if (bodyNode?.type === 'BlockStatement') {
       return `function(${params}) ${body}`
     } else {
       return `function(${params}) { return ${body} }`
@@ -234,8 +236,8 @@ export class ReactivePlugin extends BaseTransformPlugin {
    * 转换普通函数
    */
   private transformFunction(node: ASTNode): string {
-    const params = node.params?.map((p: any) => p.name).join(', ') || ''
-    const body = this.transformFunctionBody(node.body)
+    const params = node.params?.map((p) => p.name).join(', ') || ''
+    const body = this.transformFunctionBody(Array.isArray(node.body) ? undefined : node.body)
 
     return `function(${params}) ${body}`
   }
@@ -243,7 +245,7 @@ export class ReactivePlugin extends BaseTransformPlugin {
   /**
    * 转换函数体
    */
-  private transformFunctionBody(bodyNode: ASTNode): string {
+  private transformFunctionBody(bodyNode: ASTNode | undefined): string {
     if (!bodyNode) return '{}'
 
     if (bodyNode.type === 'BlockStatement') {
@@ -259,7 +261,8 @@ export class ReactivePlugin extends BaseTransformPlugin {
   /**
    * 转换表达式
    */
-  private transformExpression(node: ASTNode): string {
+  private transformExpression(node: ASTNode | undefined): string {
+    if (!node) return '/* 未知表达式 */'
     switch (node.type) {
       case 'BinaryExpression':
         const left = this.transformExpression(node.left)
@@ -269,10 +272,10 @@ export class ReactivePlugin extends BaseTransformPlugin {
         const object = this.transformExpression(node.object)
         const property = node.computed ?
           `[${this.transformExpression(node.property)}]` :
-          `.${node.property.name}`
+          `.${node.property?.name}`
         return `${object}${property}`
       case 'Identifier':
-        return node.name
+        return node.name ?? ''
       case 'Literal':
       case 'StringLiteral':
       case 'NumericLiteral':

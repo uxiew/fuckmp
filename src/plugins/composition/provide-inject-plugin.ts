@@ -159,7 +159,7 @@ export class ProvideInjectPlugin extends BaseTransformPlugin {
   /**
    * 生成依赖注入的运行时配置
    */
-  generateRuntimeConfig(di: any): any {
+  generateRuntimeConfig(di: Parameters<typeof createDependencyInjectionRuntimeConfig>[0]) {
     return createDependencyInjectionRuntimeConfig(di)
   }
 }

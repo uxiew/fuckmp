@@ -3,6 +3,7 @@
  * 提供插槽、条件渲染、列表渲染等功能的运行时支持
  */
 
+import type { RuntimeData, RuntimeInstance } from './runtime-instance.js'
 import { logger } from '../utils/logger'
 import {
   createTemplateConfig,
@@ -10,36 +11,25 @@ import {
   renderRegisteredListTemplate,
   renderRegisteredSlotTemplate,
   registerTemplateDefinitions,
+  type RuntimeConditionalDefinition,
+  type RuntimeListDefinition,
+  type RuntimeSlotDefinition,
 } from './template-utils'
 
 /**
  * 插槽定义
  */
-export interface SlotDef {
+export interface SlotDef extends RuntimeSlotDefinition {
   name: string
-  props?: Record<string, any>
-  fallback?: any
-  content?: any
 }
 
-/**
- * 条件渲染配置
- */
-export interface ConditionalConfig {
-  condition: string | (() => boolean)
-  template: string
-  elseTemplate?: string
-}
+export type ConditionalConfig = RuntimeConditionalDefinition
+export type ListConfig = RuntimeListDefinition
 
-/**
- * 列表渲染配置
- */
-export interface ListConfig {
-  items: string | (() => any[])
-  itemName: string
-  indexName?: string
-  keyField?: string
-  template: string
+interface TemplateInstanceConfig {
+  slots?: Record<string, SlotDef>
+  conditionals?: Record<string, ConditionalConfig>
+  lists?: Record<string, ListConfig>
 }
 
 /**
@@ -57,7 +47,7 @@ export interface TemplateConfig {
  */
 export class TemplateEngine {
   private config: TemplateConfig
-  private instances: Map<any, TemplateInstance> = new Map()
+  private instances: Map<RuntimeInstance, TemplateInstance> = new Map()
   private slotRegistry: Map<string, SlotDef> = new Map()
   private initialized = false
 
@@ -80,11 +70,7 @@ export class TemplateEngine {
   /**
    * 为实例设置模板引擎
    */
-  setupInstance(instance: any, config: {
-    slots?: Record<string, SlotDef>
-    conditionals?: Record<string, ConditionalConfig>
-    lists?: Record<string, ListConfig>
-  }): void {
+  setupInstance(instance: RuntimeInstance, config: TemplateInstanceConfig): void {
     const templateInstance = new TemplateInstance(instance, config, this.config)
     this.instances.set(instance, templateInstance)
     templateInstance.setup()
@@ -107,7 +93,7 @@ export class TemplateEngine {
   /**
    * 渲染插槽
    */
-  renderSlot(instance: any, slotName: string, props?: Record<string, any>): any {
+  renderSlot(instance: RuntimeInstance, slotName: string, props?: RuntimeData): unknown {
     const templateInstance = this.instances.get(instance)
     if (templateInstance) {
       return templateInstance.renderSlot(slotName, props)
@@ -118,7 +104,7 @@ export class TemplateEngine {
   /**
    * 渲染条件模板
    */
-  renderConditional(instance: any, conditionName: string): any {
+  renderConditional(instance: RuntimeInstance, conditionName: string): unknown {
     const templateInstance = this.instances.get(instance)
     if (templateInstance) {
       return templateInstance.renderConditional(conditionName)
@@ -129,7 +115,7 @@ export class TemplateEngine {
   /**
    * 渲染列表模板
    */
-  renderList(instance: any, listName: string): any {
+  renderList(instance: RuntimeInstance, listName: string): unknown[] | null {
     const templateInstance = this.instances.get(instance)
     if (templateInstance) {
       return templateInstance.renderList(listName)
@@ -140,7 +126,7 @@ export class TemplateEngine {
   /**
    * 清理实例
    */
-  cleanupInstance(instance: any): void {
+  cleanupInstance(instance: RuntimeInstance): void {
     const templateInstance = this.instances.get(instance)
     if (templateInstance) {
       templateInstance.cleanup()
@@ -172,14 +158,14 @@ export class TemplateEngine {
  * 模板实例
  */
 class TemplateInstance {
-  private instance: any
-  private config: any
+  private instance: RuntimeInstance
+  private config: TemplateInstanceConfig
   private templateConfig: TemplateConfig
   private slots: Map<string, SlotDef> = new Map()
   private conditionals: Map<string, ConditionalConfig> = new Map()
   private lists: Map<string, ListConfig> = new Map()
 
-  constructor(instance: any, config: any, templateConfig: TemplateConfig) {
+  constructor(instance: RuntimeInstance, config: TemplateInstanceConfig, templateConfig: TemplateConfig) {
     this.instance = instance
     this.config = config
     this.templateConfig = templateConfig
@@ -203,7 +189,7 @@ class TemplateInstance {
     registerTemplateDefinitions(this.slots, this.config.slots)
 
     // 添加插槽渲染方法到实例
-    this.instance._renderSlot = (name: string, props?: Record<string, any>) => {
+    this.instance._renderSlot = (name: string, props?: RuntimeData) => {
       return this.renderSlot(name, props)
     }
   }
@@ -239,7 +225,7 @@ class TemplateInstance {
   /**
    * 渲染插槽
    */
-  renderSlot(name: string, props?: Record<string, any>): any {
+  renderSlot(name: string, props?: RuntimeData): unknown {
     return renderRegisteredSlotTemplate(
       this.slots,
       name,
@@ -252,7 +238,7 @@ class TemplateInstance {
   /**
    * 渲染条件模板
    */
-  renderConditional(name: string): any {
+  renderConditional(name: string): unknown {
     return renderRegisteredConditionalTemplate(
       this.conditionals,
       name,
@@ -264,7 +250,7 @@ class TemplateInstance {
   /**
    * 渲染列表模板
    */
-  renderList(name: string): any {
+  renderList(name: string): unknown[] | null {
     return renderRegisteredListTemplate(
       this.lists,
       name,

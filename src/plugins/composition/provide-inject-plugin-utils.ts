@@ -2,7 +2,12 @@
  * provide/inject 插件纯函数工具。
  */
 
-import type { ASTNode } from '../../types/ast'
+import { isAstNode, type ASTNode } from '../../types/ast-base.js'
+
+interface DependencyInjectionConfig {
+  providers?: Record<string, { value: unknown; reactive: boolean }>
+  injectors?: Record<string, { key: string; defaultValue: unknown; required: boolean }>
+}
 
 /**
  * 判断节点是否为 provide/inject 调用。
@@ -10,26 +15,26 @@ import type { ASTNode } from '../../types/ast'
 export function isProvideInjectCall(node: ASTNode): boolean {
   return node.type === 'CallExpression' &&
     node.callee?.type === 'Identifier' &&
-    ['provide', 'inject'].includes(node.callee.name)
+    ['provide', 'inject'].includes(node.callee.name ?? '')
 }
 
 /**
  * 提取 provide/inject 的 key。
  */
-export function extractProvideInjectKey(keyNode: ASTNode): string | null {
-  if (keyNode.type === 'StringLiteral') {
-    return keyNode.value
+export function extractProvideInjectKey(keyNode: ASTNode | undefined): string | null {
+  if (keyNode?.type === 'StringLiteral') {
+    return typeof keyNode.value === 'string' ? keyNode.value : null
   }
 
-  if (keyNode.type === 'Identifier') {
-    return keyNode.name
+  if (keyNode?.type === 'Identifier') {
+    return keyNode.name ?? null
   }
 
-  if (keyNode.type === 'CallExpression' &&
+  if (keyNode?.type === 'CallExpression' &&
     keyNode.callee?.type === 'Identifier' &&
     keyNode.callee.name === 'Symbol') {
     const args = keyNode.arguments || []
-    if (args.length > 0 && args[0].type === 'StringLiteral') {
+    if (args[0]?.type === 'StringLiteral') {
       return `Symbol(${args[0].value})`
     }
     return 'Symbol()'
@@ -41,7 +46,8 @@ export function extractProvideInjectKey(keyNode: ASTNode): string | null {
 /**
  * 提取 provide/inject 的值。
  */
-export function extractProvideInjectValue(valueNode: ASTNode): any {
+export function extractProvideInjectValue(valueNode: ASTNode | undefined): unknown {
+  if (!valueNode) return null
   switch (valueNode.type) {
     case 'StringLiteral':
     case 'NumericLiteral':
@@ -68,9 +74,9 @@ export function extractProvideInjectValue(valueNode: ASTNode): any {
 /**
  * 提取 inject 的 required 标志。
  */
-export function extractProvideInjectRequired(requiredNode: ASTNode): boolean {
-  if (requiredNode.type === 'BooleanLiteral') {
-    return requiredNode.value
+export function extractProvideInjectRequired(requiredNode: ASTNode | undefined): boolean {
+  if (requiredNode?.type === 'BooleanLiteral') {
+    return requiredNode.value === true
   }
   return false
 }
@@ -78,7 +84,7 @@ export function extractProvideInjectRequired(requiredNode: ASTNode): boolean {
 /**
  * 判断提取后的 provide 值是否为响应式表达式字符串。
  */
-export function isProvideInjectReactiveValue(value: any): boolean {
+export function isProvideInjectReactiveValue(value: unknown): boolean {
   return typeof value === 'string' &&
     (value.includes('reactive(') ||
       value.includes('ref(') ||
@@ -88,14 +94,14 @@ export function isProvideInjectReactiveValue(value: any): boolean {
 /**
  * 生成 provide 运行时代码。
  */
-export function generateProvideRuntimeCode(key: string, value: any): string {
+export function generateProvideRuntimeCode(key: string, value: unknown): string {
   return `this._provide('${key}', ${JSON.stringify(value)})`
 }
 
 /**
  * 生成 inject 运行时代码。
  */
-export function generateInjectRuntimeCode(key: string, variableName: string, defaultValue?: any): string {
+export function generateInjectRuntimeCode(key: string, variableName: string, defaultValue?: unknown): string {
   const defaultValueStr = defaultValue !== undefined ? JSON.stringify(defaultValue) : 'undefined'
   return `this.data.${variableName} = this._inject('${key}', ${defaultValueStr})`
 }
@@ -116,19 +122,17 @@ export function generateInjectVariableName(key: string): string {
 /**
  * 生成依赖注入 runtime 配置。
  */
-export function createDependencyInjectionRuntimeConfig(di: any): any {
+export function createDependencyInjectionRuntimeConfig(di: DependencyInjectionConfig) {
   return {
     type: 'dependency-injection',
-    providers: Object.entries(di.providers || {}).map(([key, config]) => {
-      const provider = config as { value: any; reactive: boolean }
+    providers: Object.entries(di.providers || {}).map(([key, provider]) => {
       return {
         key,
         value: provider.value,
         reactive: provider.reactive
       }
     }),
-    injectors: Object.entries(di.injectors || {}).map(([varName, config]) => {
-      const injector = config as { key: string; defaultValue: any; required: boolean }
+    injectors: Object.entries(di.injectors || {}).map(([varName, injector]) => {
       return {
         variableName: varName,
         key: injector.key,
@@ -145,24 +149,24 @@ export function createDependencyInjectionRuntimeConfig(di: any): any {
 function isReactiveApiCall(node: ASTNode, apiName: string): boolean {
   return node.type === 'CallExpression' &&
     node.callee?.type === 'Identifier' &&
-    ['ref', 'reactive', 'computed', 'watch', 'watchEffect'].includes(node.callee?.name) &&
+    ['ref', 'reactive', 'computed', 'watch', 'watchEffect'].includes(node.callee.name ?? '') &&
     (apiName === 'any' || node.callee?.name === apiName)
 }
 
 /**
  * 提取响应式 API 的静态值。
  */
-function extractReactiveValue(node: ASTNode): any {
+function extractReactiveValue(node: ASTNode): unknown {
   const calleeName = node.callee?.name
   const args = node.arguments || []
 
   switch (calleeName) {
     case 'ref':
-      return args.length > 0 ? extractProvideInjectValue(args[0]) : null
+      return args[0] ? extractProvideInjectValue(args[0]) : null
     case 'reactive':
-      return args.length > 0 ? extractProvideInjectValue(args[0]) : {}
+      return args[0] ? extractProvideInjectValue(args[0]) : {}
     case 'computed':
-      return args.length > 0 ? generateCallExpression(args[0]) : null
+      return args[0] ? generateCallExpression(args[0]) : null
     default:
       return null
   }
@@ -171,14 +175,14 @@ function extractReactiveValue(node: ASTNode): any {
 /**
  * 提取对象表达式的静态值。
  */
-function extractObjectValue(node: ASTNode): Record<string, any> {
-  const result: Record<string, any> = {}
+function extractObjectValue(node: ASTNode): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
 
   if (node.properties) {
     for (const prop of node.properties) {
       if (prop.type === 'ObjectProperty' || prop.type === 'Property') {
         const key = extractPropertyKey(prop.key)
-        const value = extractProvideInjectValue(prop.value)
+        const value = extractProvideInjectValue(isAstNode(prop.value) ? prop.value : undefined)
         if (key !== null) {
           result[key] = value
         }
@@ -192,8 +196,8 @@ function extractObjectValue(node: ASTNode): Record<string, any> {
 /**
  * 提取数组表达式的静态值。
  */
-function extractArrayValue(node: ASTNode): any[] {
-  const result: any[] = []
+function extractArrayValue(node: ASTNode): unknown[] {
+  const result: unknown[] = []
 
   if (node.elements) {
     for (const element of node.elements) {
@@ -211,12 +215,12 @@ function extractArrayValue(node: ASTNode): any[] {
 /**
  * 提取对象属性 key。
  */
-function extractPropertyKey(keyNode: ASTNode): string | null {
-  if (keyNode.type === 'Identifier') {
-    return keyNode.name
+function extractPropertyKey(keyNode: ASTNode | undefined): string | null {
+  if (keyNode?.type === 'Identifier') {
+    return keyNode.name ?? null
   }
-  if (keyNode.type === 'StringLiteral') {
-    return keyNode.value
+  if (keyNode?.type === 'StringLiteral') {
+    return typeof keyNode.value === 'string' ? keyNode.value : null
   }
   return null
 }

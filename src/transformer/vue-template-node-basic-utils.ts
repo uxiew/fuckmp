@@ -108,36 +108,32 @@ function isStaticDatasetLiteral(value: string): boolean {
 export function transformVueTemplateComponentVModel(
   expression: string,
   result: TemplateTransformResult,
-  modelArg?: string
+  modelArg?: string,
+  handlerName = `_handleUpdate_${expression.replace(/\./g, '_')}`
 ): string[] {
   const propName = modelArg || 'modelValue'
-  const attrName = propName === 'modelValue' ? 'model-value' : toKebabCase(propName)
   const updateEvent = propName === 'modelValue' ? 'update:modelValue' : `update:${propName}`
-  const handlerName = `_handleUpdate_${expression.replace(/\./g, '_')}`
-
   result.eventHandlers.set(handlerName, handlerName)
 
   return [
-    `${attrName}="{{${expression}}}"`,
+    renderVueTemplateComponentModelValue(expression, modelArg),
     `bind:${updateEvent}="${handlerName}"`
   ]
+}
+
+export function renderVueTemplateComponentModelValue(expression: string, modelArg?: string): string {
+  return `${toKebabCase(modelArg || 'modelValue')}="{{${expression}}}"`
 }
 
 /**
  * 判断标签是否需要走自定义组件 v-model 转换。
  */
+export const nativeChangeModelTags: ReadonlySet<string> = new Set([
+  'radio-group', 'checkbox-group', 'picker', 'switch', 'slider'
+])
+
 export function isCustomComponentTag(tagName?: string): boolean {
-  if (!tagName) return false
-  const nativeModelTags = new Set([
-    'input',
-    'textarea',
-    'radio-group',
-    'checkbox-group',
-    'picker',
-    'switch',
-    'slider'
-  ])
-  if (nativeModelTags.has(tagName)) return false
+  if (!tagName || nativeChangeModelTags.has(tagName)) return false
   return /^[A-Z]/.test(tagName) || tagName.includes('-')
 }
 

@@ -2,7 +2,7 @@
  * Enhanced template transformer rendering helpers.
  */
 
-import { HTMLElement, TextNode } from 'node-html-parser'
+import { HTMLElement, TextNode, type Node } from 'node-html-parser'
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 
@@ -52,7 +52,7 @@ const SELF_CLOSING_TAGS = [
  * 转换 enhanced template AST 节点。
  */
 export function transformEnhancedTemplateNode(
-  node: any,
+  node: Node,
   result: TemplateTransformResult,
   context: TransformContext
 ): string {
@@ -68,7 +68,7 @@ export function transformEnhancedTemplateNode(
 
   if (node.childNodes && node.childNodes.length > 0) {
     return node.childNodes
-      .map((child: any) => transformEnhancedTemplateNode(child, result, context))
+      .map(child => transformEnhancedTemplateNode(child, result, context))
       .join('')
   }
 
@@ -93,7 +93,7 @@ export function transformEnhancedTemplateElementNode(
   const tagName = transformEnhancedTemplateTagName(getEnhancedTemplateTagName(node))
   const attributes = transformEnhancedTemplateAttributes(node)
   const children = node.childNodes
-    .map((child: any) => transformEnhancedTemplateNode(child, result, context))
+    .map(child => transformEnhancedTemplateNode(child, result, context))
     .join('')
 
   if (SELF_CLOSING_TAGS.includes(tagName) && !children.trim()) {

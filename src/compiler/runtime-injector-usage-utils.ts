@@ -51,11 +51,28 @@ export function createEmptyFeatureUsage(): Vue3FeatureUsage {
  */
 export function analyzeFeatureUsageFromContent(content: string, usage: Vue3FeatureUsage): void {
   // 分析响应式API
-  if (content.includes('ref(')) usage.reactivity.ref = true
+  if (content.includes('ref(') || content.includes('shallowRef(')) usage.reactivity.ref = true
   if (content.includes('reactive(')) usage.reactivity.reactive = true
-  if (content.includes('computed(')) usage.reactivity.computed = true
+  if (
+    content.includes('computed(') ||
+    content.includes('toRef(') ||
+    content.includes('toRefs(') ||
+    content.includes('readonly(') ||
+    content.includes('inject(')
+  ) {
+    usage.reactivity.computed = true
+  }
+  if (/\buse[A-Z]\w*\s*\(/.test(content) && !/^\s*$/.test(content)) {
+    // 跨文件本地 composable 静态展开后可能引入 ref/reactive/computed
+    if (/from\s+['"]\./.test(content)) {
+      usage.reactivity.ref = true
+      usage.reactivity.computed = true
+    }
+  }
   if (content.includes('watch(')) usage.reactivity.watch = true
-  if (content.includes('watchEffect(')) usage.reactivity.watchEffect = true
+  if (content.includes('watchEffect(') || content.includes('watchPostEffect(') || content.includes('watchSyncEffect(')) {
+    usage.reactivity.watchEffect = true
+  }
 
   // 分析组合式API
   if (content.includes('<script setup>') || content.includes('<script lang="ts" setup>')) {

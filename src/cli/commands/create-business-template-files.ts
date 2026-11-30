@@ -40,7 +40,7 @@ export const store = reactive({
  * 创建请求工具
  */
 function createRequest(): string {
-  return `export function request(url: string, options: any = {}) {
+  return `export function request(url: string, options: Omit<Parameters<typeof wx.request>[0], 'url' | 'success' | 'fail'> = {}) {
   return new Promise((resolve, reject) => {
     wx.request({
       url,

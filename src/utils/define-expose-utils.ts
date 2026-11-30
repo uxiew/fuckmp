@@ -2,13 +2,21 @@
  * defineExpose 原生目标降级工具。
  */
 
+export type DefineExposeDegradeRecord = {
+  unsupported: true
+  strategy: 'degraded'
+  target: 'miniprogram-native'
+  keys: string[]
+  reason: string
+}
+
 const DEFINE_EXPOSE_DEGRADE_REASON =
   'defineExpose relies on Vue public instance/template refs; native WeChat Mini Program output has no reliable equivalent.'
 
 /**
  * 创建 defineExpose 降级记录。
  */
-export function createDefineExposeDegradeRecord(exposeArg: any, previousKeys: string[] = []): Record<string, any> {
+export function createDefineExposeDegradeRecord(exposeArg: unknown, previousKeys: string[] = []): DefineExposeDegradeRecord {
   const keys = Array.from(new Set([...previousKeys, ...extractExposeKeys(exposeArg)]))
 
   return {
@@ -23,7 +31,7 @@ export function createDefineExposeDegradeRecord(exposeArg: any, previousKeys: st
 /**
  * 生成 defineExpose 在原生目标下的降级注释。
  */
-export function generateDefineExposeDegradeComment(expose: Record<string, any>, targetLabel: string): string {
+export function generateDefineExposeDegradeComment(expose: Record<string, unknown>, targetLabel: string): string {
   if (!expose?.unsupported) {
     return ''
   }
@@ -41,7 +49,7 @@ export function generateDefineExposeDegradeComment(expose: Record<string, any>, 
 /**
  * 提取 defineExpose({ key }) 的公开键名，仅用于降级记录。
  */
-function extractExposeKeys(exposeArg: any): string[] {
+function extractExposeKeys(exposeArg: unknown): string[] {
   if (!exposeArg || typeof exposeArg !== 'object' || Array.isArray(exposeArg)) {
     return []
   }

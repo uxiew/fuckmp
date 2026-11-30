@@ -1,6 +1,8 @@
 import * as t from '@babel/types'
 
-type StaticValue = null | string | number | boolean | StaticValue[] | { [key: string]: StaticValue }
+import type { SetupStaticValue } from '@/types/compiler.js'
+
+export type StaticValue = SetupStaticValue
 
 export function readStaticScriptValue(node: t.Node | null | undefined): StaticValue | undefined {
   if (t.isNullLiteral(node)) return null
@@ -37,7 +39,7 @@ export function readStaticScriptValue(node: t.Node | null | undefined): StaticVa
   return undefined
 }
 
-export function getStaticPropertyKey(node: t.ObjectProperty): string | undefined {
+export function getStaticPropertyKey(node: t.ObjectProperty | t.ObjectMethod): string | undefined {
   const { key, computed } = node
   if (t.isStringLiteral(key) || t.isNumericLiteral(key)) return String(key.value)
   if (!computed && t.isIdentifier(key)) return key.name

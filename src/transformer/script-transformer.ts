@@ -7,25 +7,29 @@ import {
   logger
 } from '@/utils/index.js'
 import type { PathResolver } from '@/utils/index.js'
-import type { TransformContext, MacroHandler } from '@/types/index.js'
+import type { TransformContext } from '@/types/index.js'
+import type { VariableInfo } from '@/parser/script-parser.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import {
   definePropsHandler,
   defineEmitsHandler,
   refHandler,
   reactiveHandler,
-  computedHandler,
   createLifecycleHandler
 } from './macro-handlers/index.js'
 import { applyPropAccessMappingsToScript, hasPropAccessMappings, registerPropNamespace } from './prop-access-mapping.js'
-import { parseScriptInitValue } from './script-value-utils.js'
+import { parseScriptInitValue, readInitializerRecord, readInitializerString } from './script-value-utils.js'
 import {
   applyDefineSlotsVariable,
   applyInjectVariable,
   applyUseIdVariable,
   applyUseTemplateRefVariable,
 } from './script-native-boundary-utils.js'
-import { processScriptMacros } from './script-macro-processing-utils.js'
+import { applyNativeProvideInject } from './script-provide-inject-transformer.js'
+import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
+import { applyNativeWatchers } from './script-watcher-transformer.js'
+import { applyComputedDependencies } from './script-computed-dependencies.js'
+import { processScriptMacros, type ScriptMacroHandler } from './script-macro-processing-utils.js'
 import {
   applyDefineModelVariable,
   applyDefinePropsDestructureVariable,
@@ -44,7 +48,7 @@ export interface ScriptTransformResult {
   /** 生成的 JavaScript 代码 */
   js: string
   /** 组件配置 JSON */
-  json: Record<string, any>
+  json: Record<string, unknown>
   /** 转换上下文 */
   context: TransformContext
 }
@@ -53,7 +57,7 @@ export interface ScriptTransformResult {
  * Script 转换器类
  */
 export class ScriptTransformer {
-  private macroHandlers: Map<string, MacroHandler>
+  private macroHandlers: Map<string, ScriptMacroHandler>
   private pathResolver: PathResolver | null = null
 
   constructor() {
@@ -79,7 +83,6 @@ export class ScriptTransformer {
     // 响应式 API
     this.macroHandlers.set('ref', refHandler)
     this.macroHandlers.set('reactive', reactiveHandler)
-    this.macroHandlers.set('computed', computedHandler)
 
     // 生命周期钩子
     const lifecycleHooks = [
@@ -106,6 +109,7 @@ export class ScriptTransformer {
 
       // 初始化转换上下文
       const context = createScriptTransformContext(filename, isPage)
+      if (parseResult.setupInitializers) context.setupInitializers = parseResult.setupInitializers
 
       // 处理导入
       this.processImports(parseResult, context)
@@ -115,11 +119,27 @@ export class ScriptTransformer {
 
       // 处理变量声明
       this.processVariables(parseResult, context)
+      const reservedProp = Object.keys(context.props).find(name => name.replace(/-/g, '').toLowerCase() === NATIVE_INJECT_PROPERTY.toLowerCase())
+      if (reservedProp) {
+        const location = (parseResult.macros.get('defineProps') ?? parseResult.macros.get('defineModel'))?.[0]?.location
+        throw new Error(`${filename}:${location ?? '?'}: 属性 ${reservedProp} 是保留的 provide/inject 属性`)
+      }
       if (!parseResult.nativeMacroReferencesLowered) this.processLifecyclePropAliases(context)
 
       // 处理函数声明
       this.processFunctions(parseResult, context)
       if (!parseResult.nativeMacroReferencesLowered) this.processMethodPropAliases(context)
+
+      // 处理静态父子组件范围的 provide / inject 原生映射
+      if (parseResult.nativeProvides?.length || parseResult.nativeInjects?.length) {
+        applyNativeProvideInject(parseResult.nativeProvides, parseResult.nativeInjects, context)
+      }
+
+      // 处理原生映射的 watch / watchEffect / onWatcherCleanup
+      if (parseResult.nativeWatchers?.length) {
+        applyNativeWatchers(parseResult.nativeWatchers, context)
+      }
+      applyComputedDependencies(context, parseResult.variables)
 
       // 生成代码
       const result = this.generateCode(context)
@@ -147,13 +167,27 @@ export class ScriptTransformer {
     const handledMacros = processScriptMacros(parseResult, context, this.macroHandlers, (macroName, error) => {
       logger.error(`宏处理失败: ${macroName}`, error as Error)
     })
+    const warnings: Array<{ message: string; line?: number }> = []
     if (parseResult.setupStatements?.length) {
-      context.scriptWarnings = parseResult.setupStatements.flatMap(({ description, macroName, line }) =>
-        macroName && handledMacros.has(macroName) ? [] : [{
-          message: `脚本降级: 已省略不支持的顶层语句 ${description}`,
-          ...(line !== undefined && { line })
-        }]
+      warnings.push(
+        ...parseResult.setupStatements.flatMap(({ description, macroName, line }) =>
+          macroName && handledMacros.has(macroName) ? [] : [{
+            message: `脚本降级: 已省略不支持的顶层语句 ${description}`,
+            ...(line !== undefined && { line })
+          }]
+        )
       )
+    }
+    if (parseResult.compositionWarnings?.length) {
+      warnings.push(
+        ...parseResult.compositionWarnings.map(({ api, message, line }) => ({
+          message: `Composition API 降级 (${api}): ${message}`,
+          ...(line !== undefined && { line })
+        }))
+      )
+    }
+    if (warnings.length > 0) {
+      context.scriptWarnings = [...(context.scriptWarnings || []), ...warnings]
     }
   }
 
@@ -166,10 +200,18 @@ export class ScriptTransformer {
     }
 
     parseResult.variables.forEach((variable, name) => {
+      const initializer = context.setupInitializers?.get(name)
+      if (initializer?.kind === 'unsupported') {
+        (context.scriptWarnings ??= []).push({
+          message: `脚本降级: 已省略变量 ${name} 的初始化：${initializer.reason}`,
+          ...(initializer.line !== undefined && { line: initializer.line })
+        })
+        return
+      }
       if (variable.macroType === 'defineModel') {
         applyDefineModelVariable(variable, context)
       } else if (variable.macroType === 'defineProps') {
-        registerPropNamespace(context, variable.init?.variable || variable.name)
+        registerPropNamespace(context, readInitializerString(readInitializerRecord(variable.init).variable) || variable.name)
       } else if (variable.macroType === 'defineEmits') {
         // defineEmits 已在宏处理阶段写入 context.emits；这里仅擦除 setup 变量。
       } else if (variable.macroType === 'withDefaults') {
@@ -184,13 +226,20 @@ export class ScriptTransformer {
         applyUseIdVariable(variable, context)
       } else if (variable.macroType === 'inject') {
         applyInjectVariable(variable, context)
+      } else if (variable.macroType === 'unsupportedCompositionApi') {
+        // 已在 compositionWarnings 中输出显式降级提示，不进入原生 data。
       } else if (variable.isReactive) {
         // 响应式变量
         if (variable.macroType === 'computed') {
           // 计算属性 - 转换 getter 中的响应式变量访问
           const getter = transformComputedGetter(variable.init || 'return null', parseResult, context)
           context.computed[name] = {
-            getter
+            getter,
+            ...(variable.computedSetter !== undefined && { setter: variable.computedSetter })
+          }
+          if (variable.computedWarning) {
+            const warnings = context.scriptWarnings ??= []
+            warnings.push({ message: variable.computedWarning, ...(variable.line !== undefined && { line: variable.line }) })
           }
           // 保存响应式变量信息
           context.reactiveVariables!.set(name, {
@@ -200,12 +249,15 @@ export class ScriptTransformer {
           })
         } else {
           // ref/reactive 变量 - 确保保持原始数据类型
-          const initialValue = variable.literalStringInitializer ?? parseScriptInitValue(variable.init)
-          context.data[name] = initialValue
+          const initialValue = initializer?.kind === 'static' ? initializer.value :
+            initializer?.kind === 'deferred' ? undefined :
+            variable.literalStringInitializer ?? parseScriptInitValue(variable.init)
+          if (initializer?.kind !== 'deferred') context.data[name] = initialValue
           // 保存响应式变量信息
           context.reactiveVariables!.set(name, {
             name,
             type: variable.macroType as 'ref' | 'reactive',
+            ...(variable.shallowRef && { shallowRef: true }),
             initialValue
           })
         }
@@ -214,7 +266,11 @@ export class ScriptTransformer {
         const initValue = variable.init
 
         // 检查是否为函数（包括箭头函数）
-        if (variable.literalStringInitializer !== undefined) {
+        if (initializer?.kind === 'static') {
+          context.data[name] = initializer.value
+        } else if (initializer?.kind === 'deferred') {
+          return
+        } else if (variable.literalStringInitializer !== undefined) {
           context.data[name] = variable.literalStringInitializer
         } else if (isFunctionInitializer(initValue)) {
           // 函数类型，直接使用原始字符串，运行时库会处理响应式变量
@@ -230,11 +286,11 @@ export class ScriptTransformer {
   /**
    * 将 withDefaults 的默认值合并到 defineProps 生成的 properties。
    */
-  private processWithDefaultsVariable(variable: any, context: TransformContext): void {
-    const defaults = variable.init?.defaults || {}
+  private processWithDefaultsVariable(variable: VariableInfo, context: TransformContext): void {
+    const defaults = readInitializerRecord(variable.init).defaults
 
     registerPropNamespace(context, variable.name)
-    mergePropDefaults(defaults, context)
+    mergePropDefaults(readInitializerRecord(defaults), context)
   }
 
   /**
@@ -272,7 +328,7 @@ export class ScriptTransformer {
     }
 
     Object.values(context.methods).forEach(method => {
-      if (method && typeof method === 'object' && typeof method.body === 'string') {
+      if (method && typeof method === 'object' && 'body' in method && typeof method.body === 'string') {
         method.body = applyPropAccessMappingsToScript(method.body, context)
       }
     })

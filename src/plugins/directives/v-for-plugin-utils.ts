@@ -17,7 +17,7 @@ export interface VForExpressionConfig {
 /**
  * 解析 Vue `v-for` 字符串表达式。
  */
-export function parseVForExpression(expression: ASTNode): VForExpressionConfig | null {
+export function parseVForExpression(expression: ASTNode | undefined): VForExpressionConfig | null {
   if (!expression || expression.type !== 'StringLiteral') {
     return null
   }
@@ -81,7 +81,7 @@ export function generateWxForCode(forConfig: VForExpressionConfig): string {
 /**
  * 生成列表渲染的运行时配置。
  */
-export function generateVForRuntimeConfig(lists: Record<string, any>): any {
+export function generateVForRuntimeConfig(lists: Record<string, Partial<VForExpressionConfig> & { template?: string }>) {
   return {
     type: 'list',
     lists: Object.entries(lists).map(([key, config]) => ({

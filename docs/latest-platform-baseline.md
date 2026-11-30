@@ -49,9 +49,11 @@
 | `defineSlots` | 类型宏擦除 / 明确降级 | 当前不暴露 Vue slots 对象桥接；产物输出降级注释并擦除 `defineSlots()` 变量，不生成运行时桥接 | `tests/e2e/define-slots-degrade.test.ts` |
 | 基础 slots / named slots | 已原生映射 | `<slot>` 与 `<slot name=...>` 保留为微信原生 slot；生成的 JS 在 `Component()` 选项中启用 `options.multipleSlots`，组件 JSON 保留 `styleIsolation: 'apply-shared'` | `tests/e2e/slots-provide-inject-boundary.test.ts` |
 | scoped slots / dynamic slots | 明确降级 / 不宣称支持 | Vue slot props 分发和动态 slot 名依赖 Vue slots 语义；产物输出降级注释，不生成 scoped/dynamic slots runtime 或 template runtime | `tests/e2e/unsupported-template-boundary.test.ts` |
-| `provide` / `inject` | 明确降级 | Vue 依赖注入依赖组件/app 实例树；产物输出降级注释，不生成 DI runtime 桥接，不让 `inject()` 落入 data | `tests/e2e/slots-provide-inject-boundary.test.ts` |
+| `provide` / `inject` | 静态父子原生映射 / 动态形态明确降级 | 静态字符串或本地常量 Symbol（包括相对路径导入）；只向需要注入的组件链写入 `fmp-inject`，函数通过实例令牌传递；无提供方时使用声明的默认值，`true` 标记的工厂每实例只执行一次；动态键与插槽边界报告文件和行号 | `tests/e2e/slots-provide-inject-boundary.test.ts`、`tests/e2e/composition-api-native.test.ts` |
 | `Transition` / `KeepAlive` | 明确降级 / 不宣称支持 | Vue 过渡状态机与组件缓存状态依赖 Vue runtime；产物输出降级注释，不生成 transition/keep-alive runtime | `tests/e2e/unsupported-template-boundary.test.ts` |
-| `watch` / `watchEffect` / `onWatcherCleanup` | 明确降级 | Vue watcher 副作用调度与 Vue 3.5 watcher cleanup 依赖 Vue runtime；产物输出降级注释，不生成 watcher runtime 桥接 | `tests/e2e/watcher-degrade.test.ts` |
+| `watch` / `watchEffect` / `onWatcherCleanup` | 原生映射 / 不可追踪形态明确降级 | 可静态追踪的 `watch`（`ref`/`reactive`/getter/多源数组、`immediate`/`deep`/`once`）、`watchEffect`/`watchPostEffect`/`watchSyncEffect` 与 `onWatcherCleanup` 映射为 `setData` 后依赖比较、组件 props 原生 `observers`、`stop()` 句柄及 `onUnload`/`detached` 自动清理；动态源、动态 options 或无静态依赖形态保持显式降级与 warning | `tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts` |
+| 响应式工具 API（`shallowRef`/`triggerRef`/`toRef`/`toRefs`/`readonly`/`shallowReadonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 原生映射 / 不支持 API 明确降级 | 浅 ref 深层修改可用 `triggerRef` 主动刷新；只读视图阻止写入并警告；原始对象工具保留 JavaScript 身份；`customRef`、`shallowReactive` 等无法等价映射的调用报告文件和行号 | `tests/e2e/composition-api-native.test.ts` |
+| 本地 composable 模块（同 SFC + 跨文件相对路径） | 静态展开 | 支持同 SFC 与相对路径本地 `.ts`/`.js` 模块导出的静态状态、同步方法和函数体顶层的 `watch`/`watchEffect` 注册；第三方包或动态实现显式报错 | `tests/e2e/composition-api-native.test.ts`、`tests/e2e/native-script-contract.test.ts` |
 | `useId` | 已原生映射 | 非 SSR 微信原生目标下编译为稳定 `data` id；组件实例在 `attached` 中追加实例级唯一后缀，不生成 ID runtime 模块 | `tests/e2e/use-id-native.test.ts` |
 | `useTemplateRef` | 明确降级 | 微信原生目标无 Vue template ref / DOM 或组件实例等价桥接；产物输出降级注释和 template refs，不生成运行时代理 | `tests/e2e/use-template-ref-degrade.test.ts` |
 
@@ -74,13 +76,14 @@
 6. 已完成：`defineOptions` 在微信原生目标下明确降级。
 7. 已完成：`defineSlots` 在微信原生目标下类型宏擦除 / 明确降级。
 8. 已完成：基础 slots / named slots 原生映射，scoped/dynamic slots 明确降级。
-9. 已完成：`provide/inject` 明确降级。
+9. 已完成：`provide/inject` 的选择性原生透传，以及静态 Symbol、函数值和无提供方时的默认值；动态键仍显式降级。
 10. 已完成：`Transition` / `KeepAlive` 在微信原生目标下明确降级。
-11. 已完成：`watch/watchEffect` / `onWatcherCleanup` 在微信原生目标下明确降级。
+11. 已完成：`watch/watchEffect/watchPostEffect/watchSyncEffect` 与 `onWatcherCleanup` 在可静态追踪范围内原生映射为 `setData` 依赖比较 + `observers` + `onUnload`/`detached` 清理（不可静态追踪形态保持显式降级）。
 12. 已完成：Vue 3.5 `useId` 在微信原生目标下原生稳定 ID 映射。
 13. 已完成：Vue 3.5 `useTemplateRef` 在微信原生目标下明确降级。
+14. 已完成：跨文件本地 composable 及其 watcher 静态展开，以及浅 ref、手动触发、深浅只读和原始对象工具的原生映射。不支持的组合式 API 保持显式编译警告。
 
-补充约束：不得用旧版页面内联 `watch` 轮询 helper 代替 Vue 3.5 语义；除非真实实现 Vue watcher 调度与 cleanup 语义，否则 `watch/watchEffect/onWatcherCleanup` 不得进入 thin runtime 白名单。
+补充约束：不得恢复旧版 `setInterval` 轮询式 `watch` helper，也不得引入完整 Vue 响应式运行时；`runtime-injection.js` 白名单仍保持 `core` 与按需 `reactivity`。
 
 ## 参考链接
 

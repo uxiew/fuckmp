@@ -3,6 +3,9 @@
  * 分析项目依赖，按需注入运行时库
  */
 
+import type { AppRuntimeRecord, CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import type { BundleResult } from './runtime-bundler.js'
+import type { GeneratedFile } from './code-generator.js'
 import type { CompilerOptions } from '../types/compiler'
 import { logger } from '@/utils/logger'
 import { RuntimeIntegration } from './runtime-integration'
@@ -182,9 +185,10 @@ export class RuntimeInjector {
   async injectRuntime(
     sourceFiles: Map<string, string>,
     outputDir: string,
-    appConfig: any,
-    pages: Map<string, any>,
-    components: Map<string, any>
+    appConfig: AppRuntimeRecord | undefined,
+    pages: Map<string, CompiledRuntimeRecord>,
+    components: Map<string, CompiledRuntimeRecord>,
+    runtimeDirectory?: string
   ): Promise<void> {
     logger.info('开始执行运行时注入流程...')
 
@@ -195,7 +199,7 @@ export class RuntimeInjector {
         for (const variable of record?.context?.reactiveVariables?.values() ?? []) {
           const { type } = variable
           if (type === 'ref' || type === 'reactive' || type === 'computed') {
-            featureUsage.reactivity[type as 'ref' | 'reactive' | 'computed'] = true
+            featureUsage.reactivity[type] = true
           }
         }
       }
@@ -212,7 +216,8 @@ export class RuntimeInjector {
       const generator = new CodeGenerator(this.config, {
         target: 'wechat',
         sourceMap: this.config.runtimeConfig.debug,
-        strict: true
+        strict: true,
+        ...(runtimeDirectory && { runtimeDirectory })
       })
 
       // 5. 生成所有文件
@@ -246,8 +251,8 @@ export class RuntimeInjector {
    */
   private generateInjectionReport(
     featureUsage: Vue3FeatureUsage,
-    bundleResult: any,
-    generatedFiles: any[]
+    bundleResult: BundleResult,
+    generatedFiles: GeneratedFile[]
   ): void {
     buildRuntimeInjectionReportLines(
       this.config,

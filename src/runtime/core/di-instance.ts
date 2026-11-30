@@ -6,35 +6,36 @@
 
 import { logger } from '../utils/logger'
 import * as diUtils from './di-utils.js'
+import type { RuntimeInstance } from './runtime-instance.js'
 import type { DIConfig, InjectionKey, InjectorDef, ProviderDef } from './di.js'
 
 /** 依赖注入实例访问容器所需的最小上下文。 */
 export interface DIContainerContext {
   /** 获取从当前实例到根实例的 provider 链。 */
-  getProviderChain(instance: any): any[]
+  getProviderChain(instance: RuntimeInstance): RuntimeInstance[]
   /** 获取容器内所有 DIInstance。 */
-  getInstances(): Map<any, DIInstance>
+  getInstances(): Map<RuntimeInstance, DIInstance>
   /** 获取实例父子层级。 */
-  getProviderHierarchy(): Map<any, any>
+  getProviderHierarchy(): Map<RuntimeInstance, RuntimeInstance>
   /** 从全局 provider 注入值。 */
   inject<T>(key: InjectionKey<T>, defaultValue?: T): T | undefined
 }
 
 /** 单个小程序实例的依赖注入状态与行为。 */
 export class DIInstance {
-  private instance: any
+  private instance: RuntimeInstance
   private config: {
     providers?: Record<string, ProviderDef>
     injectors?: Record<string, InjectorDef>
   }
   private diConfig: DIConfig
   private di: DIContainerContext
-  private providers: Map<InjectionKey, any> = new Map()
+  private providers: Map<InjectionKey, unknown> = new Map()
   private injectors: Map<string, InjectorDef> = new Map()
-  private injectedValues: Map<string, any> = new Map()
+  private injectedValues: Map<string, unknown> = new Map()
 
   constructor(
-    instance: any,
+    instance: RuntimeInstance,
     config: {
       providers?: Record<string, ProviderDef>
       injectors?: Record<string, InjectorDef>
@@ -65,7 +66,7 @@ export class DIInstance {
       }
     }
 
-    diUtils.installInstanceProvideMethod(this.instance, (key: InjectionKey, value: any) => {
+    diUtils.installInstanceProvideMethod(this.instance, (key: InjectionKey, value: unknown) => {
       this.provide(key, value)
     })
   }
@@ -86,13 +87,13 @@ export class DIInstance {
       }
     }
 
-    diUtils.installInstanceInjectMethod(this.instance, (key: InjectionKey, defaultValue?: any) => {
+    diUtils.installInstanceInjectMethod(this.instance, (key: InjectionKey, defaultValue?: unknown) => {
       return this.inject(key, defaultValue)
     })
   }
 
   /** 提供值。 */
-  provide(key: InjectionKey, value: any): void {
+  provide(key: InjectionKey, value: unknown): void {
     this.providers.set(key, value)
 
     if (this.diConfig.debug) {
@@ -148,7 +149,7 @@ export class DIInstance {
     return defaultValue
   }
 
-  private updateDependentInstances(key: InjectionKey, value: any): void {
+  private updateDependentInstances(key: InjectionKey, value: unknown): void {
     for (const childInstance of diUtils.listDependentChildInstances(this.di.getProviderHierarchy(), this.instance)) {
       const childDI = this.di.getInstances().get(childInstance)
       if (childDI) {
@@ -157,7 +158,7 @@ export class DIInstance {
     }
   }
 
-  private updateInjectedValue(key: InjectionKey, value: any): void {
+  private updateInjectedValue(key: InjectionKey, value: unknown): void {
     for (const [name] of diUtils.listInjectorEntriesByKey(this.injectors, key)) {
       this.injectedValues.set(name, value)
       diUtils.applyInjectedValueToInstance(this.instance, name, value)

@@ -14,6 +14,7 @@ export function mergeScriptTransformContext(
   scriptContext: TransformContext
 ): void {
   Object.assign(target.data, scriptContext.data)
+  if (scriptContext.setupInitializers) target.setupInitializers = scriptContext.setupInitializers
   Object.assign(target.methods, scriptContext.methods)
   Object.assign(target.computed, scriptContext.computed)
   Object.assign(target.lifecycle, scriptContext.lifecycle)
@@ -40,6 +41,10 @@ export function mergeScriptTransformContext(
     target.watcherEffects = scriptContext.watcherEffects
   }
 
+  if (scriptContext.nativeWatcherEntries) {
+    target.nativeWatcherEntries = scriptContext.nativeWatcherEntries
+  }
+
   if (scriptContext.scriptWarnings) {
     target.scriptWarnings = scriptContext.scriptWarnings
   }
@@ -54,6 +59,14 @@ export function mergeScriptTransformContext(
 
   if (scriptContext.provideInject) {
     target.provideInject = scriptContext.provideInject
+  }
+
+  if (scriptContext.providedValues) {
+    target.providedValues = scriptContext.providedValues
+  }
+
+  if (scriptContext.injectedValues) {
+    target.injectedValues = scriptContext.injectedValues
   }
 
   if (scriptContext.styleImports) {

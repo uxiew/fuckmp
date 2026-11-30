@@ -14,7 +14,7 @@ export interface ApplyUserConfigToJsonOptions {
   /** 当前输入 Vue 文件路径。 */
   inputPath: string
   /** 生成器产出的默认 JSON 配置。 */
-  defaultConfig: any
+  defaultConfig: Record<string, unknown>
   /** 编译输入根目录。 */
   inputRoot: string
   /** 用户配置对象。 */
@@ -32,7 +32,7 @@ export function applyUserConfigToJson({
   inputRoot,
   userConfig,
   pathResolver,
-}: ApplyUserConfigToJsonOptions): any {
+}: ApplyUserConfigToJsonOptions): Record<string, unknown> {
   const relativePath = getRelativePath(inputRoot, inputPath).replace(/\.vue$/, '')
 
   logger.debug(`应用用户配置: ${inputPath} -> ${relativePath}`)
@@ -69,10 +69,10 @@ export function applyUserConfigToJson({
  * 处理组件路径，将别名路径转换为相对路径。
  */
 export function processComponentPaths(
-  config: any,
+  config: Record<string, unknown> & { usingComponents?: Record<string, string> },
   fromFile: string,
   pathResolver: PathResolver
-): any {
+): Record<string, unknown> {
   if (!config.usingComponents) {
     return config
   }
@@ -85,7 +85,7 @@ export function processComponentPaths(
 
   Object.entries(config.usingComponents).forEach(([name, path]) => {
     try {
-      let actualPath = path as string
+      let actualPath = path
 
       if (
         !actualPath.endsWith('.vue') &&
@@ -110,7 +110,7 @@ export function processComponentPaths(
       logger.debug(`组件路径解析: ${name}: ${path} -> ${actualPath} -> ${resolvedPath}`)
     } catch (error) {
       logger.error(`组件路径解析失败: ${name}: ${path}`, error as Error)
-      processedComponents[name] = path as string
+      processedComponents[name] = path
     }
   })
 

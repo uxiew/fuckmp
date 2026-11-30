@@ -3,50 +3,51 @@
  * 统一管理页面和组件的创建、生命周期和销毁
  */
 
-import { Reactivity } from './reactivity'
-import { Lifecycle } from './lifecycle'
-import { TemplateEngine } from './template'
-import { DependencyInjection } from './di'
-import { EventSystem } from './event'
+import type { RuntimeData, RuntimeInstance } from './runtime-instance.js'
+import { Reactivity, type ComputedDef, type WatcherDef } from './reactivity'
+import { Lifecycle, type LifecycleHooks } from './lifecycle'
+import { TemplateEngine, type SlotDef, type ConditionalConfig, type ListConfig } from './template'
+import { DependencyInjection, type ProviderDef, type InjectorDef } from './di'
+import { EventSystem, type EventHandler, type TwoWayBinding } from './event'
 import { logger } from '../utils/logger'
 import { processComponentConfig } from './component-config-utils.js'
-import { createMiniProgramComponentConfig } from './component-mini-program-config-utils.js'
+import { createMiniProgramComponentConfig, type MiniProgramComponentConfig } from './component-mini-program-config-utils.js'
 
 /**
  * 组件配置
  */
 export interface ComponentConfig {
   // 数据
-  data?: Record<string, any>
-  computed?: Record<string, any>
-  watch?: Record<string, any>
+  data?: RuntimeData
+  computed?: Record<string, ComputedDef>
+  watch?: Record<string, WatcherDef>
 
   // 方法
   methods?: Record<string, Function>
 
   // 生命周期
-  lifecycle?: Record<string, Function>
+  lifecycle?: LifecycleHooks
 
   // 属性
-  props?: Record<string, any>
+  props?: RuntimeData
 
   // 依赖注入
-  providers?: Record<string, any>
-  injectors?: Record<string, any>
+  providers?: Record<string, ProviderDef>
+  injectors?: Record<string, InjectorDef>
 
   // 事件
-  events?: Record<string, any>
-  bindings?: Record<string, any>
+  events?: Record<string, EventHandler>
+  bindings?: Record<string, TwoWayBinding>
 
   // 模板
-  slots?: Record<string, any>
-  conditionals?: Record<string, any>
-  lists?: Record<string, any>
+  slots?: Record<string, SlotDef>
+  conditionals?: Record<string, ConditionalConfig>
+  lists?: Record<string, ListConfig>
 
   // 其他配置
-  mixins?: any[]
-  extends?: any
-  parent?: any
+  mixins?: ComponentConfig[]
+  extends?: ComponentConfig
+  parent?: RuntimeInstance
 }
 
 /**
@@ -79,7 +80,7 @@ export class ComponentManager {
   private template: TemplateEngine
   private di: DependencyInjection
   private event: EventSystem
-  private instances: Map<any, ComponentInstance> = new Map()
+  private instances: Map<RuntimeInstance, ComponentInstance> = new Map()
   private initialized = false
 
   constructor(config: ComponentManagerConfig = {}, deps?: ComponentDependencies) {
@@ -123,7 +124,7 @@ export class ComponentManager {
   /**
    * 创建页面
    */
-  createPage(config: ComponentConfig): any {
+  createPage(config: ComponentConfig): MiniProgramComponentConfig {
     const processedConfig = this.processConfig(config)
     const pageInstance = this.createInstance(processedConfig, true)
 
@@ -134,7 +135,7 @@ export class ComponentManager {
   /**
    * 创建组件
    */
-  createComponent(config: ComponentConfig): any {
+  createComponent(config: ComponentConfig): MiniProgramComponentConfig {
     const processedConfig = this.processConfig(config)
     const componentInstance = this.createInstance(processedConfig, false)
 
@@ -188,40 +189,40 @@ export class ComponentManager {
   /**
    * 生成小程序配置
    */
-  private generateMiniProgramConfig(instance: ComponentInstance, isPage: boolean): any {
+  private generateMiniProgramConfig(instance: ComponentInstance, isPage: boolean): MiniProgramComponentConfig {
     const config = instance.getConfig()
     const rawInstance = instance.getRawInstance()
 
     return createMiniProgramComponentConfig(config, rawInstance, isPage, {
-      updateComputed: (rawInstance: any) => {
+      updateComputed: (rawInstance: RuntimeInstance) => {
         const reactivityInstance = this.reactivity.getInstance(rawInstance)
         if (reactivityInstance) {
           reactivityInstance.updateComputed()
         }
       },
-      triggerWatchers: (rawInstance: any, changedData: Record<string, any>) => {
+      triggerWatchers: (rawInstance: RuntimeInstance, changedData: RuntimeData) => {
         const reactivityInstance = this.reactivity.getInstance(rawInstance)
         if (reactivityInstance) {
           reactivityInstance.triggerWatchers(changedData)
         }
       },
-      ref: <T>(value: T, rawInstance: any) => this.reactivity.ref(value, rawInstance),
-      reactive: <T extends object>(target: T, rawInstance: any) => this.reactivity.reactive(target, rawInstance),
-      computed: <T>(getter: () => T, rawInstance: any) => this.reactivity.computed(getter, rawInstance)
+      ref: <T>(value: T, rawInstance: RuntimeInstance) => this.reactivity.ref(value, rawInstance),
+      reactive: <T extends object>(target: T, rawInstance: RuntimeInstance) => this.reactivity.reactive(target, rawInstance),
+      computed: <T>(getter: () => T, rawInstance: RuntimeInstance) => this.reactivity.computed(getter, rawInstance)
     })
   }
 
   /**
    * 获取实例
    */
-  getInstance(rawInstance: any): ComponentInstance | undefined {
+  getInstance(rawInstance: RuntimeInstance): ComponentInstance | undefined {
     return this.instances.get(rawInstance)
   }
 
   /**
    * 清理实例
    */
-  cleanupInstance(rawInstance: any): void {
+  cleanupInstance(rawInstance: RuntimeInstance): void {
     const instance = this.instances.get(rawInstance)
     if (instance) {
       // 清理各个系统
@@ -260,7 +261,7 @@ export class ComponentManager {
  */
 class ComponentInstance {
   private config: ComponentConfig
-  private rawInstance: any = {}
+  private rawInstance: RuntimeInstance = {}
 
   constructor(config: ComponentConfig) {
     this.config = config
@@ -276,7 +277,7 @@ class ComponentInstance {
   /**
    * 获取原始实例
    */
-  getRawInstance(): any {
+  getRawInstance(): RuntimeInstance {
     return this.rawInstance
   }
 
