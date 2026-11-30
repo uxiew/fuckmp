@@ -17,6 +17,14 @@ import { layoutHeader } from './components/layout-header.js'
 import { layoutContent } from './components/layout-content.js'
 import { layoutFooter } from './components/layout-footer.js'
 import { layoutSider } from './components/layout-sider.js'
+import { button } from './components/button.js'
+import { input } from './components/input.js'
+import { textarea } from './components/textarea.js'
+import { switchControl } from './components/switch.js'
+import { checkbox } from './components/checkbox.js'
+import { checkboxGroup } from './components/checkbox-group.js'
+import { radio } from './components/radio.js'
+import { radioGroup } from './components/radio-group.js'
 
 const components: ReadonlyMap<string, UiComponent> = new Map<string, UiComponent>([
   ['Text', text],
@@ -33,7 +41,15 @@ const components: ReadonlyMap<string, UiComponent> = new Map<string, UiComponent
   ['LayoutHeader', layoutHeader],
   ['LayoutContent', layoutContent],
   ['LayoutFooter', layoutFooter],
-  ['LayoutSider', layoutSider]
+  ['LayoutSider', layoutSider],
+  ['Button', button],
+  ['Input', input],
+  ['Textarea', textarea],
+  ['Switch', switchControl],
+  ['Checkbox', checkbox],
+  ['CheckboxGroup', checkboxGroup],
+  ['Radio', radio],
+  ['RadioGroup', radioGroup]
 ])
 
 export function collectUiBindings(ast: File): Map<string, UiComponent | null> {

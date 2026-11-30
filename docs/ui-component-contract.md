@@ -48,6 +48,19 @@ import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
 
 `Space` 和 `Flex` 用子元素外边距实现间距，不依赖 flex `gap`。数值按 rpx；可传 `small`（8、4）、`medium`（12、8）、`large`（16、12）或 `:gap="[18, 12]"`（水平、垂直）。`align` 和 `justify` 采用表中 GridRow 相同的值，也接受 `flex-start` 和 `flex-end`。
 
+## 表单组件
+
+| 组件 | 原生标签与映射 |
+|---|---|
+| Button | `button`；保留默认内容，`type`、`size`、`disabled`、`loading` 透传，`openType` / `formType` 转为 `open-type` / `form-type`。`block` 为真时占满行宽；`tap` 和 `click` 都监听原生 tap。 |
+| Input | `input`；`modelValue` → `value`，`type`、`placeholder`、`maxlength`、`disabled`、`password` 为原生属性。 |
+| Textarea | `textarea`；`modelValue` → `value`，`placeholder`、`maxlength`、`disabled` 为原生属性。原生多行输入只支持文本，不支持密码遮盖或其他键盘类型；需要密码遮盖时使用 `Input`。 |
+| Switch | `switch`；`modelValue` → `checked`，`disabled`、`color` 透传。 |
+| Checkbox / Radio | `checkbox` / `radio`；`value`、`checked`、`disabled`、`color` 透传。 |
+| CheckboxGroup / RadioGroup | `checkbox-group` / `radio-group`；保留默认内容，`modelValue` 对应原生模型绑定的 `value`，类型分别为字符串数组和单个字符串。与原生控件相同，初始选中及程序化修改选中状态通过子项的 `checked` 控制，可用从模型派生的计算属性绑定。 |
+
+Input 和 Textarea 透传 `input`、`confirm`、`focus`、`blur` 原生事件，`update:modelValue` 收到 input 的 `event.detail.value`。Switch 和两个组组件从原生 change 的 `event.detail.value` 读取模型值（分别为布尔值、字符串数组、字符串）。`v-model`（包括循环项）复用同标签的原生写回逻辑；模型写回和显式监听可共用原生事件绑定。
+
 用 `pnpm exec vitest run tests/e2e/ui-components.test.ts` 验证产物。WXSS 自定义属性、图标、布局和真机样式仍以目标微信基础库及真机效果为准。
 
 ## 展示组件

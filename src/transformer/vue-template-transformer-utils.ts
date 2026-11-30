@@ -26,6 +26,7 @@ import { createModelLoop, isLoopAlias, resolveIndexedModel, type ModelLoop } fro
 import { isCustomComponentTag, nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
 import { renderUiElement, type UiRootAttributes } from './ui/render.js'
+import { collectInlineUiEvents } from './ui/events.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -262,6 +263,7 @@ export function transformVueTemplateElementProps(
   let dynamicClass = ''
   let staticStyle = ''
   let dynamicStyle = ''
+  const uiEvents = uiAttrs && eventMap && !isCustomComponentTag(tagName) ? collectInlineUiEvents() : undefined
 
   props.forEach(prop => {
     if (prop.type === 6) {
@@ -294,6 +296,12 @@ export function transformVueTemplateElementProps(
       }
 
       const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops, eventMap)
+      if (uiEvents && transformed && (prop.name === 'on' || prop.name === 'model')) {
+        const detailValue = prop.name === 'on' && resolveStaticDirectiveArgument(prop.arg) === 'update:modelValue' &&
+          !!eventMap?.['update:modelValue']
+        attrs.push(...uiEvents.add(Array.isArray(transformed) ? transformed : [transformed], prop.name === 'model', detailValue))
+        return
+      }
       if (Array.isArray(transformed)) {
         attrs.push(...transformed)
       } else if (transformed) {
@@ -301,6 +309,7 @@ export function transformVueTemplateElementProps(
       }
     }
   })
+  if (uiEvents) attrs.push(...uiEvents.render(result, context))
 
   if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
   if (uiAttrs?.dynamicClass) {

@@ -16,7 +16,7 @@ import {
 import {
   generateComponentEmitMethods,
   generateComputedRuntimeMethods,
-  generateNativeModelHandlers
+  generateNativeTemplateHandlers
 } from './native-template-handler-generator'
 
 type SetupContext = Partial<Pick<TransformContext,
@@ -82,7 +82,7 @@ export class MiniProgramOptionsGenerator {
         ...createWatcherEntryOptions(context),
 
         // 模板派生事件处理器
-        ...generateNativeModelHandlers(templateResult),
+        ...generateNativeTemplateHandlers(templateResult),
 
         // Vue 计算属性
         ...generateComputedRuntimeMethods(context.computed),
@@ -135,7 +135,7 @@ export class MiniProgramOptionsGenerator {
       methods: {
         ...this.generateMethods(context.methods, templateResult),
         ...generateComponentEmitMethods(context.emits ?? []),
-        ...generateNativeModelHandlers(templateResult),
+        ...generateNativeTemplateHandlers(templateResult),
         ...generateComputedRuntimeMethods(context.computed),
         ...createWatcherEntryOptions(context)
       },

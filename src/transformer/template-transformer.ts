@@ -43,6 +43,7 @@ export interface TemplateTransformResult {
   customEventHandlers?: Set<string>
   datasetEventHandlers?: Set<string>
   modelHandlers?: Map<string, NativeModelHandler>
+  inlineUiEventHandlers?: Map<string, string>
   modelWarnings?: Array<{ message: string; line: number }>
   uiWarnings?: Array<{ message: string; line: number }>
   uiStyles?: Set<string>

@@ -8,8 +8,8 @@ import type { TransformContext } from '@/types/compiler.js'
 /**
  * 生成页面模板派生的事件处理器。
  */
-export function generateNativeModelHandlers(templateResult?: TemplateTransformResult): Record<string, string> {
-  const handlers: Record<string, string> = {}
+export function generateNativeTemplateHandlers(templateResult?: TemplateTransformResult): Record<string, string> {
+  const handlers: Record<string, string> = Object.fromEntries(templateResult?.inlineUiEventHandlers ?? [])
 
   templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number, indexedSegments }, handlerName) => {
     const [root, ...segments] = path.split('.')

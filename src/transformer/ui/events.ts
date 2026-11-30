@@ -1,0 +1,66 @@
+import type { TransformContext } from '@/types/index.js'
+import type { TemplateTransformResult } from '../template-transformer.js'
+
+interface Listener {
+  prefix: string
+  method: string
+  model: boolean
+  detailValue: boolean
+  dataset: string[]
+}
+
+export function collectInlineUiEvents() {
+  const groups = new Map<string, { event: string; listeners: Listener[] }>()
+  return { add, render }
+
+  function add(attrs: string[], model: boolean, detailValue: boolean): string[] {
+    const binding = attrs.find(attr => /^(?:capture-)?(?:bind|catch)/.test(attr))
+    const match = binding?.match(/^((?:capture-)?(?:bind|catch):?)([\w:-]+)="([\w$]+)"$/)
+    if (!match) return attrs
+    const [, prefix = '', event = '', method = ''] = match
+    const key = prefix.startsWith('capture-') ? 'capture-' + event : event
+    const group = groups.get(key) ?? { event, listeners: [] }
+    const dataset = attrs.filter(attr => /^data-(?:arg\d+|fmp-args)=/.test(attr))
+    group.listeners.push({ prefix, method, model, detailValue, dataset })
+    groups.set(key, group)
+    return attrs.filter(attr => attr !== binding && !dataset.includes(attr))
+  }
+
+  function render(result: TemplateTransformResult, context: TransformContext): string[] {
+    const datasetCount = [...groups.values()].reduce((count, { listeners }) =>
+      count + listeners.filter(listener => listener.dataset.length).length, 0)
+    let datasetIndex = 0
+    return [...groups.values()].flatMap(({ event, listeners }) => {
+      const [first] = listeners
+      if (!first) return []
+      if (listeners.length === 1 && !first.detailValue && (!first.dataset.length || datasetCount === 1)) {
+        return [`${first.prefix}${event}="${first.method}"`, ...first.dataset]
+      }
+
+      const handlers = result.inlineUiEventHandlers ??= new Map()
+      let id = handlers.size
+      let name: string
+      do { name = `_fmpUiEvent${++id}` }
+      while (result.eventHandlers.has(name) || Object.hasOwn(context.methods ?? {}, name))
+      result.eventHandlers.set(name, name)
+      const ordered = [...listeners.filter(listener => listener.model), ...listeners.filter(listener => !listener.model)]
+      const returnIndex = ordered.reduce((last, listener, index) => !listener.model && !listener.detailValue ? index : last, -1)
+      const attrs: string[] = []
+      const calls = ordered.map(({ method, detailValue, dataset }) => {
+        if (!dataset.length) return `this.${method}(${detailValue ? 'event.detail.value' : 'event'})`
+        const index = datasetIndex++
+        const args = dataset.map(attr => {
+          const end = attr.indexOf('=')
+          const key = attr.slice(5, end).replace(/-([a-z])/g, (_, char: string) => char.toUpperCase())
+          attrs.push(`data-fmp-ui${index}-${attr.slice(5)}`)
+          return `${key}: event.currentTarget.dataset.fmpUi${index}${key[0]?.toUpperCase()}${key.slice(1)}`
+        })
+        return `this.${method}({ ...event, currentTarget: { ...event.currentTarget, dataset: { ...event.currentTarget.dataset, ${args.join(', ')} } } })`
+      })
+      const body = calls.map((call, index) => `${index === returnIndex ? 'const result = ' : ''}${call};`).join(' ')
+      handlers.set(name, `function(event) { ${body}${returnIndex < 0 ? '' : ' return result;'} }`)
+      const prefix = listeners.find(listener => listener.prefix.includes('catch'))?.prefix ?? first.prefix
+      return [`${prefix}${event}="${name}"`, ...attrs]
+    })
+  }
+}

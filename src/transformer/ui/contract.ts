@@ -1,12 +1,13 @@
-export type UiValue = string | number | boolean
+export type UiValue = string | number | boolean | readonly string[]
 export type UiSpacingPair = readonly [number, number]
 
 export type UiProp =
   | { type: 'string'; default?: string; values?: readonly string[] }
   | { type: 'number'; default?: number; min?: number; max?: number; integer?: boolean }
-  | { type: 'boolean'; default?: boolean }
+  | { type: 'boolean'; default?: boolean; unsupported?: true }
   | { type: 'length'; default?: number | string }
   | { type: 'spacing'; default?: string | number; presets: Readonly<Record<string, UiSpacingPair>> }
+  | { type: 'string-array'; default?: readonly string[] }
 
 export type UiMapping =
   | { prop: string; to: 'attr'; name: string }

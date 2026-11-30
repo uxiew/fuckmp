@@ -66,6 +66,8 @@ function renderInlineUi(
   const rest: VueTemplateProp[] = []
   const routedNames = new Set(childEventNames(definition.root))
   const routedEvents = new Map<string, VueTemplateProp>()
+  const hasModel = !!definition.events?.['update:modelValue'] &&
+    element.props.some(prop => prop.type === 7 && prop.name === 'model' && !prop.arg)
   for (const prop of element.props) {
     if (prop.type === 7 && prop.name === 'on' && prop.arg?.type === 4 &&
         prop.arg.isStatic && routedNames.has(prop.arg.content)) {
@@ -84,6 +86,7 @@ function renderInlineUi(
       rest.push(prop)
       continue
     }
+    if (name === 'modelValue' && hasModel) continue
     const value = readProp(prop, rule, context)
     if (value) bindings.set(name, value)
     else warnUi(result, prop, `<${element.tag}> 的 ${key} 不支持该属性值`)
@@ -139,9 +142,7 @@ function renderInlineUi(
       const value = bindings.get(prop)
       if (!value) continue
       if (map.to === 'attr') {
-        const attrValue = 'expression' in value ? mustache(value.expression)
-          : typeof value.literal === 'boolean' ? mustache(String(value.literal)) : escapeAttr(String(value.literal))
-        attrs += attribute(map.name, attrValue)
+        attrs += attribute(map.name, renderAttributeValue(value))
       } else if (map.to === 'class') {
         if ('literal' in value) {
           const key = String(value.literal)
@@ -203,7 +204,7 @@ function readProp(prop: VueTemplateProp, rule: UiProp, context: TransformContext
     const content = prop.value?.content ?? ''
     if (rule.type === 'boolean') {
       if (content !== '' && content !== 'true' && content !== 'false') return
-      return { literal: content !== 'false' }
+      return validateLiteral(content !== 'false', rule)
     }
     if (rule.type === 'number' || rule.type === 'length' || rule.type === 'spacing') {
       const number = content.trim() ? Number(content) : NaN
@@ -214,6 +215,10 @@ function readProp(prop: VueTemplateProp, rule: UiProp, context: TransformContext
   const value = extractVueTemplateExpression(prop.exp?.loc.source ?? prop.exp, context).trim()
   try {
     const node = parseExpression(value)
+    if (rule.type === 'string-array' && node.type === 'ArrayExpression') {
+      const strings = node.elements.flatMap(el => el?.type === 'StringLiteral' ? [el.value] : [])
+      return strings.length === node.elements.length ? { literal: strings } : undefined
+    }
     if (node.type === 'NumericLiteral' || node.type === 'StringLiteral' || node.type === 'BooleanLiteral') {
       return validateLiteral(node.value, rule)
     }
@@ -232,7 +237,8 @@ function readProp(prop: VueTemplateProp, rule: UiProp, context: TransformContext
   } catch {
     return
   }
-  if (/^[a-zA-Z_$][\w$]*(?:(?:\.[a-zA-Z_$][\w$]*)|(?:\[(?:\d+|[a-zA-Z_$][\w$]*)\]))*$/.test(value)) {
+  if (!(rule.type === 'boolean' && rule.unsupported) &&
+    /^[a-zA-Z_$][\w$]*(?:(?:\.[a-zA-Z_$][\w$]*)|(?:\[(?:\d+|[a-zA-Z_$][\w$]*)\]))*$/.test(value)) {
     return { expression: value }
   }
   return undefined
@@ -252,6 +258,7 @@ function validateLiteral(value: UiValue, rule: UiProp): Value | undefined {
     return
   }
   if (typeof value !== rule.type) return
+  if (rule.type === 'boolean' && rule.unsupported && value !== false) return
   if (rule.type === 'string' && rule.values && !rule.values.includes(String(value))) return
   if (rule.type === 'number' && typeof value === 'number' &&
       (!Number.isFinite(value) || (rule.integer && !Number.isInteger(value)) ||
@@ -261,6 +268,12 @@ function validateLiteral(value: UiValue, rule: UiProp): Value | undefined {
 
 function isNonnegative(value: number): boolean {
   return Number.isFinite(value) && value >= 0
+}
+
+function renderAttributeValue(value: Value): string {
+  if ('expression' in value) return mustache(value.expression)
+  if (typeof value.literal === 'boolean' || Array.isArray(value.literal)) return mustache(JSON.stringify(value.literal))
+  return escapeAttr(String(value.literal))
 }
 
 function renderStyle(map: Extract<UiMapping, { to: 'style' }>, value: Value, rule?: UiProp): string | undefined {

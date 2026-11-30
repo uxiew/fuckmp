@@ -104,7 +104,10 @@ export async function flushWeChatWatchers(): Promise<void> {
   } while (pendingRenders.size > 0)
 }
 
-export function dispatchWeChatEvent(instance: any, wxml: string, selector: string, type: string, detail?: unknown) {
+export function dispatchWeChatEvent(
+  instance: ReturnType<typeof createWeChatInstance>, wxml: string, selector: string, type: string,
+  detail?: unknown, scope: Record<string, unknown> = {}
+) {
   const element = parse(wxml).querySelector(selector)
   if (!element) throw new Error(`Missing event target: ${selector}`)
   const handler = ['bind:', 'bind', 'catch:', 'catch', 'capture-bind:', 'capture-catch:']
@@ -113,7 +116,7 @@ export function dispatchWeChatEvent(instance: any, wxml: string, selector: strin
   const dataset = Object.fromEntries(Object.entries(element.attributes).flatMap(([key, value]) => {
     if (!key.startsWith('data-')) return []
     const expression = value.match(/^\{\{\s*([\w$.]+)\s*\}\}$/)
-    const evaluated = expression ? expression[1]!.split('.').reduce((data, part) => data?.[part], instance.data) : value
+    const evaluated = expression ? expression[1]!.split('.').reduce((data, part) => data?.[part], { ...instance.data, ...scope }) : value
     return [[key.slice(5).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()), evaluated]]
   }))
   return instance[handler]({ type, currentTarget: { dataset }, detail })
