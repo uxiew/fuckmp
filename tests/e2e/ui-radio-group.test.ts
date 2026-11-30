@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
+import { parse } from 'node-html-parser'
+import { runInNewContext } from 'node:vm'
 import { dispatchWeChatEvent, flushWeChatWatchers } from '../helpers/native-wechat.js'
-import { readGroupChecked, withUiForm } from '../helpers/ui-form.js'
+import { readGroupChecked, readWxsModules, withUiForm } from '../helpers/ui-form.js'
 
 it.each(['Page', 'Component'] as const)('%s：单选组以字符串写回模型', async register => {
   await withUiForm(register, `
@@ -42,4 +44,32 @@ function pick() { selected.value = '甲'; return selected.value }
     expect(instance.viewData.checked).toBe(true)
     expect(instance.viewData).toEqual(instance.data)
   })
+})
+
+it('单选组的原生 value、checked 和写回共享解码后的字符串', async () => {
+  await withUiForm('Page', `
+import { ref } from 'vue'
+import { Radio, RadioGroup } from 'fuckmp/ui'
+const selected = ref('say "hi"')
+function pick() { selected.value = "it's" }
+`, String.raw`<RadioGroup id="model" v-model="selected">
+  <Radio id="double" value='say "hi"' />
+  <Radio id="single" value="it's" />
+  <Radio id="backslash" value="a\b" />
+</RadioGroup>`, async ({ instance, wxml, warnings }) => {
+    expect(warnings).toEqual([])
+    expect(readGroupChecked(wxml, instance.viewData, '#double')).toBe(true)
+    instance.pick()
+    await flushWeChatWatchers()
+    expect(readGroupChecked(wxml, instance.viewData, '#single')).toBe(true)
+    for (const [id, expected] of [['#single', "it's"], ['#backslash', 'a\\b'], ['#double', 'say "hi"']] as const) {
+      const attr = parse(wxml).querySelector(id)!.getAttribute('value')!
+      const value = runInNewContext(attr.slice(2, -2), readWxsModules(wxml))
+      expect(value).toBe(expected)
+      dispatchWeChatEvent(instance, wxml, '#model', 'change', { value })
+      await flushWeChatWatchers()
+      expect(instance.viewData.selected).toBe(expected)
+      expect(readGroupChecked(wxml, instance.viewData, id)).toBe(true)
+    }
+  }, { literalWxs: true })
 })

@@ -17,6 +17,14 @@ export function renderLiteralWxmlText(text: string, result: TemplateTransformRes
   return /[<>&]|\{\{|}}/.test(text) ? `{{${bindWxmlLiteral(text, result, context)}}}` : text
 }
 
+export function renderWxmlString(value: string, result: TemplateTransformResult, context: TransformContext): string {
+  return needsWxmlStringBinding(value) ? bindWxmlLiteral(value, result, context) : `'${value}'`
+}
+
+function needsWxmlStringBinding(value: string): boolean {
+  return /['"\\<>&{}\x00-\x1f\u2028\u2029]/.test(value)
+}
+
 export function finalizeWxmlLiterals(wxml: string, result: TemplateTransformResult, context: TransformContext): string {
   let normalized = ''
   let offset = 0
@@ -28,12 +36,12 @@ export function finalizeWxmlLiterals(wxml: string, result: TemplateTransformResu
     if (end < 0) continue
     openings.lastIndex = end + 2
     const source = wxml.slice(start, end)
-    if (!source.includes('&quot;')) continue
+    if (!source.includes('&quot;') && !source.includes('\\')) continue
     const expression = source.replace(/&(quot|amp|lt|gt);/g, (_, entity: string) =>
       ({ quot: '"', amp: '&', lt: '<', gt: '>' })[entity]!)
     const rewritten = rewriteStrings(expression, result, context)
     if (rewritten === undefined) {
-      ;(result.uiWarnings ??= []).push({ line: 1, message: '模板降级: 无法转换包含引号实体的 WXML 表达式' })
+      ;(result.uiWarnings ??= []).push({ line: 1, message: '模板降级: 无法转换包含引号实体或转义字符的 WXML 表达式' })
     }
     const safe = rewritten === undefined ? 'null' : /&(?:amp|lt|gt);/.test(source)
       ? rewritten.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : rewritten
@@ -43,9 +51,17 @@ export function finalizeWxmlLiterals(wxml: string, result: TemplateTransformResu
   normalized += wxml.slice(offset)
   const literals = result.wxmlLiterals
   if (!literals?.values.size) return normalized
-  const entries = [...literals.values].map(([value, key]) => `${key}: ${JSON.stringify(value)
-    .replace(/[<>&{}.\u2028\u2029]/g, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))}`)
+  const entries = [...literals.values].map(([value, key]) => `${key}: ${renderWxsString(value)}`)
   return `<wxs module="${literals.module}">\nmodule.exports = { ${entries.join(', ')} };\n</wxs>\n${normalized}`
+}
+
+function renderWxsString(value: string): string {
+  const decode = (text: string) => `decodeURIComponent('${encodeURIComponent(text).replace(/['.]/g, char => char === "'" ? '%27' : '%2E')}')`
+  try {
+    return decode(value)
+  } catch {
+    return `JSON.parse(${decode(JSON.stringify(value))})`
+  }
 }
 
 function findInterpolationEnd(wxml: string, start: number): number {
@@ -90,13 +106,15 @@ function rewriteStrings(
     return undefined
   }
   const edits: Array<{ start: number; end: number; value: string }> = []
+  let unsupportedKey = false
   function visit(node: Node, parent?: Node) {
     if (node.type === 'StringLiteral' && node.start != null && node.end != null) {
       const { start, end, value } = node
-      const key = parent?.type === 'ObjectProperty' && parent.key === node
-      const quoted = /["<>&]|\{\{|}}/.test(value) && !key ? bindWxmlLiteral(value, result, context) :
-        `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n')}'`
-      edits.push({ start, end, value: quoted })
+      if (parent?.type === 'ObjectProperty' && parent.key === node && !parent.computed && needsWxmlStringBinding(value)) {
+        unsupportedKey = true
+        return
+      }
+      edits.push({ start, end, value: renderWxmlString(value, result, context) })
       return
     }
     const fields = node as unknown as Record<string, Node | Array<Node | null> | undefined>
@@ -107,8 +125,9 @@ function rewriteStrings(
     }
   }
   visit(ast)
+  if (unsupportedKey) return undefined
   for (const { start, end, value } of edits.sort((a, b) => b.start - a.start)) {
     expression = expression.slice(0, start) + value + expression.slice(end)
   }
-  return expression.includes('"') ? undefined : expression
+  return /["\\]/.test(expression) ? undefined : expression
 }

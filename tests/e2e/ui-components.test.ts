@@ -1,7 +1,6 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { runInNewContext } from 'node:vm'
 import { parse as parseScript } from '@babel/parser'
 import glob from 'fast-glob'
 import { parse as parseWxss } from 'postcss'
@@ -9,7 +8,7 @@ import { expect, it, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import type { File } from '@babel/types'
 import type { UiComponent } from '@/transformer/ui/contract.js'
-import { withUiForm } from '../helpers/ui-form.js'
+import { readWxsModules, withUiForm } from '../helpers/ui-form.js'
 import { dispatchWeChatEvent, flushWeChatWatchers } from '../helpers/native-wechat.js'
 import { collectUiBindings } from '@/transformer/ui/registry.js'
 
@@ -75,22 +74,27 @@ const rows = ref([{ id: 1, choice: 'B', picked: '' }])
 const open = ref(true)
 const choices = ref(['A', 'B'])
 const chosen = ref('')
+const quoted = ref('')
 const observed = ref('')
 function inspect() { observed.value = rows.value[0].picked }
 `, `<view>
   <Choose v-for="(row, i) in rows" :key="row.id" id="prop" :choice="row.choice" v-model="row.picked" @tap="inspect" />
   <Dismiss id="constant" v-model="open" />
   <ChooseIndex id="index" :choices="choices" v-model="chosen" />
+  <Choose id="quoted" choice='say "hi"' v-model="quoted" />
 </view>`, async ({ wxml, instance, warnings }) => {
     expect(warnings).toEqual([])
     dispatchWeChatEvent(instance, wxml, '#prop', 'tap', undefined, { row: instance.data.rows[0], i: 0 })
     dispatchWeChatEvent(instance, wxml, '#constant', 'tap')
     dispatchWeChatEvent(instance, wxml, '#index', 'change', { value: '1' })
     dispatchWeChatEvent(instance, wxml, '#index', 'change', { value: '2' })
+    expect(wxml).toContain('data-fmp-ui-model-value="{{fmpWxmlLiterals.s0}}"')
+    dispatchWeChatEvent(instance, wxml, '#quoted', 'tap', undefined, readWxsModules(wxml))
     await flushWeChatWatchers()
     expect(instance.viewData).toMatchObject({ rows: [{ picked: 'B' }], observed: 'B', open: false, chosen: 'B' })
+    expect(instance.viewData.quoted).toBe('say "hi"')
     expect(instance.viewData).toEqual(instance.data)
-  })
+  }, { literalWxs: true })
 })
 
 it('内联媒体列表在 Page/Component 中按需生成 WXML/WXSS，不增加 JS、WXS 或组件注册', async () => {
@@ -227,7 +231,7 @@ it('只为存在的隐式组件注册 usingComponents，缺失的 PascalCase 组
   })
 })
 
-it('库样式与混合页面的产物不生成通配选择器或插值引号实体', async () => {
+it('库样式与混合页面的产物不生成通配选择器、插值引号实体或字符串转义', async () => {
   const names = 'Text Divider Tag Card Cell GridRow GridCol Icon Space Flex Layout LayoutHeader LayoutContent LayoutFooter LayoutSider Button Input Textarea Switch Checkbox CheckboxGroup Radio RadioGroup'.split(' ')
   const specs = collectUiBindings(parseScript(`import { ${names.join(', ')} } from 'fuckmp/ui'`, { sourceType: 'module' }))
   expect([...specs.values()].every(Boolean)).toBe(true)
@@ -250,16 +254,17 @@ const items = [{ id: 1 }]
 <template><view>
 ${names.filter(name => !['Space', 'RadioGroup'].includes(name)).map(name => `<${name} />`).join('')}
 <Space><template #default><template v-for="item in items" :key="item.id"><view class="own" v-if="item.id">a</view><text>b</text></template><LocalTile>c</LocalTile><view><text>d</text></view></template></Space>
-<RadioGroup v-model="selected"><Radio value='say "hi"'>double</Radio><Radio value="it's">single</Radio></RadioGroup>
+<RadioGroup v-model="selected"><Radio value='say "hi"'>double</Radio><Radio value="it's">single</Radio><Radio value="a\\b">backslash</Radio></RadioGroup>
 <view :title='selected === "say \\"hi\\""'>e</view>
 <view :data-info='{ label: "quoted" }'>f</view>
+<view :data-path="'a\\\\b'">g</view>
 </view></template>`
     })
     expect(warnings).toEqual([])
     const wxml = await read('safe', page, 'wxml')
     noUniversalSelectors(await read('safe', page, 'wxss'))
     for (const [, expression] of wxml.matchAll(/\{\{((?:'(?:\\.|[^'\\])*'|}(?!})|[^'}])*?)}}/g)) {
-      expect(expression).not.toContain('&quot;')
+      expect(expression).not.toMatch(/&quot;|\\/)
     }
     expect(wxml).toContain('class="fmp-ui-space-item own">a</view>')
     expect(wxml).toContain('<text class="fmp-ui-space-item">b</text>')
@@ -268,11 +273,11 @@ ${names.filter(name => !['Space', 'RadioGroup'].includes(name)).map(name => `<${
     expect(wxml).toMatch(/checked="{{__fmpUiSelected\d+\.value === fmpWxmlLiterals\.s0}}"/)
     expect(wxml).toContain('title="{{selected === fmpWxmlLiterals.s0}}"')
     expect(wxml).toMatch(/data-info="{{\{\s*label: 'quoted'\s*}}}"/)
-    const literal = wxml.match(/<wxs module="fmpWxmlLiterals">([\s\S]*?)<\/wxs>/)!
-    const module = { exports: {} }
-    expect(literal[1]).not.toMatch(/\b(?:let|const)\s|\bfor\s*\([^)]*\bin\b|=>|\.{3}|`/)
-    runInNewContext(literal[1]!, { module })
-    expect(module.exports).toEqual({ s0: 'say "hi"' })
+    expect(wxml).toContain('data-path="{{fmpWxmlLiterals.s2}}"')
+    for (const [, script] of wxml.matchAll(/<wxs module="\w+">([\s\S]*?)<\/wxs>/g)) {
+      expect(script).not.toContain('\\')
+    }
+    expect(readWxsModules(wxml).fmpWxmlLiterals).toEqual({ s0: 'say "hi"', s1: "it's", s2: 'a\\b' })
   })
 })
 

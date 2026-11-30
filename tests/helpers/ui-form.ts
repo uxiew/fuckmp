@@ -17,7 +17,7 @@ export async function withUiForm(
     path: string
     warnings: Array<{ file: string; message: string; line?: number }>
   }) => void | Promise<void>,
-  { checkboxWxs = false } = {}
+  { checkboxWxs = false, literalWxs = false } = {}
 ) {
   const root = await mkdtemp(join(tmpdir(), 'fuckmp-ui-form-'))
   const output = join(root, 'out')
@@ -32,7 +32,7 @@ export async function withUiForm(
     await compiler.compileFile(path, warnings)
     const { options, wxml, js } = await loadWeChatRegistration(output, base, register)
     expect(js).not.toContain('fuckmp/ui')
-    if (!checkboxWxs) expect(wxml).not.toContain('<wxs')
+    if (!checkboxWxs && !literalWxs) expect(wxml).not.toContain('<wxs')
     expect(JSON.parse(await readFile(join(output, base + '.json'), 'utf8')).usingComponents).toEqual({})
     const wxss = await readFile(join(output, base + '.wxss'), 'utf8')
     const instance = createWeChatInstance(options)
@@ -59,15 +59,18 @@ export function readGroupChecked(wxml: string, data: Record<string, unknown>, op
   const block = optionNode.closest('block')!
   const forExpression = block.getAttribute('wx:for')!
   const checked = optionNode.getAttribute('checked')!
-  const scope = { ...data, module: { exports: {} } }
-  const wxs = wxml.match(/<wxs module="(\w+)">([\s\S]*?)<\/wxs>/)
-  if (wxs) {
-    expect(wxs[2]).not.toMatch(/\b(?:let|const)\s|\bfor\s*\([^)]*\bin\b|=>|\.{3}|`/)
-    runInNewContext(wxs[2]!, scope)
-  }
+  const scope = { ...data, ...readWxsModules(wxml) }
   return runInNewContext(`(${checked.slice(2, -2)})`, {
-    ...data,
-    ...(wxs && { [wxs[1]!]: scope.module.exports }),
-    [block.getAttribute('wx:for-item')!]: runInNewContext(`(${forExpression.slice(2, -2)})`, data)[0]
+    ...scope,
+    [block.getAttribute('wx:for-item')!]: runInNewContext(`(${forExpression.slice(2, -2)})`, scope)[0]
   })
+}
+
+export function readWxsModules(wxml: string): Record<string, Record<string, unknown>> {
+  return Object.fromEntries([...wxml.matchAll(/<wxs module="(\w+)">([\s\S]*?)<\/wxs>/g)].map(([, name, script]) => {
+    expect(script).not.toMatch(/\b(?:let|const)\s|\bfor\s*\([^)]*\bin\b|=>|\.{3}|`/)
+    const module = { exports: {} }
+    runInNewContext(script!, { module })
+    return [name, module.exports]
+  }))
 }

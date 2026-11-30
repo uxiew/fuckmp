@@ -32,6 +32,7 @@ it('Card 分派静态插槽，将 title 作无 header 插槽时的纯文本回�
     expect(wxml).toContain('class="fmp-ui-card fmp-ui-card-bordered fmp-ui-card-small"><view class="fmp-ui-card-header"><text>插槽标题</text></view><view class="fmp-ui-card-body"><text>主体</text></view>')
     const module = { exports: {} }
     const wxs = wxml.match(/<wxs module="fmpWxmlLiterals">([\s\S]*?)<\/wxs>/)!
+    expect(wxs[1]).not.toContain('\\')
     runInNewContext(wxs[1]!, { module })
     expect(module.exports).toMatchObject({ s0: '<文本> & {{字面量}}', s1: '静态 <b> {{x}}' })
     expect(wxml).toContain('<view class="fmp-ui-card-header">{{fmpWxmlLiterals.s0}}</view>')

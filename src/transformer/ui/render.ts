@@ -9,7 +9,7 @@ import { resolveUiTag } from './registry.js'
 import { selectionChecked, type UiSelection } from './group-selection.js'
 import { camelizeUiName } from './events.js'
 import { reuseRenderedSlots } from './slot-templates.js'
-import { bindWxmlLiteral, renderLiteralWxmlText } from '../wxml-literals.js'
+import { renderLiteralWxmlText, renderWxmlString } from '../wxml-literals.js'
 
 type Value = { literal: UiValue | UiSpacingPair } | { expression: string }
 type Position = Pick<VueTemplateProp, 'loc'> | VueTemplateElement
@@ -103,17 +103,19 @@ function renderInlineUi(
   }
   const group = definition.selection
   const item = definition.selectionItem
+  const literal = (value: string) => renderWxmlString(value, result, context)
+  const expressionForValue = (value: Value) => valueExpression(value, literal)
   const bound = group && bindings.get(group.modelProp)
   const groupValue = !group ? undefined : group.modelProp === 'modelValue' && model && model.type === 7
     ? extractWxmlTemplateExpression(model.exp, context)
-    : bound && valueExpression(bound)
+    : bound && expressionForValue(bound)
   const alias = `__fmpUiSelected${element.loc.start.offset}`
   const childSelection: UiSelection | null = group
     ? (groupValue && groupValue !== 'null' ? { ...group, expression: alias + '.value' } : null)
     : selection
   if (selection && item?.channel === selection.channel) {
     const value = bindings.get(item.valueProp)
-    const expression = value ? valueExpression(value) : quote('')
+    const expression = value ? expressionForValue(value) : "''"
     bindings.set(item.stateProp, { expression: selectionChecked(selection, expression, result, context) })
   }
   const slots = new Map<string, VueTemplateNode[]>()
@@ -164,7 +166,7 @@ function renderInlineUi(
       const value = bindings.get(prop)
       if (!value) continue
       if (map.to === 'attr') {
-        attrs += attribute(map.name, renderAttributeValue(value, result, context))
+        attrs += attribute(map.name, renderAttributeValue(value, expressionForValue))
       } else if (map.to === 'class') {
         if ('literal' in value) {
           const key = String(value.literal)
@@ -183,7 +185,7 @@ function renderInlineUi(
     }
     const presentation = { className: classes.join(' '), dynamicClass: dynamicClasses.join(" + ' ' + "), style: styles.join('') }
     if (root) {
-      const modelWrite = definition.modelWrite && resolveModelWrite(definition.modelWrite, bindings)
+      const modelWrite = definition.modelWrite && resolveModelWrite(definition.modelWrite, bindings, expressionForValue)
       attrs += renderAttrs(rest, node.tag, modelWrite ? { ...presentation, modelWrite } : presentation, definition.events)
     } else {
       const dynamicClass = presentation.dynamicClass && mustache(presentation.dynamicClass)
@@ -221,12 +223,13 @@ function renderInlineUi(
 
 function resolveModelWrite(
   { event, attribute: attr, source }: NonNullable<InlineUiComponent['modelWrite']>,
-  bindings: ReadonlyMap<string, Value>
+  bindings: ReadonlyMap<string, Value>,
+  expressionForValue: (value: Value) => string
 ): UiRootAttributes['modelWrite'] {
   const base = attr ? { event, attribute: attr } : { event }
   if ('constant' in source) return { ...base, value: { kind: 'constant', value: source.constant } }
   const bound = bindings.get('prop' in source ? source.prop : source.indexInto)
-  const dataAttr = bound && attribute('data-fmp-ui-model-value', mustache(valueExpression(bound))).trimStart()
+  const dataAttr = bound && attribute('data-fmp-ui-model-value', mustache(expressionForValue(bound))).trimStart()
   return { ...base, value: { kind: 'prop' in source ? 'prop' : 'indexInto' }, ...(dataAttr && { dataAttr }) }
 }
 
@@ -310,10 +313,10 @@ function isNonnegative(value: number): boolean {
   return Number.isFinite(value) && value >= 0
 }
 
-function renderAttributeValue(value: Value, result: TemplateTransformResult, context: TransformContext): string {
+function renderAttributeValue(value: Value, expressionForValue: (value: Value) => string): string {
   if ('expression' in value) return mustache(value.expression)
-  if (typeof value.literal === 'boolean' || Array.isArray(value.literal)) return mustache(valueExpression(value))
-  if (typeof value.literal === 'string' && value.literal.includes('"')) return mustache(bindWxmlLiteral(value.literal, result, context))
+  if (typeof value.literal === 'boolean' || Array.isArray(value.literal) ||
+    typeof value.literal === 'string' && /['"\\]/.test(value.literal)) return mustache(expressionForValue(value))
   return escapeAttr(String(value.literal))
 }
 
@@ -356,11 +359,11 @@ function quote(value: string): string {
   return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n')}'`
 }
 
-function valueExpression(value: Value): string {
+function valueExpression(value: Value, renderString: (text: string) => string): string {
   if ('expression' in value) return value.expression
   const literal = value.literal
-  if (typeof literal === 'string') return quote(literal)
-  if (typeof literal === 'object') return `[${literal.map(item => typeof item === 'string' ? quote(item) : item).join(',')}]`
+  if (typeof literal === 'string') return renderString(literal)
+  if (typeof literal === 'object') return `[${literal.map(item => typeof item === 'string' ? renderString(item) : item).join(',')}]`
   return String(literal)
 }
 
