@@ -274,6 +274,19 @@ $spacing: 20rpx;
 
       await compiler.compileFile(filePath)
 
+      const defaultWxss = await readTestFile('output/components/UnitTest.wxss')
+      expect(defaultWxss).toContain('width: 100px')
+      expect(defaultWxss).toContain('padding: 10px 20px')
+      expect(defaultWxss).toContain('border-radius: 10rpx')
+
+      const configPath = 'vue3mp.config.json'
+      await createTestFile(configPath, JSON.stringify({ css: { pxToRpx: true } }))
+      testFiles.push(configPath)
+      const responsiveCompiler = new Vue3MiniprogramCompiler({
+        input: getTestDir(), output: join(getTestDir(), 'output')
+      })
+      await responsiveCompiler.compileFile(filePath)
+
       // 验证生成的 WXSS 文件中的单位转换
       const wxssContent = await readTestFile('output/components/UnitTest.wxss')
 

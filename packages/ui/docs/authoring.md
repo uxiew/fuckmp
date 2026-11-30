@@ -16,6 +16,8 @@
 
 以 `fmp-ui-<name>` 命名根类，使用 `--` 和 `__` 区分状态和内部节点。用 `<style scoped fmp-css-vars="preserve">` 保留运行时 CSS 变量及其默认值，例如 `var(--fmp-ui-primary-color, #2458c6)`。自定义属性须对使用处可见；不能假定页面样式自动穿透隔离组件。
 
+CSS 中的 `px` 默认原样保留，表示逻辑像素，不是单个物理像素。如需随屏宽缩放，可直接写 `rpx`，或在 `vue3mp.config.json` 中设置 `"css": { "pxToRpx": true }`，恢复样式表中 `1px → 2rpx` 的转换。
+
 ## 原生优先
 
 - **内联：** 例如 Space。仅依赖 props、可编译的模板和 scoped WXSS 时使用 `fmp-mode="inline"`。不产生原生组件注册或额外 JS；不能内联的调用会在编译期报错，而不是偷偷引入运行时。

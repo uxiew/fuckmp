@@ -55,19 +55,19 @@ module.exports = { classes: classes };
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  -moz-column-gap: 12rpx;
-       column-gap: 12rpx;
+  -moz-column-gap: 6px;
+       column-gap: 6px;
   white-space: nowrap;
   margin: 0;
-  padding: 0 28rpx;
-  border-radius: var(--fmp-ui-radius, 16rpx);
+  padding: 0 14px;
+  border-radius: var(--fmp-ui-radius, 8px);
   background: var(--fmp-ui-surface, #fff);
   color: var(--fmp-ui-text-color, #182032);
-  font-size: 30rpx;
+  font-size: 15px;
 }.fmp-ui-button--primary[data-v-SCOPE] {
   background: var(--fmp-ui-primary-color, #2458c6);
   color: var(--fmp-ui-on-primary, #fff);
-}.fmp-ui-button--small[data-v-SCOPE] { font-size: 26rpx; padding: 0 20rpx; }.fmp-ui-button--large[data-v-SCOPE] { font-size: 34rpx; padding: 0 36rpx; }.fmp-ui-button--round[data-v-SCOPE] { border-radius: 200rpx; }
+}.fmp-ui-button--small[data-v-SCOPE] { font-size: 13px; padding: 0 10px; }.fmp-ui-button--large[data-v-SCOPE] { font-size: 17px; padding: 0 18px; }.fmp-ui-button--round[data-v-SCOPE] { border-radius: 100px; }
 
 --- JSON ---
 {

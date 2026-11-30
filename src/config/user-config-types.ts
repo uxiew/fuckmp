@@ -6,6 +6,11 @@
  * 用户配置接口
  */
 export interface UserConfig {
+  /** Convert CSS px to rpx using a 375px design width. */
+  css?: {
+    pxToRpx?: boolean
+  }
+
   /** 应用配置 */
   app?: {
     /** 应用 ID */

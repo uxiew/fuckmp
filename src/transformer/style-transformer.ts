@@ -42,6 +42,8 @@ export interface StyleTransformResult {
  * Style 转换器类
  */
 export class StyleTransformer {
+  constructor(private readonly pxToRpx = false) {}
+
   /**
    * 转换样式
    */
@@ -111,7 +113,7 @@ export class StyleTransformer {
     let transformedCSS = css
 
     // 单位转换
-    transformedCSS = transformStyleUnits(transformedCSS)
+    transformedCSS = transformStyleUnits(transformedCSS, this.pxToRpx)
 
     // 选择器转换
     transformedCSS = transformStyleSelectors(transformedCSS)

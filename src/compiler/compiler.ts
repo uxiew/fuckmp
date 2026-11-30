@@ -86,6 +86,7 @@ export class Vue3MiniprogramCompiler {
     // 初始化用户配置管理器
     this.userConfigManager = new UserConfigManager()
     this.userConfigManager.loadConfig(process.cwd(), projectRoot)
+    const pxToRpx = this.userConfigManager.getConfig().css?.pxToRpx === true
 
     // 初始化运行时注入器
     this.runtimeInjector = new RuntimeInjector(this.configManager.getOptions())
@@ -94,13 +95,13 @@ export class Vue3MiniprogramCompiler {
     this.sfcParser = new SFCParser(this.configManager.getOptions())
     this.scriptParser = new ScriptParser()
     this.templateParser = new TemplateParser()
-    this.styleParser = new StyleParser()
+    this.styleParser = new StyleParser(pxToRpx)
 
     // 初始化转换器
     this.scriptTransformer = new ScriptTransformer()
     this.scriptTransformer.setPathResolver(projectRoot)
     this.templateTransformer = new TemplateTransformer()
-    this.styleTransformer = new StyleTransformer()
+    this.styleTransformer = new StyleTransformer(pxToRpx)
 
     // 初始化生成器
     const injectionOptions = this.configManager.getInjection()

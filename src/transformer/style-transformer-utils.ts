@@ -5,13 +5,11 @@
 /**
  * 转换 CSS 长度单位为小程序 rpx 单位。
  */
-export function transformStyleUnits(css: string): string {
+export function transformStyleUnits(css: string, pxToRpx = true): string {
+  if (pxToRpx) {
+    css = css.replace(/(\d+(?:\.\d+)?)px/g, (_match, num) => `${parseFloat(num) * 2}rpx`)
+  }
   return css
-    // px 转 rpx (1px = 2rpx)
-    .replace(/(\d+(?:\.\d+)?)px/g, (_match, num) => {
-      const value = parseFloat(num)
-      return `${value * 2}rpx`
-    })
     // em 转 rpx (假设 1em = 16px = 32rpx)
     .replace(/(\d+(?:\.\d+)?)em/g, (_match, num) => {
       const value = parseFloat(num)

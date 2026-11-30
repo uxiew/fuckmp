@@ -54,6 +54,8 @@ export interface CSSFeature {
  * Style 解析器类
  */
 export class StyleParser {
+  constructor(private readonly pxToRpx = false) {}
+
   /**
    * 解析样式内容
    */
@@ -215,7 +217,7 @@ export class StyleParser {
       const plugins = [
         autoprefixer(),
         createMiniprogramStylePlugin(),
-        createStyleUnitPlugin(),
+        createStyleUnitPlugin(this.pxToRpx),
         ...(!preserveVariables ? [createStyleVariablePlugin()] : [])
       ]
 
