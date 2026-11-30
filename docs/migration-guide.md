@@ -10,7 +10,7 @@
 
 - 页面和组件主要使用 Vue3 SFC、`<script setup lang="ts">`、`ref` / `reactive` / `computed`。
 - 交互能映射到微信原生事件、属性、生命周期和组件通信。
-- 可接受 `watch/watchEffect`、复杂 DI、scoped/dynamic slots、`Transition`、`KeepAlive` 等能力按文档明确降级。
+- 可接受不可静态追踪的 watcher、动态依赖注入、不可静态解析的作用域插槽、动态插槽名、`Transition`、`KeepAlive` 等能力按文档明确降级。
 
 不适合直接迁移：
 
@@ -99,9 +99,10 @@ pnpm test:real-devtools
 | 基础 slots / named slots | 保留；映射到微信原生 slot。 |
 | `useId` | 可保留；映射到稳定原生 data id。 |
 | `defineExpose` / `defineOptions` / `defineSlots` | 会明确降级；不要依赖其 Vue runtime 行为。 |
-| `watch` / `watchEffect` / `onWatcherCleanup` | 会明确降级；迁移为显式事件、生命周期或 computed 派生状态。 |
-| `provide` / `inject` | 会明确降级；迁移为 props/emits、全局配置或显式 store。 |
-| scoped/dynamic slots、`Transition`、`KeepAlive` | 不宣称支持；改为原生条件渲染、CSS 状态或业务状态管理。 |
+| `watch` / `watchEffect` / `onWatcherCleanup` | 可静态追踪的写法保留；动态来源或配置改成显式事件、生命周期或 computed 派生状态。 |
+| `provide` / `inject` | 静态字符串或本地常量 Symbol 可沿原生组件链透传；动态键或不可达注入改用 props/emits 或显式状态。 |
+| 作用域插槽／动态插槽 | 可静态解析的作用域插槽参数在编译期替换；无法静态解析的参数改用 props + 事件，动态插槽名改为固定名称。 |
+| `Transition`、`KeepAlive` | 不宣称支持；改为原生条件渲染、CSS 状态或业务状态管理。 |
 
 完整能力矩阵见 `docs/latest-platform-baseline.md`，runtime 边界见 `docs/native-first-runtime-boundary.md`。
 

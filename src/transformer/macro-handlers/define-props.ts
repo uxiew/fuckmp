@@ -30,10 +30,12 @@ export const definePropsHandler: ScriptMacroHandler = (node: ScriptMacroHandlerN
 
     context.props = Object.fromEntries(Object.entries(miniprogramProperties).map(([key, { type, value }]) => {
       const definition = propsDefinition[key]
+      const info = definition && typeof definition === 'object' && !Array.isArray(definition) ? definition : undefined
       return [key, {
         type,
         default: value,
-        required: Boolean(definition && typeof definition === 'object' && !Array.isArray(definition) && definition.required)
+        required: Boolean(info?.required),
+        ...(info?.stringLiterals && { stringLiterals: info.stringLiterals })
       }]
     }))
 

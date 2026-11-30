@@ -93,7 +93,8 @@ export class SFCParser {
       content: style.content,
       lang: style.lang || 'css',
       scoped: style.scoped || false,
-      module: typeof style.module === 'boolean' ? style.module : !!style.module
+      module: typeof style.module === 'boolean' ? style.module : !!style.module,
+      ...(style.attrs['fmp-css-vars'] === 'preserve' && { preserveVariables: true as const })
     }))
   }
 

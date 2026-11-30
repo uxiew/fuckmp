@@ -154,13 +154,15 @@ ${hasNativeWatchers ? nativeWatcherRuntime : ''}
  * 创建页面
  */
 function createPage(pageConfig) {
+  const { _reactiveVariables: setup, ...options } = pageConfig;
+  pageConfig = options;
   ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
   const originalOnLoad = pageConfig.onLoad || function() {};
   pageConfig.onLoad = function() {
     initializeNativeData(this);
-    initializeSetupVariables(this, pageConfig._reactiveVariables);
+    initializeSetupVariables(this, setup);
     this._fmpPrimeInject?.();
-    this.__computedReady = !!pageConfig._reactiveVariables?.some(variable => variable.type === 'computed');
+    this.__computedReady = !!setup?.some(variable => variable.type === 'computed');
     if (pageConfig._fmpProvideKeys?.length) {
       const page = this;
       for (const name of ['setData', '_setComputedData']) {

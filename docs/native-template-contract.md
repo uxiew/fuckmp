@@ -13,7 +13,7 @@
 | 其他事件修饰符 | .prevent、.self、.once、.passive、按键/鼠标等没有对应的原生绑定协议；输出诊断并省略监听器，不偷偷改变语义。mut-bind 是微信互斥事件的原生概念，和这些 Vue 修饰符都不等价。 |
 | v-model | 已覆盖的原生输入和静态参数组件模型映射到属性、事件、回写；复杂 Vue transform 不应推断为支持。 |
 | v-html | 近似：在宿主中生成 rich-text 的 nodes 绑定，用微信支持的富文本子集渲染；不是 HTML DOM 注入，不执行脚本，内部不能承载 Vue 事件或组件；只传入可信内容。 |
-| 静态 slots、scoped/dynamic slots | 默认/具名静态 slot 使用原生 WXML slot 和 JS Component() 多插槽选项；scoped/dynamic slots 及 Transition/KeepAlive 保持明确降级。 |
+| 静态 slots、scoped/dynamic slots | 默认/具名静态 slot 使用原生 WXML slot 和 JS Component() 多插槽选项；可静态解析的 scoped slot 参数在编译期替换，其他 scoped slots 和动态插槽名明确降级。`Transition` / `KeepAlive` 也明确降级。 |
 
 事件参考：[微信 WXML 事件](https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxml/event.html)。对于省略的指令、修饰符或参数，生成 JS 的 `unsupported template capabilities:` 列出能力名；CLI 和 `CompileResult.warnings` 同时报告源文件和降级能力。这不会引入替代运行时。基础 slot 详见 [native-first runtime boundary](./native-first-runtime-boundary.md)。
 

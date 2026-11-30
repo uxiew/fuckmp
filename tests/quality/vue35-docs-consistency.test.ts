@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 
 const FORMAL_DOCS = [
-  'README.md',
+  'docs/automation.md',
   'docs/TODO.md',
   'docs/latest-platform-baseline.md',
   'docs/native-first-runtime-boundary.md'
@@ -61,8 +61,8 @@ const LATEST_MATRIX_ROWS = [
   },
   {
     label: 'scoped slots / dynamic slots',
-    status: '明确降级 / 不宣称支持',
-    refs: ['tests/e2e/unsupported-template-boundary.test.ts']
+    status: '静态可解析参数编译期替换 / 其余明确降级',
+    refs: ['tests/e2e/slots-provide-inject-boundary.test.ts', 'tests/e2e/unsupported-template-boundary.test.ts']
   },
   {
     label: '`provide` / `inject`',
@@ -101,7 +101,7 @@ const LATEST_MATRIX_ROWS = [
   }
 ]
 
-const README_NATIVE_FIRST_REFS = [
+const NATIVE_FIRST_REFS = [
   'tests/e2e/define-props-type-based.test.ts',
   'tests/e2e/typed-emits.test.ts',
   'tests/e2e/native-v-model.test.ts',
@@ -143,11 +143,11 @@ describe('Vue 3.5 Native-first 文档一致性', () => {
     }
   })
 
-  it('README 的 Native-first 公开矩阵必须镜像核心能力测试面', () => {
-    const readme = readProjectFile('README.md')
+  it('编译回归测试索引必须覆盖 Native-first 核心能力测试面', () => {
+    const automation = readProjectFile('docs/automation.md')
 
-    for (const ref of README_NATIVE_FIRST_REFS) {
-      expect(readme).toContain(ref)
+    for (const ref of NATIVE_FIRST_REFS) {
+      expect(automation).toContain(`](../${ref})`)
     }
   })
 

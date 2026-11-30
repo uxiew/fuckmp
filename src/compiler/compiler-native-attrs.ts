@@ -119,6 +119,11 @@ function declaredAttr(unit: Unit, name: string): boolean {
   return Object.keys(unit.record.context.props).some(prop => prop === name || kebabCase(prop) === name)
 }
 
+function booleanAttr(unit: Unit, name: string): boolean {
+  const prop = Object.entries(unit.record.context.props).find(([key]) => key === name || kebabCase(key) === name)?.[1]
+  return !!prop && typeof prop !== 'function' && (prop.type === Boolean || prop.type === 'Boolean')
+}
+
 function declaredEvent(unit: Unit, event: string): string | undefined {
   const { emits } = unit.record.context
   return emits.some(emit => emit === event || kebabCase(emit) === event) ? event :
@@ -208,7 +213,11 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
           }
           continue
         }
-        if (declaredAttr(target, name)) continue
+        if (declaredAttr(target, name)) {
+          if (booleanAttr(target, name) && (value == null || value === '' || value === name)) attrs.set(name, bind('true'))
+          else if (value == null) attrs.set(name, '')
+          continue
+        }
         if (!acceptsAttr(target, name)) {
           if (target.record.context.defineOptions?.inheritAttrs === false) attrs.delete(name)
           else warn.add(`<${site.tag}> 没有可确定的单根，无法转发 ${name}`)

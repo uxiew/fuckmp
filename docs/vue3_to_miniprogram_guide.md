@@ -2,11 +2,11 @@
 
 ## 📋 概述
 
-本指南详细说明 FuckMP 编译器如何将 Vue3 单文件组件 (SFC) 自动转换为微信小程序原生代码。与手动迁移不同，以下转换全部由编译器自动完成——你只需用 Vue3 语法编写代码。
+以下示例对照 Vue 3 SFC 与微信原生产物。能直接使用的 Vue 写法及降级边界见[特性与限制](features.md)。
 
 ## 🔄 编译产物结构
 
-每个 Vue SFC 文件被编译为 4 个小程序原生文件：
+独立的页面或原生组件 SFC 通常生成四种产物（内联组件直接写入调用方）：
 
 ```
 # Vue3 源文件
@@ -25,8 +25,8 @@ pages/index/index.json    # 配置（usingComponents 等）
 app.js                     # 应用入口
 app.json                   # 应用配置（页面路由）
 app.wxss                   # 全局样式
-runtime-injection.js       # 响应式运行时（ref/reactive/computed 桥接）
-helpers.wxs                # WXS 辅助模块（当模板中使用了 JS 方法时自动生成）
+runtime-injection.js       # 核心及按需响应式桥接
+helpers.wxs                # WXS 辅助模块（模板使用支持的辅助方法时生成）
 ```
 
 ## 🏗️ 模板语法转换
@@ -127,7 +127,7 @@ helpers.wxs                # WXS 辅助模块（当模板中使用了 JS 方法�
 
 ## 🧮 WXS 辅助模块
 
-WXML 模板不支持 JavaScript 方法调用。编译器会自动检测模板中的 JS 方法调用，将其转换为 WXS 辅助函数，并在需要时自动生成 `helpers.wxs` 文件和注入引用。
+WXML 模板不能运行任意 JavaScript。下列受支持的方法可转成 WXS 辅助调用；编译器按需生成 `helpers.wxs` 和模板引用。
 
 ### 自动转换的方法
 
@@ -182,9 +182,8 @@ const increment = () => {
 **编译行为**：
 
 1. **data 初始值**：`ref(0)` → `data: { count: 0 }`
-2. **运行时 Proxy**：页面 `onLoad` 时，运行时为每个 ref/reactive 创建 Proxy
-3. **自动 setData**：修改 `count.value` 时，自动调用 `this.setData({ count: newValue })`
-4. **computed 同步**：任何 ref/reactive 修改后，自动重新计算所有 computed 属性
+2. **状态更新**：修改 `count.value` 会发布到小程序 `data`，更新模板绑定
+3. **computed 同步**：根据依赖变更计算并发布派生值，详见 [computed / watch 变更判定](native-computed-watch-semantics.md)
 
 ### 方法中访问响应式变量
 
@@ -194,7 +193,6 @@ const increment = () => {
 <script setup lang="ts">
 const count = ref(0)
 
-// 编译后方法中 this.count 是 Proxy，.value 赋值触发 setData
 const increment = () => {
   count.value++
 }
@@ -335,17 +333,18 @@ import '../assets/global.scss'
 </style>
 ```
 
+样式导入相对于来源文件。脚本里的样式导入会编译 CSS 规则并合并到该 SFC 的 WXSS；如果要在当前 style 块中用 Sass 变量或 mixin，应在 style 块里导入其定义。
+
 ## 🔄 生命周期映射
 
 ### 页面生命周期
 
 | Vue3 | 小程序 Page | 说明 |
 |------|------------|------|
-| `onMounted` | `onLoad` | 页面加载 |
+| `onMounted` | `onReady` | 页面初次渲染完成 |
 | `onUnmounted` | `onUnload` | 页面卸载 |
-| — | `onShow` | 直接使用原生钩子 |
-| — | `onHide` | 直接使用原生钩子 |
-| — | `onPullDownRefresh` | 下拉刷新 |
+
+不要从 `vue` 导入微信专用钩子，例如 `onLoad`；这不是 Vue API。
 
 ### 组件生命周期
 
@@ -403,13 +402,13 @@ fmp build --input src --output dist
 
 | 特性 | 状态 | 替代方案 |
 |------|------|---------|
-| `watch` / `watchEffect` | 降级 | 在方法中手动处理 |
-| `provide` / `inject` | 降级 | 使用全局状态或 props 传递 |
+| 动态来源或不可追踪的 `watch` / `watchEffect` | 降级 | 改用可静态追踪的来源，或在方法中显式处理 |
+| 动态或不可解析的 `provide` / `inject` | 降级 | 改用静态键和可解析的组件链，或用 props 传递 |
 | `defineExpose` | 降级 | 使用 triggerEvent 通信 |
 | `Teleport` | 不支持 | 小程序无等价能力 |
 | `Suspense` | 不支持 | 使用 loading 状态管理 |
 | `Transition` / `KeepAlive` | 不支持 | 使用 CSS 动画或条件渲染 |
-| Scoped slots | 不支持 | 使用 props + 事件替代 |
+| Scoped slots | 可静态解析的参数在编译期替换；其他写法降级 | 传字面量或透传调用方已绑定的 prop；其余场景改用 props + 事件 |
 | Dynamic slots | 不支持 | 使用固定具名插槽 |
 
 ### 模板表达式限制
@@ -443,5 +442,5 @@ src/
 
 - 页面文件放在 `pages/` 目录下
 - 组件文件放在 `components/` 目录下
-- 以 `_` 开头的文件和目录自动跳过编译
+- 全量构建扫描时跳过以 `_` 开头的文件和目录
 - 支持嵌套页面路由（如 `pages/index/index.vue` 和 `pages/profile.vue`）

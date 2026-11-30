@@ -51,6 +51,7 @@ export class StyleTransformer {
     options: {
       scoped?: boolean
       minify?: boolean
+      preserveVariables?: boolean
     } = {}
   ): Promise<StyleTransformResult> {
     try {
@@ -64,7 +65,7 @@ export class StyleTransformer {
       let removedRules = 0
 
       // 小程序样式转换
-      wxss = this.transformMiniprogramStyles(wxss)
+      wxss = this.transformMiniprogramStyles(wxss, options.preserveVariables)
 
       // 作用域样式处理
       if (options.scoped) {
@@ -106,7 +107,7 @@ export class StyleTransformer {
   /**
    * 转换小程序样式
    */
-  private transformMiniprogramStyles(css: string): string {
+  private transformMiniprogramStyles(css: string, preserveVariables = false): string {
     let transformedCSS = css
 
     // 单位转换
@@ -119,7 +120,7 @@ export class StyleTransformer {
     transformedCSS = transformStyleProperties(transformedCSS)
 
     // 值转换
-    transformedCSS = transformStyleValues(transformedCSS)
+    transformedCSS = transformStyleValues(transformedCSS, preserveVariables)
 
     return transformedCSS
   }

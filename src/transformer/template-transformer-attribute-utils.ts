@@ -10,6 +10,12 @@ import type { TemplateTransformResult } from './template-transformer.js'
 
 export type TemplateDirectiveTransformer = (node: object, directive: TemplateDirectiveLike) => Record<string, string | boolean | undefined>
 
+/** Vue compiler 会把静态 style 解析成 bind 指令，这里按原始属性文本恢复。 */
+export function restoreLegacyStaticStyleBinding(directive: VueTemplateDirective): string | null {
+  if (directive.name !== 'bind' || directive.rawName || getSimpleVueExpression(directive.arg) !== 'style') return null
+  return directive.loc?.source.trimStart().match(/^style\s*=\s*(["'])([\s\S]*)\1$/)?.[2] ?? null
+}
+
 function readLegacyModifiers(modifiers: readonly unknown[]): string[] {
   return modifiers.filter((modifier): modifier is string => typeof modifier === 'string')
 }

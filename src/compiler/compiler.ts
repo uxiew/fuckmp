@@ -39,7 +39,7 @@ import { basename, dirname, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
-import { analyzeInlineSfc, canInlineInCaller, isPropOnlySetup } from './compiler-inline-sfc.js'
+import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, isPropOnlySetup } from './compiler-inline-sfc.js'
 import { registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
@@ -85,7 +85,7 @@ export class Vue3MiniprogramCompiler {
 
     // 初始化用户配置管理器
     this.userConfigManager = new UserConfigManager()
-    this.userConfigManager.loadConfig(process.cwd()) // 从当前工作目录加载配置
+    this.userConfigManager.loadConfig(process.cwd(), projectRoot)
 
     // 初始化运行时注入器
     this.runtimeInjector = new RuntimeInjector(this.configManager.getOptions())
@@ -210,12 +210,13 @@ export class Vue3MiniprogramCompiler {
       // 写入文件（应用入口文件由运行时注入器处理）
       if ('wxml' in generateResult) {
         const options = this.configManager.getOptions()
+        const userConfig = this.userConfigManager.getLoadedConfig()
         await writeGeneratedOutputFiles({
           inputPath: outputSource,
           inputRoot: options.input,
           outputRoot: options.output,
           generateResult,
-          userConfig: this.userConfigManager.getConfig(),
+          ...(userConfig && { userConfig }),
           pathResolver: this.pathResolver
         })
       }
@@ -364,13 +365,19 @@ export class Vue3MiniprogramCompiler {
         if (!target) continue
         const isPackage = Boolean(packageTarget || packaged)
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
-        if (candidate.definition && canInlineInCaller(caller, binding.local.name, candidate.definition)) {
+        const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition) : undefined
+        const reportProp = (line: number, message: string) => {
+          warnings?.push({ file: importer, message, line })
+          logger.warn(`${importer}:${line}: ${message}`)
+        }
+        if (candidate.definition && !inlineIssue) {
+          checkComponentStringProps(caller, binding.local.name, candidate.definition.props, reportProp)
           registerInlineSfc(context, binding.local.name, candidate.definition)
           context.components.delete(binding.local.name)
           continue
         }
         if (candidate.mode === 'inline') {
-          throw new Error(`${importer}: <${binding.local.name}> cannot inline ${target}; the SFC or call site requires a native Component`)
+          throw new Error(`${importer}: <${binding.local.name}> cannot inline ${target}; the SFC or call site requires a native Component${inlineIssue ? ' (' + inlineIssue + ')' : ''}`)
         }
         if (!isPackage) continue
         const input = this.configManager.getOptions().input
@@ -388,7 +395,9 @@ export class Vue3MiniprogramCompiler {
             throw error
           }
         }
-        registerNativeSfc(context, binding.local.name, target, this.compiledComponents.get(virtual)?.context.emits ?? [])
+        const compiled = this.compiledComponents.get(virtual)?.context
+        if (compiled) checkComponentStringProps(caller, binding.local.name, new Map(Object.entries(compiled.props)), reportProp)
+        registerNativeSfc(context, binding.local.name, target, compiled?.emits ?? [])
       }
     }
   }

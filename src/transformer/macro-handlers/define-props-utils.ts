@@ -27,6 +27,7 @@ export interface MacroPropDefinition {
   default?: StaticValue
   required?: boolean
   validator?: Function
+  stringLiterals?: string[]
 }
 
 /** defineProps 中单个 prop 的归一化前定义值。 */
@@ -85,7 +86,7 @@ export function transformToMiniprogramProperties(
       const propDef = Array.isArray(definition) ? undefined : definition
       const rawType = Array.isArray(definition) ? definition : propDef?.type
       const propType = Array.isArray(rawType) ? rawType[0] : rawType
-      const finalType = propType || String
+      const finalType = propType === undefined ? String : propType
       properties[key] = {
         type: finalType,
         value: propDef?.default !== undefined ? propDef.default : getDefaultValue(finalType)

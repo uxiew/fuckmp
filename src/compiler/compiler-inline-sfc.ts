@@ -1,11 +1,11 @@
-import { parse } from '@babel/parser'
+import { parse, parseExpression } from '@babel/parser'
 import type { Node } from '@babel/types'
 import { compileTemplate } from '@vue/compiler-sfc'
 import postcss from 'postcss'
 import { createHash } from 'node:crypto'
-import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
-import type { ParseResult, TransformContext } from '@/types/index.js'
-import { canInlineSfcCall, canInlineSfcTemplate, normalizeInlineSfcTag, type InlineSfc } from '@/transformer/sfc-inline.js'
+import type { VueTemplateElement, VueTemplateNode } from '@/parser/vue-template-ast.js'
+import type { ParseResult, TransformContext, TransformProp } from '@/types/index.js'
+import { inlineSfcCallIssue, canInlineSfcTemplate, normalizeInlineSfcTag, type InlineSfc } from '@/transformer/sfc-inline.js'
 import { nativeChangeModelTags } from '@/transformer/vue-template-node-basic-utils.js'
 import { generateStyleScopeId } from '@/transformer/style-transformer-utils.js'
 import { transformVueStyleBlocks, type CompilerStylePipelineDependencies, type CompilerStylePipelineOptions } from './compiler-style-utils.js'
@@ -56,19 +56,49 @@ export async function analyzeInlineSfc(
   return definition
 }
 
-export function canInlineInCaller(caller: ParseResult, name: string, definition: InlineSfc): boolean {
+function componentCalls(caller: ParseResult, name: string): VueTemplateElement[] {
   const root = caller.descriptor.template?.ast
-  if (!root) return false
-  let used = false
+  const calls: VueTemplateElement[] = []
   const target = normalizeInlineSfcTag(name)
-  return visit(root) && used
-  function visit(node: VueTemplateNode): boolean {
-    if (node.type === 1 && normalizeInlineSfcTag(node.tag) === target) {
-      used = true
-      if (!canInlineSfcCall(node, definition)) return false
+  if (root) visit(root)
+  return calls
+  function visit(node: VueTemplateNode): void {
+    if (node.type === 1 && normalizeInlineSfcTag(node.tag) === target) calls.push(node)
+    if (node.type === 0 || node.type === 1) node.children.forEach(visit)
+  }
+}
+
+export function inlineCallerIssue(caller: ParseResult, name: string, definition: InlineSfc): string | undefined {
+  const calls = componentCalls(caller, name)
+  if (calls.length === 0) return 'component is not used in the template'
+  for (const call of calls) {
+    const issue = inlineSfcCallIssue(call, definition)
+    if (issue) return 'unsupported attribute or slot: ' + issue
+  }
+  return undefined
+}
+
+export function checkComponentStringProps(
+  caller: ParseResult, name: string, props: ReadonlyMap<string, TransformProp>, report: (line: number, message: string) => void
+): void {
+  if (![...props.values()].some(prop => typeof prop !== 'function' && prop.stringLiterals?.length)) return
+  for (const call of componentCalls(caller, name)) {
+    for (const attr of call.props) {
+      const key = attr.type === 6 ? attr.name : attr.name === 'bind' && attr.arg?.type === 4 && attr.arg.isStatic ? attr.arg.content : undefined
+      if (!key) continue
+      const prop = props.get(key.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()))
+      if (!prop || typeof prop === 'function' || !prop.stringLiterals?.length) continue
+      let value = attr.type === 6 ? attr.value?.content : undefined
+      if (attr.type === 7 && attr.exp) {
+        try {
+          const expression = parseExpression(attr.exp.loc.source)
+          if (expression.type === 'StringLiteral') value = expression.value
+        } catch {}
+      }
+      if (value !== undefined && !prop.stringLiterals.includes(value)) {
+        report(attr.loc.start.line, `<${name}> ${key} 不支持 ${JSON.stringify(value)}；支持：${prop.stringLiterals.join(', ')}`)
+      }
     }
-    if (node.type === 0 || node.type === 1) return node.children.every(visit)
-    return true
   }
 }
 

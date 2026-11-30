@@ -1,0 +1,112 @@
+--- WXML ---
+<view class="fmp-ui-checkbox-group" data-v-SCOPE><slot></slot></view>
+
+--- WXSS ---
+.fmp-ui-checkbox-group[data-v-SCOPE] { color: var(--fmp-ui-text-color, #182032); }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "apply-shared"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: {
+    fmpProvide_k_fmp_2d_ui_2d_checkbox_2d_group: null
+  },
+    properties: {
+      disabled: {
+        type: Boolean,
+        value: false
+      },
+      value: {
+        type: Array,
+        value: []
+      }
+    },
+    methods: {
+      toggle: function(item, checked) {
+  const next = this.data.value.filter(entry => entry !== item);
+  if (checked) next.push(item);
+  {
+    const _modelValue = next;
+    this.setData({
+      'value': _modelValue
+    });
+    this._updateComputed();
+    this.triggerEvent('update:value', _modelValue);
+  }
+},
+      _fmpReadProvide: function(key) {
+  switch (key) {
+    case "k_fmp_2d_ui_2d_checkbox_2d_group": return __fmpComposition.providedObject({ "value": __fmpComposition.providedRef(this, "value"), "disabled": __fmpComposition.providedRef(this, "mergedDisabled"), "toggle": this["toggle"].bind(this) });
+  }
+  return undefined;
+},
+      _emitUpdateValue: function(detail) { this.triggerEvent('update:value', detail) },
+      _computed_mergedDisabled: function() {
+    return this.properties.disabled === true
+  },
+      _updateComputed: function(changes) {
+    const table = [["mergedDisabled",["disabled"]]];
+    const writes = changes?.map(key => key.replace(/\[(\d+)\]/g, '.$1'));
+    const affected = deps => !deps || writes.some(write => deps.some(dep =>
+      dep === write || dep.startsWith(write + '.') || write.startsWith(dep + '.')
+    ));
+    if (writes) {
+      for (const [key, deps] of table) {
+        if (this[key]?._isComputed && affected(deps)) this[key]._dirty = true;
+      }
+    }
+    const patch = {};
+    for (const [key, deps] of table) {
+      const computed = this[key];
+      if (computed?._isComputed) {
+        void computed.value;
+      } else if (!writes || affected(deps)) {
+        const value = this['_computed_' + key]();
+        if ((value !== null && typeof value === 'object') || !Object.is(this.data?.[key], value)) patch[key] = value;
+      }
+    }
+    if (Object.keys(patch).length) (this._setComputedData || this.setData).call(this, patch);
+  }
+    },
+    observers: {
+      disabled: function() {
+    if (this.__computedReady) this._updateComputed(["disabled"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  }
+    },
+    lifetimes: {
+      attached: function() {
+    __fmpComposition.registerProviderTokens(this, ["fmpProvide_k_fmp_2d_ui_2d_checkbox_2d_group"]);
+  },
+      detached: function() {
+    __fmpComposition.unregisterProvides(this, ["fmpProvide_k_fmp_2d_ui_2d_checkbox_2d_group"]);
+  }
+    },
+    options: {
+      multipleSlots: true
+    },
+    _reactiveVariables: [{
+        name: "mergedDisabled",
+        type: "computed",
+        initialValue: function() { return this.properties.disabled === true }
+      }],
+    _fmpProvideKeys: ["k_fmp_2d_ui_2d_checkbox_2d_group"]
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

@@ -1,0 +1,128 @@
+--- WXML ---
+<wxs module="fmpBindings">
+function isArray(value) { return value && value.constructor === 'Array'; }
+function pairs(value) {
+  var text = JSON.stringify(value);
+  var out = [];
+  var depth = 0;
+  var start = -1;
+  var key = true;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (start !== -1) {
+      if (ch.charCodeAt(0) === 92) i++;
+      else if (ch === '"') {
+        if (depth === 1 && key) {
+          var name = JSON.parse(text.slice(start, i + 1));
+          out.push([name, value[name]]);
+          key = false;
+        }
+        start = -1;
+      }
+    } else if (ch === '"') start = i;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth--;
+    else if (ch === ',' && depth === 1) key = true;
+  }
+  return out;
+}
+function classes(value, encoded) {
+  var kind = encoded ? value[0] : 0;
+  if (encoded) value = value[1];
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object') return '';
+  var out = [];
+  var i;
+  if (kind === 1 || (kind === 0 && isArray(value))) {
+    for (i = 0; i < value.length; i++) {
+      var entry = classes(value[i], kind === 1);
+      if (entry) out.push(entry);
+    }
+  } else {
+    var entries = kind === 2 ? value : pairs(value);
+    for (i = 0; i < entries.length; i++) if (entries[i] && entries[i][1]) out.push(entries[i][0]);
+  }
+  return out.join(' ').trim();
+}
+
+module.exports = { classes: classes };
+</wxs>
+<button disabled="{{disabled || loading}}" loading="{{loading}}" bind:tap="handleClick" class="{{'fmp-ui-button' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-button--' + type)], [0, ('fmp-ui-button--' + size)], [2, [['fmp-ui-button--round', round]]]]], true))}}" data-v-SCOPE style="{{fmpAttrsStyle}}"><slot name="icon"></slot><slot></slot></button>
+
+--- WXSS ---
+.fmp-ui-button[data-v-SCOPE] {
+  margin: 0;
+  padding: 0 28rpx;
+  border-radius: var(--fmp-ui-radius, 16rpx);
+  background: var(--fmp-ui-surface, #fff);
+  color: var(--fmp-ui-text-color, #182032);
+  font-size: 30rpx;
+}.fmp-ui-button--primary[data-v-SCOPE] {
+  background: var(--fmp-ui-primary-color, #2458c6);
+  color: var(--fmp-ui-on-primary, #fff);
+}.fmp-ui-button--small[data-v-SCOPE] { font-size: 26rpx; padding: 0 20rpx; }.fmp-ui-button--large[data-v-SCOPE] { font-size: 34rpx; padding: 0 36rpx; }.fmp-ui-button--round[data-v-SCOPE] { border-radius: 200rpx; }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "apply-shared"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: function() {
+            return {};
+          },
+    properties: {
+      type: {
+        type: String,
+        value: "default"
+      },
+      size: {
+        type: String,
+        value: "medium"
+      },
+      round: {
+        type: Boolean,
+        value: false
+      },
+      disabled: {
+        type: Boolean,
+        value: false
+      },
+      loading: {
+        type: Boolean,
+        value: false
+      },
+      fmpAttrsStyle: {
+        type: String,
+        value: ""
+      }
+    },
+    methods: {
+      handleClick: function(event) {
+  if (!this.properties.disabled && !this.properties.loading) this.triggerEvent('click', event);
+},
+      _emitClick: function(detail) { this.triggerEvent('click', detail) },
+      _updateComputed: function() {
+    // 没有计算属性需要更新
+  }
+    },
+    options: {
+      multipleSlots: true
+    }
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

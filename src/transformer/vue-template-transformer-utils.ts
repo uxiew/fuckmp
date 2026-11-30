@@ -34,6 +34,7 @@ import { renderLiteralWxmlText } from './wxml-literals.js'
 import { expandInlineSfc, getInlineSfc } from './sfc-inline.js'
 import { isNativeSfcEvent } from './sfc-native-events.js'
 import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } from './wxml-binding-normalization.js'
+import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -265,7 +266,13 @@ export function transformVueTemplateElementProps(
         staticStyle = prop.value?.content || ''
       } else {
         const attrName = mapVueTemplateAttributeName(tagName, prop.name)
-        attrs.push(`${attrName}="${prop.value?.content || ''}"`)
+        if ((prop.value === undefined || prop.value.content === '') && isNativeBooleanAttr(tagName, attrName)) {
+          attrs.push(`${attrName}="{{true}}"`)
+        } else if (prop.value === undefined && isCustomComponentTag(tagName)) {
+          attrs.push(attrName)
+        } else {
+          attrs.push(`${attrName}="${prop.value?.content || ''}"`)
+        }
       }
       return
     }
@@ -498,34 +505,6 @@ function escapeAttributeExpression(expression: string): string {
   return expression.replace(/"/g, '&quot;')
 }
 
-/** Vue compiler 会把静态 style 解析成 bind 指令，这里按原始属性文本恢复。 */
-function restoreLegacyStaticStyleBinding(directive: VueTemplateDirective): string | null {
-  if (directive.name !== 'bind') return null
-
-  const arg = getSimpleVueExpression(directive.arg)
-  if (arg !== 'style' || directive.rawName) return null
-
-  const rawSource = directive.loc?.source
-  if (typeof rawSource !== 'string') return null
-
-  return restoreLegacyWxAttribute(rawSource, arg)
-}
-
-function restoreLegacyWxAttribute(rawSource: string, attrName: string): string | null {
-  if (!rawSource.trimStart().startsWith(attrName)) return null
-
-  const equalIndex = rawSource.indexOf('=')
-  if (equalIndex === -1) return null
-
-  const valueSource = rawSource.slice(equalIndex + 1).trim()
-  const quote = valueSource[0]
-  if ((quote !== '"' && quote !== "'") || valueSource[valueSource.length - 1] !== quote) {
-    return null
-  }
-
-  return valueSource.slice(1, -1)
-}
-
 /** 将 Vue/HTML 源属性名收敛为微信原生属性名。 */
 function mapVueTemplateAttributeName(tagName: string | undefined, attrName: string | undefined): string {
   if (tagName === 'a' && attrName === 'href') {
@@ -533,4 +512,12 @@ function mapVueTemplateAttributeName(tagName: string | undefined, attrName: stri
   }
 
   return attrName || ''
+}
+
+function isNativeBooleanAttr(tag: string | undefined, name: string): boolean {
+  return name === 'hidden' || tag === 'text' && ['selectable', 'user-select', 'decode'].includes(name) ||
+    tag === 'button' && ['disabled', 'loading', 'plain'].includes(name) ||
+    ['input', 'textarea', 'switch', 'checkbox', 'radio', 'slider'].includes(tag ?? '') && name === 'disabled' ||
+    ['input', 'textarea'].includes(tag ?? '') && ['focus', 'auto-focus'].includes(name) ||
+    ['checkbox', 'radio', 'switch'].includes(tag ?? '') && name === 'checked'
 }

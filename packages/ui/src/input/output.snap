@@ -1,0 +1,80 @@
+--- WXML ---
+<input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" bind:input="onInput" class="fmp-ui-input" data-v-SCOPE />
+
+--- WXSS ---
+.fmp-ui-input[data-v-SCOPE] {
+  min-height: 80rpx;
+  padding: 0 24rpx;
+  border: 2rpx solid var(--fmp-ui-border-color, #a7b1c2);
+  border-radius: var(--fmp-ui-radius, 16rpx);
+  color: var(--fmp-ui-text-color, #182032);
+}
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "isolated"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: function() {
+            return {};
+          },
+    properties: {
+      placeholder: {
+        type: String,
+        value: ""
+      },
+      disabled: {
+        type: Boolean,
+        value: false
+      },
+      value: {
+        type: String,
+        value: ""
+      }
+    },
+    methods: {
+      onInput: function(event) {
+  if ('detail' in event && typeof event.detail === 'object') {
+    {
+      const _modelValue = event.detail.value;
+      this.setData({
+        'value': _modelValue
+      });
+      this._updateComputed();
+      this.triggerEvent('update:value', _modelValue);
+    }
+  } else if ('target' in event) {
+    const field = event.target;
+    if (field) {
+      const _modelValue2 = field.value;
+      this.setData({
+        'value': _modelValue2
+      });
+      this._updateComputed();
+      this.triggerEvent('update:value', _modelValue2);
+    }
+  }
+},
+      _emitUpdateValue: function(detail) { this.triggerEvent('update:value', detail) },
+      _updateComputed: function() {
+    // 没有计算属性需要更新
+  }
+    }
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

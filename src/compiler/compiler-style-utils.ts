@@ -18,6 +18,7 @@ export interface CompilerStyleBlock {
   lang?: string
   /** 是否启用 scoped 样式。 */
   scoped?: boolean
+  preserveVariables?: true
 }
 
 /** 编译器样式解析器所需的最小接口。 */
@@ -124,10 +125,12 @@ export function createVueStyleParseOptions(
   scoped?: boolean
   sourcemap: boolean
   baseDir: string
+  preserveVariables?: true
 } {
   const parseOptions = {
     sourcemap,
-    baseDir: path.dirname(filename)
+    baseDir: path.dirname(filename),
+    ...(style.preserveVariables && { preserveVariables: style.preserveVariables })
   }
 
   return withOptionalScoped(parseOptions, style)
@@ -142,8 +145,9 @@ export function createVueStyleTransformOptions(
 ): {
   scoped?: boolean
   minify: boolean
+  preserveVariables?: true
 } {
-  return withOptionalScoped({ minify }, style)
+  return withOptionalScoped({ minify, ...(style.preserveVariables && { preserveVariables: style.preserveVariables }) }, style)
 }
 
 /**

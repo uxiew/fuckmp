@@ -11,7 +11,7 @@ interface PackageJson {
 }
 
 const packageJson = JSON.parse(readProjectFile('package.json')) as PackageJson
-const readme = readProjectFile('README.md')
+const automation = readProjectFile('docs/automation.md')
 const todo = readProjectFile('docs/TODO.md')
 
 describe('npm 包真实安装 smoke 入口一致性', () => {
@@ -24,9 +24,9 @@ describe('npm 包真实安装 smoke 入口一致性', () => {
     expect(script).toContain('skipped')
   })
 
-  it('README 和 TODO 记录 package smoke 验收入口', () => {
-    expect(readme).toContain('pnpm test:package-smoke')
-    expect(readme).toContain('FUCKMP_PACKAGE_SMOKE=1')
+  it('自动化测试文档和 TODO 记录 package smoke 验收入口', () => {
+    expect(automation).toContain('pnpm test:package-smoke')
+    expect(automation).toContain('FUCKMP_PACKAGE_SMOKE=1')
     expect(todo).toContain('npm 包真实安装 smoke')
     expect(todo).toContain('tests/quality/package-smoke-docs-consistency.test.ts')
   })

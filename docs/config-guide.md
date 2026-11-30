@@ -4,9 +4,11 @@
 
 Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生成的小程序配置。配置文件支持 JSON 与 JavaScript 格式，提供了丰富的配置选项。
 
-## 配置文件查找顺序
+编译参数（如 `input`、`output`、`appId`、`optimization`）用 `fuckmp build --config vue3mp.config.js` 显式加载；`dev` 也接受相同选项。生成应用、页面、组件和项目 JSON 使用下列项目配置查找规则。
 
-编译器会按以下顺序查找配置文件（优先级从高到低）：
+## 项目配置文件查找顺序
+
+生成原生配置时，编译器按以下顺序查找项目配置文件（优先级从高到低）：
 
 1. `vue3mp.config.js` - JavaScript 配置文件 ✅
 2. `vue3mp.config.ts` - TypeScript 配置文件（暂不支持）
@@ -309,7 +311,7 @@ Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生
 
 ### 完整配置示例
 
-参考项目根目录下的 `vue3mp.config.example.json` 文件。
+参考[示例项目的配置](../examples/real-miniprogram/vue3mp.config.js)。
 
 ## 配置优先级
 
@@ -339,7 +341,7 @@ A: 请检查：
 A: 使用 `--verbose` 参数运行编译器，查看详细的配置加载日志：
 
 ```bash
-fuckmp build --verbose
+fuckmp build --config vue3mp.config.js --verbose
 ```
 
 ### Q: 支持哪些配置文件格式？

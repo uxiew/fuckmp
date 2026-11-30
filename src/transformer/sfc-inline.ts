@@ -5,8 +5,9 @@ import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 import { toKebabCase } from './vue-template-node-basic-utils.js'
 import { renderWxmlString } from './wxml-literals.js'
+import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 
-type Prop = { default?: unknown; type?: unknown }
+type Prop = { default?: unknown; type?: unknown; stringLiterals?: string[] }
 export interface InlineSfc {
   root: VueTemplateElement
   scope: string
@@ -63,8 +64,8 @@ export function canInlineSfcTemplate(definition: InlineSfc): boolean {
   }
 }
 
-export function canInlineSfcCall(node: VueTemplateElement, definition: InlineSfc): boolean {
-  if (!node.props.every(prop => {
+export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineSfc): string | undefined {
+  const supportedProp = (prop: VueTemplateProp) => {
     if (prop.type === 7 && ['if', 'else', 'else-if', 'for'].includes(prop.name)) return true
     if (prop.type === 7 && prop.name === 'on') {
       return prop.arg?.type === 4 && prop.arg.isStatic && definition.root.tag !== 'block'
@@ -73,15 +74,18 @@ export function canInlineSfcCall(node: VueTemplateElement, definition: InlineSfc
     if (name === undefined) return false
     if (findProp(definition, name) !== undefined) return true
     if (!nativeAttr.test(name)) return false
-    return definition.root.props.every(existing => propName(existing) !== name ||
+    return definition.root.props.every(existing => propName(existing) !== name || name === 'style' ||
       name === 'class' && (existing.type === 6 || prop.type === 6))
-  })) return false
-  return node.children.every(child => {
+  }
+  const unsupported = node.props.find(prop => !supportedProp(prop))
+  if (unsupported) return unsupported.loc.source
+  const supportedSlots = node.children.every(child => {
     if (child.type !== 1) return true
     const slot = child.props.find(prop => prop.type === 7 && prop.name === 'slot')
     if (!slot) return !child.props.some(prop => prop.type === 6 && prop.name === 'slot')
     return child.tag === 'template' && child.props.length === 1 && slot.type === 7 && !slot.exp && slot.arg?.type === 4 && slot.arg.isStatic
   })
+  return supportedSlots ? undefined : 'slot content'
 }
 
 export function expandInlineSfc(
@@ -155,7 +159,25 @@ export function expandInlineSfc(
     if (definition.scope && item.tag !== 'block') append('class', definition.scope)
     if (!root && context.hasScoped && item.tag !== 'block') append('data-v-fmp-inline', '')
     if (root) for (const attr of attrs) {
-      if (attr.type === 6 && ['class', 'style'].includes(attr.name)) append(attr.name, attr.value?.content ?? '')
+      if (propName(attr) === 'style') {
+        const own = props.filter(prop => propName(prop) === 'style')
+        if (own.length === 0) {
+          props.push(attr)
+          continue
+        }
+        const styleExpression = (prop: VueTemplateProp) => {
+          const literal = prop.type === 6 ? prop.value?.content ?? '' : restoreLegacyStaticStyleBinding(prop)
+          return literal !== null ? renderWxmlString(literal, result, context) : prop.type === 7 ? prop.exp?.loc.source ?? 'null' : 'null'
+        }
+        const source = '[' + [...own, attr].map(styleExpression).join(', ') + ']'
+        const index = props.findIndex(prop => propName(prop) === 'style')
+        for (let i = props.length - 1; i >= 0; i--) if (propName(props[i]!) === 'style') props.splice(i, 1)
+        props.splice(index, 0, {
+          type: 7, name: 'bind', rawName: ':style', modifiers: [], loc: attr.loc,
+          arg: { type: 4, isStatic: true, content: 'style', constType: 3, loc: attr.loc },
+          exp: { type: 4, isStatic: false, content: source, constType: 0, loc: { ...attr.loc, source } }
+        })
+      } else if (attr.type === 6 && attr.name === 'class') append(attr.name, attr.value?.content ?? '')
       else props.push(attr)
     }
     return { ...item, props, children: item.children.flatMap(child) }
