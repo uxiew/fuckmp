@@ -214,14 +214,23 @@ export function transformVueTemplateElementNode(
   selection: UiSelection | null = null,
   root = false
 ): string {
-  if (/^(?:Teleport|teleport|RouterView|router-view)$/.test(node.tag)) {
+  if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition)$/.test(node.tag)) {
     const teleport = /^teleport$/i.test(node.tag)
+    const transition = /^transition$/i.test(node.tag)
     ;(result.eventWarnings ??= []).push({
       line: node.loc.start.line,
       message: teleport ? '模板降级: Teleport 无法跨微信原生节点移动，内容保留在原处' :
+        transition ? '模板降级: 微信原生不支持 Vue Transition 过渡，内容直接渲染' :
         '模板降级: RouterView 不提供 Vue Router 视图，请在配置中声明微信小程序页面'
     })
-    return teleport ? node.children.map(child => renderChild(child)).join('') : ''
+    return teleport || transition ? node.children.map(child => renderChild(child)).join('') : ''
+  }
+  if (node.tag === 'slot' && node.props.some(prop => prop.type === 7 && prop.name === 'bind' &&
+    getSimpleVueExpression(prop.arg) !== 'name')) {
+    ;(result.slotWarnings ??= []).push({
+      line: node.loc.start.line,
+      message: '作用域插槽声明降级: 微信原生 <slot> 不会传递插槽参数，仅支持编译期可解析的透传'
+    })
   }
   const inline = getInlineSfc(context, node.tag)
   if (!inline) resolveScopedSlots(node, context, result)

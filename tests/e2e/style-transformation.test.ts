@@ -96,6 +96,36 @@ const tone = ref('#1e58b2')
     }
   })
 
+  it('opens compiler-owned children to scoped deep styles, leaving unrelated children isolated', async () => {
+    const files = {
+      'pages/index.vue': `<template><view><Local /><NativeCard /></view></template>
+<script setup>
+import Local from '../components/Local.vue'
+</script>
+<style scoped>
+:deep(.inner) { color: green; }
+</style>`,
+      'components/Local.vue': '<template><text class="inner">Child</text></template>',
+      'components/Other.vue': '<template><text>Unrelated</text></template>',
+      'components/NativeCard.js': 'Component({})',
+      'components/NativeCard.wxml': '<view />'
+    }
+    for (const [file, content] of Object.entries(files)) {
+      const path = `deep-probe/${file}`
+      await createTestFile(path, content)
+      testFiles.push(path)
+    }
+    const input = join(getTestDir(), 'deep-probe')
+    const probe = new Vue3MiniprogramCompiler({ input, output: join(getTestDir(), 'deep-probe-out') })
+    const result = await probe.compile()
+    expect(result.errors).toEqual([])
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Local.json')).styleIsolation).toBe('apply-shared')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Other.json')).styleIsolation).toBe('isolated')
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: join(input, 'pages/index.vue'), line: 6, message: expect.stringMatching(/:deep\(\).*native-card/)
+    }))
+  })
+
   describe('SCSS 到 WXSS 转换', () => {
     it('应该正确转换 SCSS 语法为 WXSS', async () => {
       const vueContent = `<template>

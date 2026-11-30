@@ -52,6 +52,7 @@ export const VUE3_MACROS = {
   onBeforeUpdate: 'onBeforeUpdate',
   onActivated: 'onActivated',
   onDeactivated: 'onDeactivated',
+  onLoad: 'onLoad',
   onErrorCaptured: 'onErrorCaptured',
   onRenderTracked: 'onRenderTracked',
   onRenderTriggered: 'onRenderTriggered',

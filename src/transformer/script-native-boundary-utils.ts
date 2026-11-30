@@ -27,7 +27,11 @@ export function applyDefineExposeMacro(macroCall: MacroCall, context: TransformC
   const previousKeys = Array.isArray(context.expose?.keys) ? context.expose.keys : []
   context.expose = createDefineExposeDegradeRecord(macroCall.arguments?.[0], previousKeys)
 
-  logger.warn(`defineExpose 已在原生小程序目标下降级: ${context.filename}`)
+  const line = Number.parseInt(macroCall.location, 10)
+  ;(context.scriptWarnings ??= []).push({
+    message: 'defineExpose 降级: 微信原生模板 ref 不提供 Vue 组件公开实例',
+    ...(Number.isFinite(line) && { line })
+  })
 }
 
 /**

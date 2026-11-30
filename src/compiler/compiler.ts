@@ -6,6 +6,7 @@ import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/i
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { refreshNativeAttrs } from './compiler-native-attrs.js'
+import { refreshDeepStyles } from './compiler-deep-styles.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
@@ -117,6 +118,7 @@ export class Vue3MiniprogramCompiler {
     const previousPackages = this.packageCompilations.size
     await this.compileSourceFile(filePath, warnings)
     const { input, output } = this.configManager.getOptions()
+    await refreshDeepStyles(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     const changedAttrs = refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings, filePath)
     const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath)
     await performRuntimeInjection({
@@ -163,14 +165,10 @@ export class Vue3MiniprogramCompiler {
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
-        ...(context.templateUnsupported?.capabilities ?? []).map((capability: string) => ({ message: `模板降级: ${capability}` })),
-        ...parseResult.descriptor.styles.flatMap(style => {
-          const index = style.scoped && context.components.size ? style.content.search(/:deep\s*\(/) : -1
-          return index < 0 ? [] : [{
-            line: style.loc.start.line + style.content.slice(0, index).split('\n').length - 1,
-            message: '样式限制: :deep() 无法穿透微信原生组件的隔离样式'
-          }]
-        }),
+        ...(context.templateUnsupported?.capabilities ?? [])
+          .filter((capability: string) => capability !== 'transition' && (capability !== 'scoped slots' ||
+            !results.template?.slotWarnings?.some(warning => warning.message.startsWith('作用域插槽声明降级:'))))
+          .map((capability: string) => ({ message: `模板降级: ${capability}` })),
         ...(results.template?.modelWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.uiWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.slotWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
@@ -201,6 +199,9 @@ export class Vue3MiniprogramCompiler {
         context,
         generateResult,
         ...(results.template && { template: results.template }),
+        deepStyleLines: parseResult.descriptor.styles.flatMap(style => style.scoped
+          ? [...style.content.matchAll(/:deep\s*\(/g)].map(match =>
+            style.loc.start.line + style.content.slice(0, match.index).split('\n').length - 1) : []),
         ...('wxml' in generateResult && {
           renderedWxml: {
             content: generateResult.wxml,
@@ -295,6 +296,7 @@ export class Vue3MiniprogramCompiler {
   /** 刷新依赖全局编译状态的项目级输出文件。 */
   async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
     const options = this.configManager.getOptions()
+    await refreshDeepStyles(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings)
     await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings)
 

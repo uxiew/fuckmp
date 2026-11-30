@@ -153,12 +153,24 @@ ${hasNativeWatchers ? nativeWatcherRuntime : ''}
 /**
  * 创建页面
  */
+function decodeRouteQuery(options) {
+  if (typeof options?.__fmpRouteQuery !== 'string' || Object.keys(options).length !== 1) return options;
+  for (const decode of [value => value, decodeURIComponent]) {
+    try {
+      const query = JSON.parse(decode(options.__fmpRouteQuery));
+      if (query && typeof query === 'object' && !Array.isArray(query)) return query;
+    } catch {}
+  }
+  return options;
+}
+
 function createPage(pageConfig) {
   const { _reactiveVariables: setup, ...options } = pageConfig;
   pageConfig = options;
   ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
   const originalOnLoad = pageConfig.onLoad || function() {};
-  pageConfig.onLoad = function() {
+  pageConfig.onLoad = function(...args) {
+    if (args.length) args[0] = decodeRouteQuery(args[0]);
     initializeNativeData(this);
     initializeSetupVariables(this, setup);
     this._fmpPrimeInject?.();
@@ -175,7 +187,7 @@ function createPage(pageConfig) {
         };
       }
     }
-    originalOnLoad.apply(this, arguments);
+    originalOnLoad.apply(this, args);
     if (this.__computedReady) this._updateComputed();
   };
   pageConfig._nextTick = nativeNextTick;

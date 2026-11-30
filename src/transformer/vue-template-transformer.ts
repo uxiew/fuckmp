@@ -81,7 +81,7 @@ export class VueTemplateTransformer {
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
-        if (/^(?:Teleport|teleport|RouterView|router-view)$/.test(component)) return
+        if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition)$/.test(component)) return
         if (resolveUiTag(component, context) !== undefined || getInlineSfc(context, component)) return
         result.components.add(component)
         if (!context.components.has(component) && !nativeChangeModelTags.has(component)) {

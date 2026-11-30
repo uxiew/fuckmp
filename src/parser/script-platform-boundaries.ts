@@ -77,11 +77,9 @@ export function lowerPlatformBoundaries(ast: t.File, filename: string): Composit
 function routeUrl(arg: t.Node | undefined): t.Expression | undefined {
   const absolutePath = (node: t.Node | undefined): node is t.StringLiteral =>
     t.isStringLiteral(node) && /^\/(?!\/)/.test(node.value)
-  if (absolutePath(arg)) return arg
-  if (!t.isObjectExpression(arg)) return
-  let path: t.Expression | undefined
+  let path: t.Expression | undefined = absolutePath(arg) ? arg : undefined
   let query: t.Expression | undefined
-  for (const prop of arg.properties) {
+  for (const prop of t.isObjectExpression(arg) ? arg.properties : []) {
     if (!t.isObjectProperty(prop) || prop.computed || !t.isExpression(prop.value)) return
     const name = t.isIdentifier(prop.key) ? prop.key.name : t.isStringLiteral(prop.key) ? prop.key.value : ''
     if (name === 'path' && !path && (!t.isStringLiteral(prop.value) || absolutePath(prop.value))) path = prop.value
@@ -89,20 +87,36 @@ function routeUrl(arg: t.Node | undefined): t.Expression | undefined {
     else return
   }
   if (!path) return
-  if (!query) return path
+  if (!query && t.isStringLiteral(path) && !path.value.split('#')[0]?.includes('?')) return path
   return t.callExpression(parseExpression(`(path, query) => {
-    const parts = [];
-    for (const [key, value] of Object.entries(query ?? {})) {
-      const name = encodeURIComponent(key);
-      for (const item of Array.isArray(value) ? value : [value]) {
-        if (item !== undefined) parts.push(item === null ? name : name + '=' + encodeURIComponent(item));
-      }
-    }
-    if (!parts.length) return path;
     const hashIndex = path.indexOf('#');
     const base = hashIndex < 0 ? path : path.slice(0, hashIndex);
     const hash = hashIndex < 0 ? '' : path.slice(hashIndex);
-    const separator = !base.includes('?') ? '?' : /[?&]$/.test(base) ? '' : '&';
-    return base + separator + parts.join('&') + hash;
-  }`), [path, query])
+    const queryIndex = base.indexOf('?');
+    const entries = Object.create(null);
+    const decode = value => {
+      const text = value.replace(/\\+/g, ' ');
+      try { return decodeURIComponent(text); } catch { return text; }
+    };
+    if (queryIndex >= 0) {
+      for (const part of base.slice(queryIndex + 1).split('&')) {
+        if (!part) continue;
+        const separator = part.indexOf('=');
+        const key = decode(separator < 0 ? part : part.slice(0, separator));
+        const value = separator < 0 ? null : decode(part.slice(separator + 1));
+        entries[key] = Object.prototype.hasOwnProperty.call(entries, key)
+          ? [].concat(entries[key], value) : value;
+      }
+    }
+    const scalar = value => value === null ? null : String(value);
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value === undefined) delete entries[key];
+      else entries[key] = Array.isArray(value)
+        ? value.filter(item => item !== undefined).map(scalar)
+        : scalar(value);
+    }
+    if (!Object.keys(entries).length) return (queryIndex < 0 ? base : base.slice(0, queryIndex)) + hash;
+    return (queryIndex < 0 ? base : base.slice(0, queryIndex)) +
+      '?__fmpRouteQuery=' + encodeURIComponent(JSON.stringify(entries)) + hash;
+  }`), query ? [path, query] : [path])
 }

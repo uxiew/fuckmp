@@ -128,9 +128,12 @@ it('maps expression-bodied and awaited router calls with query strings and locat
   </view>
 </template>
 <script setup>
+import { ref, onLoad } from 'vue'
 import { useRouter } from 'vue-router'
 const router = useRouter()
-const go = () => navigate('/pages/index?from=start', { q: 'one & two', tags: ['a', 'b'], bare: null, omit: undefined })
+const received = ref({})
+onLoad(options => { received.value = options })
+const go = () => navigate('/pages/index?from=start&repeat=x&repeat=y', { q: 'one & two 百%20+', tags: ['a', 'b'], bare: null, omit: undefined })
 const navigate = (path, query) => router.push({ path, query })
 async function replace() {
   await router.replace('/pages/index')
@@ -145,7 +148,15 @@ async function replace() {
   const { options, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page', undefined, { wx: { navigateTo, redirectTo } })
   const instance = createWeChatInstance(options)
   dispatchWeChatEvent(instance, wxml, 'button', 'tap')
-  expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/index?from=start&q=one%20%26%20two&tags=a&tags=b&bare' })
+  const url = navigateTo.mock.calls[0]?.[0]?.url
+  expect(url).toMatch(/^\/pages\/index\?__fmpRouteQuery=/)
+  const envelope = url.split('=')[1]
+  for (const value of [envelope, decodeURIComponent(envelope)]) {
+    runWeChatLifecycle(instance, 'onLoad', { __fmpRouteQuery: value })
+    expect(instance.data.received).toEqual({
+      from: 'start', repeat: ['x', 'y'], q: 'one & two 百%20+', tags: ['a', 'b'], bare: null
+    })
+  }
   let finished = false
   const pending = instance.replace().then(() => { finished = true })
   await Promise.resolve()

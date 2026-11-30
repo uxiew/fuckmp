@@ -200,6 +200,9 @@ const extra = ref(['x'])
     const warnings: Array<{ message: string; line?: number }> = []
     await compiler.compileFile(cardPath, warnings)
     await compiler.compileFile(pagePath, warnings)
+    expect(warnings).toContainEqual(expect.objectContaining({
+      file: cardPath, line: 4, message: expect.stringContaining('作用域插槽声明降级')
+    }))
     const pageWarnings = warnings.filter(warning => String(Reflect.get(warning, 'file')).includes('ScopedCardPage'))
     expect(pageWarnings.map(warning => warning.message)).toEqual([
       '模板降级: scoped slots',

@@ -64,7 +64,11 @@ defineExpose({
     const filePath = await createTestFile('components/ExposeCard.vue', source)
     testFiles.push('components/ExposeCard.vue')
 
-    await compiler.compileFile(filePath)
+    const warnings: Array<{ file: string; line?: number; message: string }> = []
+    await compiler.compileFile(filePath, warnings)
+    expect(warnings).toContainEqual(expect.objectContaining({
+      file: filePath, line: 16, message: expect.stringContaining('defineExpose 降级')
+    }))
 
     const jsContent = await readTestFile('output/components/ExposeCard.js')
     expect(() => parse(jsContent, { sourceType: 'script' })).not.toThrow()
