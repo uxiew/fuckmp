@@ -5,11 +5,25 @@ import { UI_IMPORT, type UiComponent } from './contract.js'
 import { gridRow } from './components/grid-row.js'
 import { gridCol } from './components/grid-col.js'
 import { icon } from './components/icon.js'
+import { space } from './components/space.js'
+import { flex } from './components/flex.js'
+import { layout } from './components/layout.js'
+import { layoutHeader } from './components/layout-header.js'
+import { layoutContent } from './components/layout-content.js'
+import { layoutFooter } from './components/layout-footer.js'
+import { layoutSider } from './components/layout-sider.js'
 
 const components: ReadonlyMap<string, UiComponent> = new Map<string, UiComponent>([
   ['GridRow', gridRow],
   ['GridCol', gridCol],
-  ['Icon', icon]
+  ['Icon', icon],
+  ['Space', space],
+  ['Flex', flex],
+  ['Layout', layout],
+  ['LayoutHeader', layoutHeader],
+  ['LayoutContent', layoutContent],
+  ['LayoutFooter', layoutFooter],
+  ['LayoutSider', layoutSider]
 ])
 
 export function collectUiBindings(ast: File): Map<string, UiComponent | null> {

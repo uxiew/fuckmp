@@ -4,10 +4,10 @@ import type { VueTemplateElement, VueTemplateNode, VueTemplateProp } from '@/par
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '../template-transformer.js'
 import { extractVueTemplateExpression, isVueTemplateSelfClosingTag, transformVueTemplateTagName } from '../vue-template-node-utils.js'
-import type { InlineUiComponent, UiMapping, UiNode, UiProp, UiValue } from './contract.js'
+import type { InlineUiComponent, UiMapping, UiNode, UiProp, UiSpacingPair, UiValue } from './contract.js'
 import { resolveUiTag } from './registry.js'
 
-type Value = { literal: UiValue } | { expression: string }
+type Value = { literal: UiValue | UiSpacingPair } | { expression: string }
 type Position = Pick<VueTemplateProp, 'loc'> | VueTemplateElement
 type RenderChild = (node: VueTemplateNode) => string
 export interface UiRootAttributes {
@@ -87,6 +87,7 @@ function renderInlineUi(
     if (!bindings.has(name) && rule.default !== undefined) bindings.set(name, { literal: rule.default })
   }
   const slots = new Map<string, VueTemplateNode[]>()
+  const renderedSlots = new Map<string, string>()
   const accepted = new Set(slotNames(definition.root))
   for (const child of element.children) {
     const directive = child.type === 1 && child.tag === 'template'
@@ -128,7 +129,8 @@ function renderInlineUi(
     const styles: string[] = []
     for (const [name, value] of Object.entries(node.attrs ?? {})) attrs += attribute(name, escapeAttr(value))
     for (const map of node.map ?? []) {
-      const value = bindings.get(map.prop)
+      const prop = map.to === 'style' && map.fallbackProp && !bindings.has(map.prop) ? map.fallbackProp : map.prop
+      const value = bindings.get(prop)
       if (!value) continue
       if (map.to === 'attr') {
         attrs += attribute(map.name, 'literal' in value ? escapeAttr(String(value.literal)) : mustache(value.expression))
@@ -144,7 +146,7 @@ function renderInlineUi(
           dynamicClasses.push(expression)
         }
       } else {
-        const css = renderStyle(map, value)
+        const css = renderStyle(map, value, rules[prop])
         if (css !== undefined) styles.push(`${map.name}:${css};`)
       }
     }
@@ -158,7 +160,11 @@ function renderInlineUi(
     }
     const children = (node.children ?? []).map(child => {
       if (!('slot' in child)) return render(child)
-      const wxml = (slots.get(child.slot) ?? []).map(renderChild).join('')
+      let wxml = renderedSlots.get(child.slot)
+      if (wxml === undefined) {
+        wxml = (slots.get(child.slot) ?? []).map(renderChild).join('')
+        renderedSlots.set(child.slot, wxml)
+      }
       return nativeSlots && child.slot !== 'default' && wxml
         ? `<view slot="${child.slot}">${wxml}</view>`
         : wxml
@@ -179,7 +185,10 @@ function readProp(prop: VueTemplateProp, rule: UiProp, context: TransformContext
       if (content !== '' && content !== 'true' && content !== 'false') return
       return { literal: content !== 'false' }
     }
-    if (rule.type === 'number') return content.trim() ? validateLiteral(Number(content), rule) : undefined
+    if (rule.type === 'number' || rule.type === 'length' || rule.type === 'spacing') {
+      const number = content.trim() ? Number(content) : NaN
+      if (rule.type === 'number' || !Number.isNaN(number)) return validateLiteral(number, rule)
+    }
     return validateLiteral(content, rule)
   }
   const value = extractVueTemplateExpression(prop.exp?.loc.source ?? prop.exp, context).trim()
@@ -190,6 +199,14 @@ function readProp(prop: VueTemplateProp, rule: UiProp, context: TransformContext
     }
     if (node.type === 'UnaryExpression' && node.operator === '-' && node.argument.type === 'NumericLiteral') {
       return validateLiteral(-node.argument.value, rule)
+    }
+    if (rule.type === 'spacing' && node.type === 'ArrayExpression' && node.elements.length === 2) {
+      const [horizontal, vertical] = node.elements
+      if (horizontal?.type === 'NumericLiteral' && vertical?.type === 'NumericLiteral' &&
+          isNonnegative(horizontal.value) && isNonnegative(vertical.value)) {
+        return { literal: [horizontal.value, vertical.value] }
+      }
+      return
     }
     if (node.type !== 'Identifier' && node.type !== 'MemberExpression') return
   } catch {
@@ -202,6 +219,18 @@ function readProp(prop: VueTemplateProp, rule: UiProp, context: TransformContext
 }
 
 function validateLiteral(value: UiValue, rule: UiProp): Value | undefined {
+  if (rule.type === 'length') {
+    if (typeof value === 'number' ? isNonnegative(value) :
+      typeof value === 'string' && /^(?:auto|(?:\d+(?:\.\d+)?|\.\d+)(?:rpx|px|%|vh|vw|rem|em))$/.test(value)) {
+      return { literal: value }
+    }
+    return
+  }
+  if (rule.type === 'spacing') {
+    if (typeof value === 'number' ? isNonnegative(value) :
+      typeof value === 'string' && Object.hasOwn(rule.presets, value)) return { literal: value }
+    return
+  }
   if (typeof value !== rule.type) return
   if (rule.type === 'string' && rule.values && !rule.values.includes(String(value))) return
   if (rule.type === 'number' && typeof value === 'number' &&
@@ -210,10 +239,36 @@ function validateLiteral(value: UiValue, rule: UiProp): Value | undefined {
   return { literal: value }
 }
 
-function renderStyle(map: Extract<UiMapping, { to: 'style' }>, value: Value): string | undefined {
+function isNonnegative(value: number): boolean {
+  return Number.isFinite(value) && value >= 0
+}
+
+function renderStyle(map: Extract<UiMapping, { to: 'style' }>, value: Value, rule?: UiProp): string | undefined {
   const multiply = map.multiply ?? 1
   const divide = map.divide ?? 1
   const unit = map.unit ?? ''
+  if (rule?.type === 'length') {
+    if ('literal' in value) {
+      if (typeof value.literal === 'string') return escapeAttr(value.literal)
+    } else {
+      const expression = value.expression
+      return mustache(`${expression} === ${expression} * 1 ? (${expression} + ${quote(unit)}) : ${expression}`)
+    }
+  }
+  if (rule?.type === 'spacing') {
+    const axis = map.axis ?? 0
+    if ('literal' in value) {
+      const size = value.literal
+      const numeric = typeof size === 'number' ? size : typeof size === 'string' ? rule.presets[size]?.[axis] :
+        typeof size === 'object' ? size[axis] : undefined
+      return numeric === undefined ? undefined : `${numeric * multiply / divide}${unit}`
+    }
+    const source = value.expression
+    const numeric = Object.entries(rule.presets).reduceRight((fallback, [name, spacing]) =>
+      `(${source} === ${quote(name)} ? ${spacing[axis]} : ${fallback})`,
+    `(${source} === ${source} * 1 ? ${source} : ${source}[${axis}])`)
+    return mustache(`(${numeric} * ${multiply} / ${divide})`) + unit
+  }
   if ('literal' in value) {
     return typeof value.literal === 'number' ? `${value.literal * multiply / divide}${unit}` : undefined
   }

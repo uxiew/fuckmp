@@ -1,14 +1,18 @@
 export type UiValue = string | number | boolean
+export type UiSpacingPair = readonly [number, number]
 
 export type UiProp =
   | { type: 'string'; default?: string; values?: readonly string[] }
   | { type: 'number'; default?: number; min?: number; max?: number; integer?: boolean }
   | { type: 'boolean'; default?: boolean }
+  | { type: 'length'; default?: number | string }
+  | { type: 'spacing'; default?: string | number; presets: Readonly<Record<string, UiSpacingPair>> }
 
 export type UiMapping =
   | { prop: string; to: 'attr'; name: string }
   | { prop: string; to: 'class'; values: Readonly<Record<string, string>> }
-  | { prop: string; to: 'style'; name: string; unit?: string; multiply?: number; divide?: number }
+  | { prop: string; to: 'style'; name: string; unit?: string; multiply?: number; divide?: number;
+      fallbackProp?: string; axis?: 0 | 1 }
 
 export interface UiNode {
   tag: string
