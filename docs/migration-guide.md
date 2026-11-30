@@ -76,7 +76,7 @@ pnpm test:real-devtools
 
 该命令会先编译 `examples/real-miniprogram`，再调用 DevTools 自动化入口。真实业务项目仍需要合法 AppID、登录态和项目配置。
 
-## 升级到第 7 期：不兼容变更与样式隔离
+## 升级到第 7 期：不兼容变更、样式与路由
 
 - **样式表默认保留 `px`。** 旧项目若依赖 `px → rpx` 随屏宽缩放，请设置 `"css": { "pxToRpx": true }`，或把需要缩放的尺寸直接写成 `rpx`。建议在不同屏宽下复查布局。详见[样式单位配置](config-guide.md#样式单位转换csspxtorpx)。
 - **父级监听器直接收到 `defineEmits` 事件的 payload。** 编译器会从微信事件的 `event.detail` 取出 payload，再调用 Vue 监听器。原生标签的事件（如 `<input @input="onInput" />`）仍传递微信事件对象。一个自定义事件只支持一个 payload；需要传多个值时，请合并成对象或数组。
@@ -97,11 +97,20 @@ function onPick(payload: { id: number }) {
 
 ### 深层选择器与样式隔离
 
-在 `<style scoped>` 中，`:deep()` 会生成带当前 SFC 作用域类名的后代选择器。如果选择器能静态匹配直接子 SFC 模板中的元素，编译器会把命中组件产物的 `styleIsolation` 从默认的 `isolated` 改为 `apply-shared`。这也适用于编译成原生组件的 npm 包 SFC；不会为未命中的兄弟组件、孙组件或同一 SFC 内的普通节点打开组件隔离。
+在 `<style scoped>` 中，`:deep()` 会生成带当前 SFC 作用域类名的后代选择器。能否跨过原生组件边界，取决于规则写在哪里：
+
+- **写在页面里**：如果选择器能静态命中直接或嵌套子组件的内部节点，编译器会把目标和沿途仍处于默认隔离的组件改为 `apply-shared`。这也适用于编译为原生组件的 npm 包 SFC。未命中的兄弟组件不会被打开；若路径经过在[组件配置](config-guide.md#styleisolation-选项)中显式设为 `isolated` 的组件，该路径不会触发自动调整。编译器也不会打开不受它控制的原生组件。
+- **写在组件里**：`apply-shared` 不会让父组件的 WXSS 自动进入原生子组件。编译器识别到跨越原生子组件边界的规则时，会给出带源码文件和行号的警告，不会因这条规则改动子组件的隔离设置。可把规则移到页面，或改用子组件公开的 prop、外部样式类等样式接口。同一组件模板内的普通节点不涉及这个边界。
 
 `apply-shared` 是整个组件的设置，不只在写了 `:deep()` 的页面生效。若 A 页让某个组件切换到 `apply-shared`，B 页使用同一组件也会走这份设置；匹配的 `app.wxss` 和 B 页非 scoped 样式都可能影响该组件。普通 scoped 规则仍受各自的作用域限制。迁移时请检查所有引用该组件的页面，尤其是使用了同名通用类的页面。
 
-未由编译器控制的原生组件不会被打开。若要阻止某个子组件被自动打开，可在[组件配置](config-guide.md#styleisolation-选项)中显式声明 `isolated`；遇到隔离边界时查看带文件和行号的编译警告。依赖动态 class 或跨多级组件的选择器不要假设会被静态命中，可按 [DevTools 验收步骤](acceptance/devtools-acceptance.md)复查。
+依赖动态 class 的选择器不要假设会被静态命中，可按 [DevTools 验收步骤](acceptance/devtools-acceptance.md)复查。
+
+### 页面查询参数解码
+
+编译生成的页面会在调用 `onLoad` 前对普通查询参数的字符串值进行一次百分号解码，并把同一份结果赋给 `this.options`。例如，`name=%E4%B8%AD` 读到的是 `中`，`%2520` 只变成 `%20`，无法解码的值原样保留。普通查询不解码键名，也不会把裸 `+` 转成空格。若旧代码已手动解码，请检查是否会重复解码。
+
+解码发生在接收页面，不会改写发给微信导航 API 的字符串 URL。字符串 URL 中的重复键沿用微信的行为，页面只收到最后一项；需要保留多值时，用 `router.push({ path: '/pages/search', query: { tag: ['a', 'b'] } })` 显式传数组。编译器还原这种对象查询中的数组和 `null`，不会再对还原后的值做百分号解码。
 
 ## 常见构建失败排查
 

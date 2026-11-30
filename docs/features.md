@@ -27,6 +27,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `watch` / `watchEffect` | 静态可追踪的 ref、reactive、getter 和多源数组支持原生映射；支持可静态解析的 `immediate` / `deep` / `once`、effect 变体和 `onWatcherCleanup`。通过数据依赖变更与组件 `observers` 触发，并在卸载时清理；动态源、动态配置及无法分析的依赖降级，不补轮询。 |
 | 本地 composable | 可静态展开同一 SFC 或相对路径 JS / TS 模块中的状态、同步方法与顶层 watcher；不等同于执行任意第三方 composable。 |
 | 生命周期与 ID | 受支持的生命周期映射到微信钩子，如页面 `onMounted` 对应 `onReady`，组件对应 `attached`。`useId` 生成原生数据 ID。 |
+| 页面查询参数 | 生成页面在传给 `onLoad` 和 `this.options` 前对普通查询的字符串值做一次百分号解码，详见[页面查询参数解码](migration-guide.md#页面查询参数解码)。 |
 | `defineProps` / `withDefaults` | 转为 `Component.properties`，支持可解析的内联、本地和相对路径导入类型，以及静态默认值、静态数组／对象工厂和响应式 props 解构。 |
 | `defineEmits` | 提取声明事件并映射到 `this.triggerEvent`；Vue 监听器直接拿到单个 payload。原生标签的事件监听器仍收到事件对象。类型声明支持可解析的调用签名、具名元组和相对导入类型。 |
 | `defineModel` / `v-model` | 默认或静态具名模型映射为属性、`update:*` 事件及写回。支持已覆盖的微信原生控件，以及元组解构配合 `.trim`、`.number` 的用法；不支持动态模型名。 |
@@ -43,7 +44,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 ## 样式与项目文件
 
 - 支持 CSS、SCSS 和 scoped 样式，编译为 WXSS；作用域标记跳过 `slot`、`block` 等控制标签。SCSS 可使用嵌套、变量和 mixin。
-- scoped 样式中的 `:deep()` 若静态命中直接子 SFC，可能将该组件从默认隔离切换到 `apply-shared`，影响各页面中的同一组件。详见[深层选择器与样式隔离](migration-guide.md#深层选择器与样式隔离)。
+- 页面 scoped 样式中的 `:deep()` 静态命中子组件时，可为目标和沿途组件开启 `apply-shared`；组件里的规则跨原生子组件边界时只会发出带行号的警告，不会开启隔离共享。详见[深层选择器与样式隔离](migration-guide.md#深层选择器与样式隔离)。
 - 样式表默认保留 `px`；需要统一换算为 `rpx` 时，显式开启 [`css.pxToRpx`](config-guide.md#样式单位转换csspxtorpx)。
 - 脚本中可用 `import './styles.scss'` 导入样式；在 `<style lang="scss">` 内，也可用 Sass 的 `@import` 引入变量和 mixin。两种方式的例子见[转换指南](vue3_to_miniprogram_guide.md#scss-导入)。
 - 全量构建扫描项目 SFC 时跳过路径中以 `_` 开头的文件或目录，适合放草稿。不要把这一规则当作监听或显式导入的排除配置。
