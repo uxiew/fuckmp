@@ -30,7 +30,7 @@ export class ComponentGenerator {
 
       const result: Omit<GenerateResult, 'js'> = {
         json: this.generateJSON(templateResult, context),
-        wxml: this.generateWXML(templateResult, context),
+        wxml: this.generateWXML(templateResult, context, styleResults),
         wxss: this.generateWXSS(styleResults, context)
       }
 
@@ -68,7 +68,7 @@ export class ComponentGenerator {
   /**
    * 生成 WXML 模板
    */
-  private generateWXML(templateResult: TemplateTransformResult, context: TransformContext): string {
+  private generateWXML(templateResult: TemplateTransformResult, context: TransformContext, styles: StyleTransformResult | StyleTransformResult[]): string {
     let wxml = templateResult.wxml
 
     // 移除所有的 _ctx. 前缀（后处理步骤）
@@ -77,7 +77,7 @@ export class ComponentGenerator {
     // 只有在使用了 scoped 样式时才添加作用域属性
     if (context.hasScoped && context.filename) {
       const scopeId = generateScopeId(context.filename)
-      wxml = addScopeAttributes(wxml, scopeId)
+      wxml = addScopeAttributes(wxml, scopeId, [styles].flat().some(style => style?.wxss.includes(`.fmp-scope-${scopeId}`)))
     }
 
     // 如果 WXML 中使用了 WXS 辅助函数，注入引用

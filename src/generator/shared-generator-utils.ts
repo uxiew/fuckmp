@@ -63,13 +63,20 @@ export function removeCtxPrefixes(wxml: string): string {
 /**
  * 为 WXML 标签添加 scoped 样式属性。
  */
-export function addScopeAttributes(wxml: string, scopeId: string): string {
+export function addScopeAttributes(wxml: string, scopeId: string, deep = false): string {
   // slot 和 block 是微信小程序的模板控制标签，不应添加 scoped 属性
   const excludedTags = new Set(['slot', 'block', 'template', 'wxs', 'import', 'include'])
 
   return wxml.replace(/<!--[\s\S]*?-->|<wxs\b(?:[^"'<>]|"[^"]*"|'[^']*')*?(?<!\/)>[\s\S]*?<\/wxs\s*>|{{(?:[^'"}]|"[^"]*"|'[^']*'|}(?!}))*}}|<(\w[\w-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\s*(\/?)>/g, (match, tag, attrs, selfClosing) => {
     if (!tag || excludedTags.has(tag)) return match
     const tokens = attrs.match(/"[^"]*"|'[^']*'|[^\s"'=]+|=/g) ?? []
+    if (deep) {
+      const scopeClass = `fmp-scope-${scopeId}`
+      const classIndex = tokens.findIndex((token: string, index: number) => token === 'class' && tokens[index + 1] === '=')
+      if (classIndex < 0) attrs += ` class="${scopeClass}"`
+      else attrs = attrs.replace(/"[^"]*"|'[^']*'|\bclass=("[^"]*"|'[^']*')/g, (part: string, value?: string) =>
+        value === undefined ? part : `class=${value.slice(0, -1)} ${scopeClass}${value.slice(-1)}`)
+    }
     if (tokens.some((token: string, index: number) => token.startsWith('data-v-') && tokens[index - 1] !== '=')) {
       return match
     }

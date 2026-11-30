@@ -61,10 +61,11 @@ const tone = ref('#1e58b2')
     expect(await readTestFile('css-probe-out/app.wxss')).toMatch(/page\s*\{\s*--brand:\s*#b21e53;/)
     const wxss = await readTestFile('css-probe-out/pages/index.wxss')
     expect(wxss).toContain('1px solid var(--brand)')
-    const variable = wxss.match(/\.root\[data-v-\w+\] \.inner\s*\{\s*color:\s*var\((--fmp-css-[\w-]+)\)/)?.[1]
+    const variable = wxss.match(/\.root\.fmp-scope-\w+ \.inner\s*\{\s*color:\s*var\((--fmp-css-[\w-]+)\)/)?.[1]
     expect(variable, wxss).toBeDefined()
     const wxml = await readTestFile('css-probe-out/pages/index.wxml')
     expect(wxml).toContain(`style="${variable}:{{tone}}; padding: 10px"`)
+    expect(wxml).toMatch(/class="root fmp-scope-\w+"/)
   })
 
   it('keeps calc expressions intact and converts only px dimensions when opting in through the public API', async () => {

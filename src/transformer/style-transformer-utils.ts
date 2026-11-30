@@ -38,16 +38,16 @@ export function addScopedStyles(css: string, scopeId: string): string {
 /**
  * 将 scoped 标记追加到选择器末端，同时保留 `:nth-child(...)` 这类函数伪类的括号。
  */
-function addScopeToSelector(selector: string, scopeId: string): string {
+function addScopeToSelector(selector: string, scopeId: string, deepAnchor = false): string {
   if (selector === ':host' || selector === 'page') return selector
   const deep = selector.match(/^(.*?):deep\(([^()]*)\)(.*)$/)
   if (deep) {
     const [, ancestor, target, suffix] = deep
     const prefix = ancestor?.trim()
-    return `${prefix ? addScopeToSelector(prefix, scopeId) : `[data-v-${scopeId}]`} ${target?.trim()}${suffix}`
+    return `${prefix ? addScopeToSelector(prefix, scopeId, true) : `.fmp-scope-${scopeId}`} ${target?.trim()}${suffix}`
   }
   const pseudoIndex = findTrailingPseudoSelectorIndex(selector)
-  const scopeAttr = `[data-v-${scopeId}]`
+  const scopeAttr = deepAnchor ? `.fmp-scope-${scopeId}` : `[data-v-${scopeId}]`
 
   if (pseudoIndex === -1) {
     return `${selector}${scopeAttr}`

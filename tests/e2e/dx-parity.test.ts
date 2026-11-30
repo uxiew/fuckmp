@@ -18,11 +18,11 @@ it('编译可直接导入 DevTools 的 Vue 3 DX 探针工程', async () => {
       'pages/index', 'pages/platform', 'pages/router', 'pages/state',
     ])
     expect(await readFile(join(output, 'pixel.svg'))).toEqual(await readFile(join(input, 'pixel.svg')))
-    expect(result.warnings).toContainEqual(expect.objectContaining({
-      file: join(input, 'pages/css.vue'),
-      line: 27,
-      message: expect.stringContaining(':deep()'),
-    }))
+    const css = await readFile(join(output, 'pages/css.wxss'), 'utf8')
+    expect(css).toMatch(/\.fmp-scope-\w+ \.inner\s*\{/)
+    const childConfig = JSON.parse(await readFile(join(output, 'components/StyleChild.json'), 'utf8'))
+    expect(childConfig.styleIsolation).toBe('apply-shared')
+    expect(result.warnings.some(warning => warning.file === join(input, 'pages/css.vue') && warning.message.includes(':deep()'))).toBe(false)
   } finally {
     await rm(output, { recursive: true, force: true })
   }
