@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 
@@ -162,13 +163,56 @@ it('reports only the original SFC location for malformed inline WXS', async () =
 it('locates unsupported WXS event handlers without emitting a native event binding', async () => {
   const { result, input, output } = await project({
     ['src/' + page]: '<wxs module="m">module.exports = { f: function () {} }</wxs>\n' +
-      '<template>\n<view @tap="m.f" :change:prop="m.f" />\n</template>'
+      '<template>\n<view @tap="m.f()" :change:prop="m.f" />\n</template>'
   })
   expect(result.errors).toEqual([])
   expect(result.warnings).toEqual([{
-    file: join(input, page), line: 3, message: expect.stringContaining('@tap 暂不支持 WXS 模块 m')
+    file: join(input, page), line: 3, message: expect.stringContaining('@tap 的 WXS 处理器仅支持原生元素上的模块成员')
   }])
   const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
   expect(wxml).not.toMatch(/bind:?tap/)
   expect(wxml).toContain('change:prop="{{m.f}}"')
+})
+
+it('uses the lexical WXS module at the page and two inline depths and rebases authored paths', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'fmp-wxs-inline-'))
+  roots.push(root)
+  const input = join(root, 'src')
+  const output = join(root, 'out')
+  const fixture = fileURLToPath(new URL('../fixtures/dx-parity/wxs-p2/src', import.meta.url))
+  await cp(fixture, input, { recursive: true })
+  const result = await new Vue3MiniprogramCompiler({ input, output }).compile()
+  expect(result.errors).toEqual([])
+  expect(result.warnings.filter(warning => warning.message.includes('WXS'))).toEqual([])
+  const wxml = await readFile(join(output, 'pages/nested/index.wxml'), 'utf8')
+  expect(wxml).toContain('<wxs module="fmt" src="../../utils/page.wxs" />')
+  expect(wxml).toMatch(/<wxs module="fmt_3">\s*var dep = require\('\.\.\/\.\.\/components\/middle\/double\.wxs'\)/)
+  expect(wxml).toContain('<wxs module="fmt_4" src="../../components/deep/scripts/grand.wxs" />')
+  expect(wxml).toMatch(/Page\s*\{\{fmt\.number\(12\)\}\}/)
+  expect(wxml).toMatch(/Child\s*\{\{fmt_3\.number\(\(12\)\)\}\}/)
+  expect(wxml).toMatch(/Grand\s*\{\{fmt_4\.number\(\(\(12\)\)\)\}\}/)
+  expect(wxml).toContain('{{fmt_2}}')
+  expect(wxml).toContain('bindtap="{{fmt_4.tap}}"')
+  expect(wxml).toContain('catchtouchmove="{{fmt_4.move}}"')
+  expect(wxml).toContain('change:prop="{{fmt_4.change}}"')
+  expect(wxml).not.toMatch(/<(?:child|grand)\b/i)
+  const script = await readFile(join(output, 'pages/nested/index.js'), 'utf8')
+  expect(script).toContain('onWxsTap')
+  expect(script).not.toContain('fmt_4')
+  for (const path of ['components/deep/scripts/grand.wxs', 'components/deep/scripts/times.wxs', 'components/middle/double.wxs']) {
+    expect(await readFile(join(output, path), 'utf8')).toBe(await readFile(join(input, path), 'utf8'))
+  }
+})
+
+it('warns at the WXS call site when a logic-layer callback is missing', async () => {
+  const { result, input, output } = await project({
+    ['src/' + page]: '<script setup>function present() {}</script>\n' + moduleTag +
+      '\n<template><view @click="fmt.tap" /></template>',
+    'src/utils/fmt.wxs': "function tap(event, owner) {\n  owner.callMethod('present');\n  owner.callMethod('missing');\n}\nmodule.exports = { tap: tap }"
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings.filter(warning => warning.message.includes('callMethod'))).toEqual([{
+    file: join(input, 'utils/fmt.wxs'), line: 3, message: 'WXS: callMethod 找不到逻辑层方法 "missing"'
+  }])
+  expect(await readFile(join(output, 'pages/index.wxml'), 'utf8')).toContain('bindtap="{{fmt.tap}}"')
 })

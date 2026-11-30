@@ -16,29 +16,36 @@ const link = (from: string, to: string) => {
   return path.startsWith('.') ? path : './' + path
 }
 
+export type NamedWxs = WxsDeclaration & { name: string; file: string }
+type WxsWarning = (file: string, line: number, message: string) => void
+
+export function validateWxs(
+  declarations: readonly WxsDeclaration[], context: TransformContext, bindings: ReadonlySet<string>
+): NamedWxs[] {
+  const file = context.filename
+  const modules = new Set<string>()
+  return declarations.map(declaration => {
+    const { name, line } = declaration
+    if (!name || !/^[A-Za-z_]\w*$/.test(name)) throw new WxsError(file, line, 'module 必须是有效的模块标识符')
+    if (/^(?:wxsH$|fmpBindings|fmpInjection$|fmpWxmlLiterals|fmpAttrs|fmpUiSelection)/.test(name)) {
+      throw new WxsError(file, line, `模块名 ${name} 是编译器保留名`)
+    }
+    if (modules.has(name)) throw new WxsError(file, line, `重复声明模块 ${name}`)
+    if (bindings.has(name) || [context.props, context.data, context.computed, context.methods].some(table => Object.hasOwn(table, name))) {
+      throw new WxsError(file, line, `模块名 ${name} 与脚本绑定冲突`)
+    }
+    modules.add(name)
+    return { ...declaration, name, file }
+  })
+}
+
 export class CompilerWxs {
   private readonly written = new Map<string, string>()
 
   async compile(
-    declarations: readonly WxsDeclaration[], context: TransformContext, outputSource: string,
-    input: string, output: string, resolver: PathResolver, bindings: ReadonlySet<string>
+    declarations: readonly NamedWxs[], outputSource: string,
+    input: string, output: string, resolver: PathResolver, methods: Readonly<Record<string, unknown>> | undefined, warn: WxsWarning
   ): Promise<string[]> {
-    const filename = context.filename
-    const modules = new Set<string>()
-    const tag = declarations.map(declaration => {
-      const { name, line } = declaration
-      if (!name || !/^[A-Za-z_]\w*$/.test(name)) throw new WxsError(filename, line, 'module 必须是有效的模块标识符')
-      if (/^(?:wxsH$|fmpBindings|fmpInjection$|fmpWxmlLiterals|fmpAttrs|fmpUiSelection)/.test(name)) {
-        throw new WxsError(filename, line, `模块名 ${name} 是编译器保留名`)
-      }
-      if (modules.has(name)) throw new WxsError(filename, line, `重复声明模块 ${name}`)
-      if (bindings.has(name) || [context.props, context.data, context.computed, context.methods].some(table => Object.hasOwn(table, name))) {
-        throw new WxsError(filename, line, `模块名 ${name} 与脚本绑定冲突`)
-      }
-      modules.add(name)
-      return { ...declaration, name }
-    })
-    context.templateWxsModules = modules
     const destination = resolve(output, relative(input, outputSource))
     const root = realpathSync(input)
     const files = new Map<string, string>()
@@ -70,7 +77,7 @@ export class CompilerWxs {
       throw new WxsError(file, line, `找不到 WXS 文件：${source}`)
     }
     const rewrite = async (code: string, file: string, line: number, from: string) => {
-      const dependencies = inspectWxs(code, file, line)
+      const dependencies = inspectWxs(code, file, line, methods, warn)
       const replacements: { start: number; end: number; text: string }[] = []
       for (const { source, line, start, end } of dependencies) {
         const dependency = resolveFile(source, file, line)
@@ -89,7 +96,7 @@ export class CompilerWxs {
       return replacements.reduceRight((text, patch) => text.slice(0, patch.start) + patch.text + text.slice(patch.end), code)
     }
     const tags: string[] = []
-    for (const { name, line, source, code, bodyLine } of tag) {
+    for (const { name, line, source, code, bodyLine, file: filename } of declarations) {
       if (source) {
         const target = await visit(resolveFile(source, filename, line))
         const src = link(destination, target).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
@@ -110,7 +117,7 @@ export class CompilerWxs {
   }
 }
 
-function inspectWxs(code: string, file: string, firstLine: number) {
+function inspectWxs(code: string, file: string, firstLine: number, methods: Readonly<Record<string, unknown>> | undefined, warn: WxsWarning) {
   let ast: ReturnType<typeof parse>
   try {
     ast = parse(code, { sourceType: 'script' })
@@ -136,7 +143,22 @@ function inspectWxs(code: string, file: string, firstLine: number) {
         ((node.type === 'BinaryExpression' || node.type === 'AssignmentExpression' || node.type === 'LogicalExpression') && /^(?:\*\*|\?\?|&&=|\|\|=)/.test(node.operator))) {
         throw diagnostics(node, '不支持 ES6 或更新的语法，请使用 WXS 支持的语法')
       }
-      if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || node.callee.name !== 'require' || path.scope.getBinding('require')) return
+      if (node.type !== 'CallExpression') return
+      const callee = node.callee
+      if (methods && callee.type === 'MemberExpression' && callee.object.type === 'Identifier' &&
+        ((!callee.computed && callee.property.type === 'Identifier' && callee.property.name === 'callMethod') ||
+          (callee.computed && callee.property.type === 'StringLiteral' && callee.property.value === 'callMethod'))) {
+        const receiver = path.scope.getBinding(callee.object.name)
+        const fn = receiver?.scope.path.node
+        if (callee.object.name === 'ownerInstance' || receiver?.kind === 'param' &&
+          (fn?.type === 'FunctionDeclaration' || fn?.type === 'FunctionExpression') && fn.params[1] === receiver.identifier) {
+          const method = node.arguments[0]
+          if (method?.type === 'StringLiteral' && !Object.hasOwn(methods, method.value)) {
+            warn(file, firstLine + (node.loc?.start.line ?? 1) - 1, `WXS: callMethod 找不到逻辑层方法 ${JSON.stringify(method.value)}`)
+          }
+        }
+      }
+      if (callee.type !== 'Identifier' || callee.name !== 'require' || path.scope.getBinding('require')) return
       const argument = node.arguments[0]
       if (node.arguments.length !== 1 || argument?.type !== 'StringLiteral') throw diagnostics(node, 'require 需要一个静态 .wxs 路径')
       dependencies.push({

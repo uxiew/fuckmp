@@ -7,7 +7,7 @@ import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/tran
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { refreshNativeAttrs } from './compiler-native-attrs.js'
 import { collectDeepStyles, refreshDeepStyles } from './compiler-deep-styles.js'
-import { CompilerWxs } from './compiler-wxs.js'
+import { CompilerWxs, validateWxs } from './compiler-wxs.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
@@ -23,7 +23,7 @@ import {
   createMissingInputMessage,
   createMissingInputResult
 } from './compiler-result-utils.js'
-import { parseAndTransformSfcSections, parseSfcScript, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
+import { collectSfcWxs, parseAndTransformSfcSections, parseSfcScript, scriptBindingNames, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
 import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
@@ -42,7 +42,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
 import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, isPropOnlySetup } from './compiler-inline-sfc.js'
-import { registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
+import { normalizeInlineSfcTag, registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
@@ -355,7 +355,12 @@ export class Vue3MiniprogramCompiler {
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
         prepareComponents: (script, context, caller) => this.prepareComponents(script, context, caller, outputSource !== context.filename, warnings),
-        compileWxs: (declarations, bindings) => this.wxs.compile(declarations, context, outputSource, input, output, this.pathResolver, bindings)
+        compileWxs: declarations => this.wxs.compile(declarations, outputSource, input, output, this.pathResolver,
+          !context.isPage && parseResult.descriptor.template?.attrs['fmp-mode'] === 'inline' ? undefined : context.methods,
+          (file, line, message) => {
+            warnings?.push({ file, line, message })
+            logger.warn(`${file}:${line}: ${message}`)
+          })
       }
     )
   }
@@ -370,15 +375,9 @@ export class Vue3MiniprogramCompiler {
         if (binding.type === 'ImportNamespaceSpecifier' || binding.type === 'ImportSpecifier' && binding.importKind === 'type') continue
         const imported = binding.type === 'ImportDefaultSpecifier' ? 'default'
           : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
-        const packageTarget = this.packageResolver.resolve(source, imported, importer)
-        if (!packageTarget && source.endsWith('.vue') && this.packageResolver.hasPackage(source, importer)) {
-          throw new Error(`${importer}: package import "${source}" does not export Vue SFC binding "${imported}"`)
-        }
-        const localPath = !packageTarget && imported === 'default' && source.endsWith('.vue')
-          ? source.startsWith('.') ? resolve(dirname(importer), source) : this.pathResolver.resolveAlias(source) : undefined
-        const target = packageTarget ?? (localPath && existsSync(localPath) ? realpathSync(localPath) : undefined)
-        if (!target) continue
-        const isPackage = Boolean(packageTarget || packaged)
+        const resolved = this.resolveSfcImport(source, imported, importer, packaged)
+        if (!resolved) continue
+        const { target, isPackage } = resolved
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
         const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition) : undefined
         const reportProp = (line: number, message: string) => {
@@ -420,12 +419,24 @@ export class Vue3MiniprogramCompiler {
     }
   }
 
+  private resolveSfcImport(source: string, imported: string, importer: string, packaged: boolean) {
+    const packageTarget = this.packageResolver.resolve(source, imported, importer)
+    if (!packageTarget && source.endsWith('.vue') && this.packageResolver.hasPackage(source, importer)) {
+      throw new Error(`${importer}: package import "${source}" does not export Vue SFC binding "${imported}"`)
+    }
+    const localPath = !packageTarget && imported === 'default' && source.endsWith('.vue')
+      ? source.startsWith('.') ? resolve(dirname(importer), source) : this.pathResolver.resolveAlias(source) : undefined
+    const target = packageTarget ?? (localPath && existsSync(localPath) ? realpathSync(localPath) : undefined)
+    return target ? { target, isPackage: Boolean(packageTarget || packaged) } : undefined
+  }
+
   private warnPackageAsset(file: string, message: string, warnings?: CompileResult['warnings']): void {
     warnings?.push({ file, message })
     logger.warn(`${file}: ${message}`)
   }
 
-  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings']): Promise<{ mode: string | undefined; definition?: InlineSfc; emits?: readonly string[] }> {
+  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings'], ancestors: readonly string[] = []): Promise<{ mode: string | undefined; definition?: InlineSfc; emits?: readonly string[] }> {
+    if (ancestors.includes(target)) return { mode: undefined }
     const key = (packaged ? 'package:' : 'project:') + target
     const cached = this.inlineCandidates.get(key)
     if (cached) return cached
@@ -437,8 +448,28 @@ export class Vue3MiniprogramCompiler {
     if ((mode === 'inline' || packaged && mode !== 'native') &&
       !parsed.descriptor.script && isPropOnlySetup(parsed.descriptor.scriptSetup?.content)) {
       const ctx = createInitialTransformContext(target, false)
+      const children = new Map<string, InlineSfc>()
+      let script: ScriptParseResult | undefined
       if (parsed.script?.setup && !parsed.descriptor.script) {
-        const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
+        script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
+      }
+      let supportedImports = true
+      if (script) {
+        for (const statement of script.ast.program.body) {
+          if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
+          for (const binding of statement.specifiers) {
+            if (binding.type === 'ImportSpecifier' && binding.importKind === 'type') continue
+            const imported = binding.type === 'ImportDefaultSpecifier' ? 'default'
+              : binding.type === 'ImportSpecifier' ? binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
+                : ''
+            const resolved = imported && this.resolveSfcImport(statement.source.value, imported, target, packaged)
+            const nested = resolved && (await this.getInlineCandidate(resolved.target, resolved.isPackage, warnings, [...ancestors, target])).definition
+            if (!nested) supportedImports = false
+            else children.set(normalizeInlineSfcTag(binding.local.name), nested)
+          }
+        }
+      }
+      if (script && supportedImports) {
         const { context } = await this.scriptTransformer.transformScript(script, target, false)
         if (context) {
           ctx.props = context.props
@@ -446,10 +477,10 @@ export class Vue3MiniprogramCompiler {
           if (context.propNamespaces) ctx.propNamespaces = context.propNamespaces
         }
       }
-      definition = await analyzeInlineSfc(parsed, ctx, { styleParser: this.styleParser, styleTransformer: this.styleTransformer }, {
+      if (supportedImports) definition = await analyzeInlineSfc(parsed, ctx, { styleParser: this.styleParser, styleTransformer: this.styleTransformer }, {
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap')
-      }, packaged)
+      }, packaged, children, validateWxs(collectSfcWxs(parsed, script), ctx, script ? scriptBindingNames(script) : new Set()))
       if (definition && packaged) {
         const assets = new PackageSfcAssets(target, this.configManager.getOptions().output)
         assets.rewriteInline(definition.root)

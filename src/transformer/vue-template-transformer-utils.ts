@@ -12,6 +12,7 @@ import type { NativeModelHandler, TemplateTransformResult } from './template-tra
 import {
   extractVueTemplateExpression,
   extractWxmlTemplateExpression,
+  renderWxsEvent,
   isVueTemplateSelfClosingTag,
   mapVueTemplateEventName,
   resolveVueTemplateForKeyExpression,
@@ -232,9 +233,12 @@ export function transformVueTemplateElementNode(
       message: '作用域插槽声明降级: 微信原生 <slot> 不会传递插槽参数，仅支持编译期可解析的透传'
     })
   }
-  const inline = getInlineSfc(context, node.tag)
+  let inline = getInlineSfc(context, node)
   if (!inline) resolveScopedSlots(node, context, result)
-  if (inline) node = expandInlineSfc(node, inline, result, context)
+  while (inline) {
+    node = expandInlineSfc(node, inline, result, context)
+    inline = getInlineSfc(context, node)
+  }
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
     const slotChildren = (node.children || []).map(child => renderChild(child)).join('')
@@ -417,15 +421,19 @@ export function transformVueTemplateDirective(
         return null
       }
       const source = directive.exp?.loc?.source
-      const receiver = /^\s*([\w$]+)\s*[.\[]/.exec(source ?? getSimpleVueExpression(directive.exp) ?? '')?.[1]
+      const raw = source ?? getSimpleVueExpression(directive.exp) ?? ''
+      const receiver = /^\s*([\w$]+)\s*[.\[]/.exec(raw)?.[1]
+      const modifiers = (directive.modifiers || []).map(readModifier)
       if (receiver && context.templateWxsModules?.has(receiver)) {
+        const event = eventMap?.[resolveUiEventKey(eventMap, arg)] ?? mapVueTemplateEventName(arg)
+        const binding = renderWxsEvent(raw, tagName, modifiers, event)
+        if (binding) return binding
         ;(result.eventWarnings ??= []).push({
           line: directive.loc?.start.line ?? 1,
-          message: `事件监听降级: @${arg} 暂不支持 WXS 模块 ${receiver} 的事件处理器，请改用 <script setup> 中的处理函数`
+          message: `事件监听降级: @${arg} 的 WXS 处理器仅支持原生元素上的模块成员（可用 .stop 或 .capture）：${receiver}`
         })
         return null
       }
-      const modifiers = (directive.modifiers || []).map(readModifier)
       const unsupported = modifiers.filter(modifier => !['stop', 'capture', 'once', 'prevent'].includes(modifier) ||
         modifier === 'once' && loops.length > 0)
       if (unsupported.length > 0) {

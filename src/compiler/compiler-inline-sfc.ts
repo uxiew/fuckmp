@@ -6,17 +6,17 @@ import { createHash } from 'node:crypto'
 import type { VueTemplateElement, VueTemplateNode } from '@/parser/vue-template-ast.js'
 import type { ParseResult, TransformContext, TransformProp } from '@/types/index.js'
 import { inlineSfcCallIssue, canInlineSfcTemplate, normalizeInlineSfcTag, type InlineSfc } from '@/transformer/sfc-inline.js'
+import type { NamedWxs } from './compiler-wxs.js'
 import { nativeChangeModelTags } from '@/transformer/vue-template-node-basic-utils.js'
 import { generateStyleScopeId } from '@/transformer/style-transformer-utils.js'
 import { transformVueStyleBlocks, type CompilerStylePipelineDependencies, type CompilerStylePipelineOptions } from './compiler-style-utils.js'
 
 export async function analyzeInlineSfc(
   input: ParseResult, context: TransformContext, dependencies: CompilerStylePipelineDependencies, options: CompilerStylePipelineOptions,
-  packageAssets = false
+  packageAssets: boolean, nestedComponents: ReadonlyMap<string, InlineSfc>, wxs: readonly NamedWxs[]
 ): Promise<InlineSfc | undefined> {
   const { descriptor, filename } = input
-  if (input.wxsDeclarations?.length || !descriptor.template || descriptor.template.src || descriptor.template.lang ||
-    descriptor.script || descriptor.scriptSetup?.src || !isPropOnlySetup(descriptor.scriptSetup?.content)) return
+  if (!descriptor.template || descriptor.template.src || descriptor.template.lang || descriptor.script || descriptor.scriptSetup?.src) return
   if (descriptor.styles.some(style => style.src || style.module || !style.scoped)) return
   if (Object.values(context.props).some(prop => typeof prop === 'function' ||
     prop.default != null && !['string', 'boolean', 'number'].includes(typeof prop.default))) return
@@ -33,7 +33,9 @@ export async function analyzeInlineSfc(
     css: [],
     props: new Map(Object.entries(context.props).flatMap(([name, prop]) => typeof prop === 'function' ? [] : [[name, prop]])),
     aliases: context.propAliases ?? new Map(),
-    namespaces: context.propNamespaces ?? new Set()
+    namespaces: context.propNamespaces ?? new Set(),
+    children: nestedComponents,
+    wxs
   }
   if (!canInlineSfcTemplate(definition)) return
   const source = descriptor.styles.map(style => style.content).join('\n')
@@ -108,8 +110,8 @@ export function isPropOnlySetup(source: string | undefined): boolean {
   return ast.program.body.every(statement => {
     if (statement.type === 'TSTypeAliasDeclaration' || statement.type === 'TSInterfaceDeclaration') return true
     if (statement.type === 'ImportDeclaration') {
-      return statement.importKind === 'type' || statement.specifiers.length > 0 && statement.specifiers.every(spec =>
-        spec.type === 'ImportSpecifier' && spec.importKind === 'type')
+      return statement.importKind === 'type' || statement.specifiers.length > 0 &&
+        statement.specifiers.every(spec => spec.type !== 'ImportNamespaceSpecifier')
     }
     if (statement.type === 'ExpressionStatement') return isPropMacro(statement.expression)
     if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') return false

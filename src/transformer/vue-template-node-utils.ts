@@ -6,6 +6,7 @@ import type { IndexedModelSegment } from './vue-template-model-path.js'
  * 便于让主转换器聚焦 AST 遍历与上下文流转。
  */
 import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
+import { isMiniprogramNativeComponentTag } from '@/parser/template-parser-utils.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
 import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
@@ -164,6 +165,14 @@ export function mapVueTemplateEventName(eventName: string): string {
   return EVENT_MAP[eventName as keyof typeof EVENT_MAP] || eventName
 }
 
+export function renderWxsEvent(raw: string, tag: string | undefined, modifiers: readonly string[], event: string): string | undefined {
+  const member = /^\s*([\w$]+)\s*\.\s*([\w$]+)\s*$/.exec(raw)
+  if (!member || !tag || !isMiniprogramNativeComponentTag(transformVueTemplateTagName(tag)) ||
+    modifiers.some(modifier => !['stop', 'capture'].includes(modifier))) return
+  const prefix = getVueTemplateEventBindingPrefix(modifiers)
+  return `${prefix.startsWith('capture-') ? prefix : prefix.slice(0, -1)}${event}="{{${member[1]}.${member[2]}}}"`
+}
+
 /**
  * 转换事件处理器，并把带参数调用转换为 bind + data-arg 属性组合。
  */
@@ -210,7 +219,7 @@ export function transformVueTemplateEventHandler(
 /**
  * 根据 Vue 事件修饰符选择微信原生事件绑定前缀。
  */
-function getVueTemplateEventBindingPrefix(modifiers: string[]): string {
+function getVueTemplateEventBindingPrefix(modifiers: readonly string[]): string {
   const hasCapture = modifiers.includes('capture')
   const hasStop = modifiers.includes('stop')
 

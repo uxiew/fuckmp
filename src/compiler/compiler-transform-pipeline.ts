@@ -22,6 +22,8 @@ import { countStyleRules } from '@/transformer/style-transformer-utils.js'
 import { registerSfcCssBindings } from '@/transformer/sfc-css-bindings.js'
 import { WxsError, type WxsDeclaration } from '@/parser/wxs-declarations.js'
 import { traverseAST } from '@/utils/index.js'
+import { validateWxs, type NamedWxs } from './compiler-wxs.js'
+import { collectInlineWxs, hasInlineSfc, reserveInlineWxsNames } from '@/transformer/sfc-inline.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -73,7 +75,25 @@ export interface CompilerTransformPipelineDependencies {
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult) => Promise<void>
-  compileWxs?: (declarations: WxsDeclaration[], bindings: ReadonlySet<string>) => Promise<string[]>
+  compileWxs?: (declarations: NamedWxs[]) => Promise<string[]>
+}
+
+export function collectSfcWxs(parsed: ParseResult, script?: ScriptParseResult): WxsDeclaration[] {
+  const start = (parsed.descriptor.scriptSetup ?? parsed.descriptor.script)?.loc.start.line ?? 1
+  return [...(parsed.wxsDeclarations ?? []), ...(script?.wxsDeclarations ?? []).map(declaration => ({
+    ...declaration, line: start + declaration.line - 1
+  }))].sort((a, b) => a.line - b.line)
+}
+
+export function scriptBindingNames(script: ScriptParseResult): Set<string> {
+  const bindings = new Set<string>()
+  traverseAST(script.ast, {
+    Program(path) {
+      Object.keys(path.scope.bindings).forEach(name => bindings.add(name))
+      path.stop()
+    }
+  })
+  return bindings
 }
 
 /** SFC 分段转换结果。 */
@@ -98,21 +118,12 @@ export async function parseAndTransformSfcSections(
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
-  const declarations = [...(parseResult.wxsDeclarations ?? [])]
-  const bindings = new Set<string>()
+  let declarations = collectSfcWxs(parseResult)
+  let bindings = new Set<string>()
 
   if (parseResult.script) {
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, parseResult.script, context.filename, options.inputRoot)
-    const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
-    for (const declaration of scriptParseResult.wxsDeclarations ?? []) {
-      declarations.push({ ...declaration, line: start + declaration.line - 1 })
-    }
-    if (declarations.length) traverseAST(scriptParseResult.ast, {
-      Program(path) {
-        Object.keys(path.scope.bindings).forEach(name => bindings.add(name))
-        path.stop()
-      }
-    })
+    declarations = collectSfcWxs(parseResult, scriptParseResult)
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,
       context.filename,
@@ -123,6 +134,7 @@ export async function parseAndTransformSfcSections(
       mergeScriptTransformContext(context, results.script.context)
     }
     await options.prepareComponents?.(scriptParseResult, context, parseResult)
+    if (declarations.length || hasInlineSfc(context)) bindings = scriptBindingNames(scriptParseResult)
     const uiBindings = collectUiBindings(scriptParseResult.ast)
     if (uiBindings.size) {
       context.uiBindings = uiBindings
@@ -130,8 +142,10 @@ export async function parseAndTransformSfcSections(
     }
   }
 
-  if (declarations.length) results.wxs = await options.compileWxs?.(declarations.sort((a, b) => a.line - b.line), bindings) ?? []
+  const wxs = validateWxs(declarations, context, bindings)
+  if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
   if (parseResult.template) {
+    if (hasInlineSfc(context)) reserveInlineWxsNames(context, parseResult.template.content, bindings)
     const templateParseResult = await dependencies.templateParser.parseTemplate(
       parseResult.template.content,
       context.filename
@@ -140,12 +154,14 @@ export async function parseAndTransformSfcSections(
       templateParseResult,
       context
     )
+    wxs.push(...collectInlineWxs(context))
 
     if (results.script?.context && context.templateUnsupported) {
       results.script.context.templateUnsupported = context.templateUnsupported
     }
   }
 
+  if (wxs.length) results.wxs = await options.compileWxs?.(wxs) ?? []
   results.styles.push(
     ...Array.from(results.template?.uiStyles ?? [], wxss => {
       const rules = countStyleRules(wxss)
