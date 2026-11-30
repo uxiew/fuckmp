@@ -1,7 +1,9 @@
 <template fmp-mode="native">
   <view class="fmp-ui-checkbox" :class="{ 'fmp-ui-checkbox--checked': isChecked, 'fmp-ui-checkbox--disabled': isDisabled }"
     @tap="onTap">
-    <text class="fmp-ui-checkbox__indicator">{{ isChecked ? '✓' : '○' }}</text>
+    <view class="fmp-ui-checkbox__indicator">
+      <view v-if="isChecked" class="fmp-ui-checkbox__mark" />
+    </view>
     <text v-if="props.label" class="fmp-ui-checkbox__label">{{ props.label }}</text>
     <slot v-else />
   </view>
@@ -36,6 +38,30 @@ function onTap() {
   padding: 6px 0;
   color: var(--fmp-ui-text-color, #182032);
 }
-.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator { color: var(--fmp-ui-primary-color, #2458c6); }
+.fmp-ui-checkbox__indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--fmp-ui-border-color, #a7b1c2);
+  border-radius: 2px;
+  background: var(--fmp-ui-surface, #fff);
+}
+.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator {
+  border-color: var(--fmp-ui-primary-color, #2458c6);
+  background: var(--fmp-ui-primary-color, #2458c6);
+}
+.fmp-ui-checkbox__mark {
+  box-sizing: border-box;
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--fmp-ui-on-primary, #fff);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
 .fmp-ui-checkbox--disabled { opacity: .5; }
 </style>

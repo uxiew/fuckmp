@@ -24,6 +24,12 @@ function handleClick(event: unknown) {
 
 <style scoped fmp-css-vars="preserve">
 .fmp-ui-button {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  column-gap: 6px;
+  white-space: nowrap;
   margin: 0;
   padding: 0 14px;
   border-radius: var(--fmp-ui-radius, 8px);

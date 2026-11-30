@@ -1,8 +1,15 @@
 --- WXML ---
-<input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" bind:input="onInput" class="fmp-ui-input" data-v-SCOPE />
+<view class="{{'fmp-ui-input-frame' + ' ' + (focused && !disabled ? 'fmp-ui-input-frame--focused' : '')}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /></view>
 
 --- WXSS ---
-.fmp-ui-input[data-v-SCOPE] {
+.fmp-ui-input-frame[data-v-SCOPE] {
+  border: 4rpx solid transparent;
+  border-radius: var(--fmp-ui-input-focus-radius, 20rpx);
+}.fmp-ui-input-frame--focused[data-v-SCOPE] {
+  border-color: var(--fmp-ui-input-focus-ring, rgba(36, 88, 198, .16));
+}.fmp-ui-input-frame--focused .fmp-ui-input[data-v-SCOPE] {
+  border-color: var(--fmp-ui-input-focus-border, var(--fmp-ui-primary-color, #2458c6));
+}.fmp-ui-input[data-v-SCOPE] {
   min-height: 80rpx;
   padding: 0 24rpx;
   border: 2rpx solid var(--fmp-ui-border-color, #a7b1c2);
@@ -29,9 +36,9 @@ const { createComponent, __fmpComposition } = require('../runtime-injection.js')
 
 // 组件选项
 const componentOptions = {
-    data: function() {
-            return {};
-          },
+    data: {
+    focused: false
+  },
     properties: {
       placeholder: {
         type: String,
@@ -47,6 +54,12 @@ const componentOptions = {
       }
     },
     methods: {
+      onFocus: function() {
+  if (!this.properties.disabled) this.focused.value = true;
+},
+      onBlur: function() {
+  this.focused.value = false;
+},
       onInput: function(event) {
   if ('detail' in event && typeof event.detail === 'object') {
     {
@@ -73,7 +86,12 @@ const componentOptions = {
       _updateComputed: function() {
     // 没有计算属性需要更新
   }
-    }
+    },
+    _reactiveVariables: [{
+        name: "focused",
+        type: "ref",
+        initialValue: false
+      }]
   };
 
 // 创建组件
