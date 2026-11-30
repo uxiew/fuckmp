@@ -57,36 +57,56 @@ export async function refreshDeepStyles(
   for (const [parent, record] of records) {
     if (!record.deepStyles?.length || !record.renderedWxml) continue
     const root = parseTemplate(record.renderedWxml.content)
-    const using = configFor(parent, record).usingComponents as Record<string, string> | undefined
-    const blocked = new Map<number, Set<string>>()
-    for (const [tag, path] of Object.entries(using ?? {})) {
-      const target = (path.startsWith('/') ? resolve(inputRoot, '.' + path) : resolve(dirname(parent), path))
-        .replace(/(?:\.vue|\.js|\.ts)?$/, '.vue')
-      const child = components.get(target)
-      const override = userConfig?.components?.[relative(inputRoot, target).replace(/\\/g, '/').replace(/\.vue$/, '')]
-      for (const host of root.querySelectorAll(tag)) {
-        if (target === parent) continue
-        const body = child?.renderedWxml && parseTemplate(child.renderedWxml.content)
-        const nodes = body?.children ?? []
-        const inserted = new Set(body?.querySelectorAll('*'))
-        nodes.forEach(node => host.appendChild(node))
-        for (const { selector, line } of record.deepStyles) {
-          const anchor = selector.match(/^(.*?\.fmp-scope-[\w-]+)/)?.[1]
-          const couldReachHost = anchor && scopedMatch(root, anchor).some(match => match === host || match.querySelectorAll(tag).includes(host))
-          const matches = body ? scopedMatch(root, selector).some(node => inserted.has(node)) : couldReachHost
-          if (!matches) continue
-          if (child && override?.styleIsolation !== 'isolated' && override?.options?.styleIsolation !== 'isolated') {
-            shared.add(target)
-          } else {
-            const tags = blocked.get(line) ?? new Set<string>()
-            blocked.set(line, tags.add(tag))
-          }
+    const isPage = pages.has(parent)
+    type Boundary = { tag: string; target: string; isolated: boolean }
+    const owners = new Map<HTMLElement, Boundary[]>()
+    const opaque = new Map<HTMLElement, Boundary>()
+    const mount = (file: string, current: CompiledRuntimeRecord, tree: HTMLElement, parents: Boundary[], seen: Set<string>) => {
+      const using = configFor(file, current).usingComponents as Record<string, string> | undefined
+      const sites = Object.entries(using ?? {}).flatMap(([tag, path]) => tree.querySelectorAll(tag).map(host => ({ tag, path, host })))
+      for (const { tag, path, host } of sites) {
+        const target = (path.startsWith('/') ? resolve(inputRoot, '.' + path) : resolve(dirname(file), path))
+          .replace(/(?:\.vue|\.js|\.ts)?$/, '.vue')
+        if (seen.has(target)) continue
+        const child = components.get(target)
+        const override = userConfig?.components?.[relative(inputRoot, target).replace(/\\/g, '/').replace(/\.vue$/, '')]
+        const boundary = { tag, target, isolated: override?.styleIsolation === 'isolated' || override?.options?.styleIsolation === 'isolated' }
+        if (!child?.renderedWxml) {
+          if (!parents.length) opaque.set(host, boundary)
+          continue
         }
-        nodes.forEach(node => host.removeChild(node))
+        const body = parseTemplate(child.renderedWxml.content)
+        const chain = [...parents, boundary]
+        for (const node of body.querySelectorAll('*')) owners.set(node, chain)
+        if (isPage) mount(target, child, body, chain, new Set([...seen, target]))
+        body.children.forEach(node => host.appendChild(node))
       }
     }
+    mount(parent, record, root, [], new Set([parent]))
+    const blocked = new Map<number, Set<string>>()
+    for (const { selector, line } of record.deepStyles) {
+      const tags = blocked.get(line) ?? new Set<string>()
+      for (const node of scopedMatch(root, selector)) {
+        const chain = owners.get(node)
+        if (!chain) continue
+        const isolated = chain.find(boundary => boundary.isolated)
+        if (!isPage || isolated) tags.add((isolated ?? chain[0]!).tag)
+        else chain.forEach(({ target }) => shared.add(target))
+      }
+      const anchor = selector.match(/^(.*?\.fmp-scope-[\w-]+)/)?.[1]
+      if (anchor && opaque.size) {
+        for (const match of scopedMatch(root, anchor)) {
+          for (const [host, { tag }] of opaque) {
+            if (match === host || match.querySelectorAll(tag).includes(host)) tags.add(tag)
+          }
+        }
+      }
+      if (tags.size) blocked.set(line, tags)
+    }
     for (const [line, tags] of blocked) {
-      const message = `样式限制: :deep() 无法穿透未由编译器控制或显式隔离的原生组件：${[...tags].join('、')}`
+      const message = isPage
+        ? `样式限制: :deep() 无法穿透未由编译器控制或显式隔离的原生组件：${[...tags].join('、')}`
+        : `样式限制: 组件中的 :deep() 无法穿透原生子组件：${[...tags].join('、')}；请使用子组件公开的样式接口或将规则放到页面中`
       warnings?.push({ file: record.context.filename, line, message })
       logger.warn(`${record.context.filename}:${line}: ${message}`)
     }

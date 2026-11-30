@@ -155,9 +155,9 @@ async function replace() {
   expect(url).toMatch(/^\/pages\/index\?from=start&q=one%20%26%20two%20%E7%99%BE%2520%2B&__fmpRouteQuery=/)
   const envelope = url.split('__fmpRouteQuery=')[1]
   for (const value of [envelope, decodeURIComponent(envelope)]) {
-    runWeChatLifecycle(instance, 'onLoad', { __fmpRouteQuery: value, scene: 'share' })
+    runWeChatLifecycle(instance, 'onLoad', { __fmpRouteQuery: value, scene: 'share%20link' })
     expect(instance.data.received).toEqual({
-      from: 'start', repeat: ['x', 'y'], q: 'one & two 百%20+', tags: ['a', 'b'], bare: null, scene: 'share'
+      from: 'start', repeat: ['x', 'y'], q: 'one & two 百%20+', tags: ['a', 'b'], bare: null, scene: 'share link'
     })
     expect(instance.options).toEqual(instance.data.received)
   }
@@ -173,6 +173,11 @@ async function replace() {
     '/pages/native?id=7',
     '/pages/native?id=1&name=%E4%B8%AD%20%E6%96%87&flag=false'
   ])
+  const scalarUrl = navigateTo.mock.calls[3]?.[0]?.url
+  const scalarOptions = Object.fromEntries(scalarUrl.split('?')[1].split('&').map((part: string) => part.split('=')))
+  runWeChatLifecycle(instance, 'onLoad', { ...scalarOptions, literal: '%2520', malformed: '%E0%A4%A', plus: '%2B' })
+  expect(instance.data.received).toEqual({ id: '1', name: '中 文', flag: 'false', literal: '%20', malformed: '%E0%A4%A', plus: '+' })
+  expect(instance.options).toEqual(instance.data.received)
   let finished = false
   const pending = instance.replace().then(() => { finished = true })
   await Promise.resolve()

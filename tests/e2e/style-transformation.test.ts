@@ -107,12 +107,20 @@ import Outside from '../components/Outside.vue'
 </script>
 <style scoped>
 .target :deep(.inner) { color: green; }
+.target :deep(.grand) { color: red; }
 </style>`,
-      'components/Local.vue': `<script setup>import Nested from './Nested.vue'</script>
-<template><view><text class="inner">Child</text><Nested /></view></template>`,
+      'components/Local.vue': `<script setup>
+import Nested from './Nested.vue'
+import GrandTarget from './GrandTarget.vue'
+</script>
+<template><view><text class="inner">Child</text><Nested /><GrandTarget /></view></template>
+<style scoped>
+:deep(.local) { color: blue; }
+</style>`,
       'components/Other.vue': '<template><text>Unrelated</text></template>',
       'components/Outside.vue': '<template><text class="inner">Outside the anchor</text></template>',
-      'components/Nested.vue': '<template><text class="inner">Grandchild</text></template>',
+      'components/Nested.vue': '<template><text class="local">Component-only target</text></template>',
+      'components/GrandTarget.vue': '<template><text class="grand">Page grandchild target</text></template>',
       'components/NativeCard.js': 'Component({})',
       'components/NativeCard.wxml': '<view />'
     }
@@ -129,8 +137,12 @@ import Outside from '../components/Outside.vue'
     expect(JSON.parse(await readTestFile('deep-probe-out/components/Other.json')).styleIsolation).toBe('isolated')
     expect(JSON.parse(await readTestFile('deep-probe-out/components/Outside.json')).styleIsolation).toBe('isolated')
     expect(JSON.parse(await readTestFile('deep-probe-out/components/Nested.json')).styleIsolation).toBe('isolated')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/GrandTarget.json')).styleIsolation).toBe('apply-shared')
     expect(result.warnings).toContainEqual(expect.objectContaining({
       file: join(input, 'pages/index.vue'), line: 8, message: expect.stringMatching(/:deep\(\).*native-card/)
+    }))
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: join(input, 'components/Local.vue'), line: 7, message: expect.stringMatching(/组件中的 :deep\(\).*nested/)
     }))
   })
 
