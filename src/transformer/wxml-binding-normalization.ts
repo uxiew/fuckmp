@@ -132,7 +132,7 @@ function renderStaticStyleExpression(
     const value = property.value
     if (value.type === 'NullLiteral' || value.type === 'BooleanLiteral') continue
     let css = render(value)
-    if (value.type === 'ConditionalExpression' && render(value.consequent) !== undefined && render(value.alternate) !== undefined &&
+    if (css === undefined && value.type === 'ConditionalExpression' && render(value.consequent) !== undefined && render(value.alternate) !== undefined &&
       (value.consequent.type === 'StringLiteral' && value.alternate.type === 'StringLiteral' || cssNumber(name, 1) === '1')) {
       css = `{{${escapeAttributeExpression(source.slice(value.start ?? 0, value.end ?? 0))}}}`
     }
@@ -143,8 +143,27 @@ function renderStaticStyleExpression(
 }
 
 function readStaticStyleScalar(node: Expression): string | number | undefined {
+  const value = readStaticStyleValue(node)
+  return typeof value === 'string' || typeof value === 'number' ? value : undefined
+}
+
+function readStaticStyleValue(node: Expression): SetupStaticValue | undefined {
   const value = readStaticScriptValue(node)
-  if (typeof value === 'string' || typeof value === 'number') return value
+  if (value !== undefined) return value
+  if (node.type === 'ConditionalExpression') {
+    const test = readStaticStyleValue(node.test)
+    return test === undefined ? undefined : readStaticStyleValue(test ? node.consequent : node.alternate)
+  }
+  if (node.type === 'LogicalExpression' && node.operator === '||') {
+    const left = readStaticStyleValue(node.left)
+    return left === undefined ? undefined : left || readStaticStyleValue(node.right)
+  }
+  if (node.type === 'BinaryExpression' && node.operator === '===' && isExpression(node.left)) {
+    const left = readStaticStyleValue(node.left)
+    const right = readStaticStyleValue(node.right)
+    if (left === undefined || right === undefined || typeof left === 'object' || typeof right === 'object') return undefined
+    return left === right
+  }
   if (node.type !== 'BinaryExpression' || node.operator !== '+' || !isExpression(node.left)) return undefined
   const left = readStaticStyleScalar(node.left)
   const right = readStaticStyleScalar(node.right)

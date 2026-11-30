@@ -90,11 +90,17 @@ function extractTypeScriptMembers(members: TSTypeElement[] | undefined, props: P
       const key = getPropertyKey(member.key)
       const isOptional = member.optional || false
       const tsType = member.typeAnnotation?.typeAnnotation
+      const types = tsType?.type === 'TSUnionType' ? tsType.types : tsType ? [tsType] : []
+      const constructors = new Set(types.filter(type => type.type !== 'TSNullKeyword' && type.type !== 'TSUndefinedKeyword')
+        .map(mapTypeScriptTypeToConstructor))
+      const literals = types.flatMap(type =>
+        type.type === 'TSLiteralType' && type.literal.type === 'StringLiteral' ? [type.literal.value] : [])
 
       props[key] = {
-        type: mapTypeScriptTypeToConstructor(tsType),
+        type: constructors.size > 1 ? null : mapTypeScriptTypeToConstructor(tsType),
         required: !isOptional,
-        default: getDefaultValueForType(tsType)
+        default: constructors.size > 1 ? null : getDefaultValueForType(tsType),
+        ...(literals.length && !types.some(type => type.type === 'TSStringKeyword') && { stringLiterals: literals })
       }
 
       logger.debug(`解析属性: ${key}, 可选: ${isOptional}, 类型: ${tsType?.type}`)

@@ -26,7 +26,7 @@ export class UserConfigManager {
   /**
    * 加载用户配置
    */
-  loadConfig(projectRoot: string): UserConfig {
+  loadConfig(projectRoot: string, fallbackRoot?: string): UserConfig {
     this.config = {}
     this.configPath = ''
 
@@ -55,6 +55,7 @@ export class UserConfigManager {
 
     // 如果没有找到配置文件，使用默认配置
     if (!this.configPath) {
+      if (fallbackRoot && resolve(fallbackRoot) !== resolve(projectRoot)) return this.loadConfig(fallbackRoot)
       logger.debug('未找到用户配置文件，使用默认配置')
       this.config = createDefaultUserConfig()
     }
@@ -67,6 +68,10 @@ export class UserConfigManager {
    */
   getConfig(): UserConfig {
     return this.config
+  }
+
+  getLoadedConfig(): UserConfig | undefined {
+    return this.configPath ? this.config : undefined
   }
 
   /**

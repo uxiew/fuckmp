@@ -1,5 +1,7 @@
+export type CheckboxValue = string | number | boolean
+
 export interface CheckboxProps {
-  value: string
+  value?: CheckboxValue
   label?: string
   disabled?: boolean
 }

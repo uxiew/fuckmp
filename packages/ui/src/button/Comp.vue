@@ -22,7 +22,7 @@ function handleClick(event: unknown) {
 }
 </script>
 
-<style scoped>
+<style scoped fmp-css-vars="preserve">
 .fmp-ui-button {
   margin: 0;
   padding: 0 14px;

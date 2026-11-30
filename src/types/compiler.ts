@@ -109,6 +109,7 @@ export interface ParseResult {
     lang?: string
     scoped?: boolean
     module?: boolean | string
+    preserveVariables?: true
   }>
   /** 自定义块 */
   customBlocks: Array<{
@@ -131,7 +132,7 @@ export interface ReactiveVariableInfo {
   initialValue: unknown
 }
 
-export type TransformProp = { type?: unknown; default?: unknown; required?: boolean } | Function
+export type TransformProp = { type?: unknown; default?: unknown; required?: boolean; stringLiterals?: string[] } | Function
 
 /**
  * 转换上下文

@@ -2,7 +2,7 @@
 <view class="fmp-ui-checkbox-group" data-v-SCOPE><slot></slot></view>
 
 --- WXSS ---
-.fmp-ui-checkbox-group[data-v-SCOPE] { color: #182032; }
+.fmp-ui-checkbox-group[data-v-SCOPE] { color: var(--fmp-ui-text-color, #182032); }
 
 --- JSON ---
 {

@@ -1,5 +1,7 @@
 export interface SpaceProps {
-  size?: number
+  size?: number | 'small' | 'medium' | 'large'
   vertical?: boolean
+  align?: '' | 'start' | 'end' | 'center' | 'baseline' | 'stretch'
+  wrap?: boolean
   justify?: 'start' | 'end' | 'center' | 'space-between' | 'space-around' | 'space-evenly'
 }

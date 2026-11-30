@@ -1,5 +1,5 @@
 --- WXML ---
-<view bind:tap="onTap" class="{{'fmp-ui-checkbox' + ' ' + (((checked ? 'fmp-ui-checkbox--checked' : '') + ' ' + (disabled ? 'fmp-ui-checkbox--disabled' : '')))}}" data-v-SCOPE><text class="fmp-ui-checkbox__indicator" data-v-SCOPE>{{checked ? '✓' : '○'}}</text><text wx:if="{{label}}" class="fmp-ui-checkbox__label" data-v-SCOPE>{{label}}</text><slot wx:else></slot></view>
+<view bind:tap="onTap" class="{{'fmp-ui-checkbox' + ' ' + (((isChecked ? 'fmp-ui-checkbox--checked' : '') + ' ' + (isDisabled ? 'fmp-ui-checkbox--disabled' : '')))}}" data-v-SCOPE><text class="fmp-ui-checkbox__indicator" data-v-SCOPE>{{isChecked ? '✓' : '○'}}</text><text wx:if="{{label}}" class="fmp-ui-checkbox__label" data-v-SCOPE>{{label}}</text><slot wx:else></slot></view>
 
 --- WXSS ---
 .fmp-ui-checkbox[data-v-SCOPE] {
@@ -7,8 +7,8 @@
   align-items: center;
   gap: 16rpx;
   padding: 12rpx 0;
-  color: #182032;
-}.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE] { color: #2458c6; }.fmp-ui-checkbox--disabled[data-v-SCOPE] { opacity: .5; }
+  color: var(--fmp-ui-text-color, #182032);
+}.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE] { color: var(--fmp-ui-primary-color, #2458c6); }.fmp-ui-checkbox--disabled[data-v-SCOPE] { opacity: .5; }
 
 --- JSON ---
 {
@@ -30,18 +30,22 @@ const { createComponent, __fmpComposition } = require('../runtime-injection.js')
 // 组件选项
 const componentOptions = {
     data: function() {
-        return {};
-      },
+            return {};
+          },
     properties: {
       value: {
-        type: String,
-        value: ""
+        type: null,
+        value: null
       },
       label: {
         type: String,
         value: ""
       },
       disabled: {
+        type: Boolean,
+        value: false
+      },
+      checked: {
         type: Boolean,
         value: false
       },
@@ -52,19 +56,32 @@ const componentOptions = {
     },
     methods: {
       onTap: function() {
-  if (__fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) && !this.disabled.value) __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false).toggle(this.properties.value, !this.checked.value);
+  if (this.isDisabled.value) return;
+  if (__fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false)) {
+    if (this.properties.value != null) __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false).toggle(this.properties.value, !this.isChecked.value);
+  } else {
+    {
+      const _modelValue = !this.data.checked;
+      this.setData({
+        'checked': _modelValue
+      });
+      this._updateComputed();
+      this.triggerEvent('update:checked', _modelValue);
+    }
+  }
 },
-      _computed_checked: function() {
-    return __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false, true).value.includes(this.properties.value) : false
+      _emitUpdateChecked: function(detail) { this.triggerEvent('update:checked', detail) },
+      _computed_isChecked: function() {
+    return __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? this.properties.value != null && __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false, true).value.includes(this.properties.value) : this.data.checked
   },
-      _computed_disabled: function() {
+      _computed_isDisabled: function() {
     return this.properties.disabled || (__fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false).disabled.value : false)
   },
       _computed_group: function() {
     return __fmpComposition.readInject(this, this.properties.fmpInject, "k_fmp_2d_ui_2d_checkbox_2d_group", "group", null, true)
   },
       _updateComputed: function(changes) {
-    const table = [["checked",["fmpInject","value"]],["disabled",["disabled","fmpInject"]],["group",["fmpInject"]]];
+    const table = [["isChecked",["fmpInject","value","checked"]],["isDisabled",["disabled","fmpInject"]],["group",["fmpInject"]]];
     const writes = changes?.map(key => key.replace(/\[(\d+)\]/g, '.$1'));
     const affected = deps => !deps || writes.some(write => deps.some(dep =>
       dep === write || dep.startsWith(write + '.') || write.startsWith(dep + '.')
@@ -92,6 +109,10 @@ const componentOptions = {
     if (this.__computedReady) this._updateComputed(["value"]);
     if (typeof this._queueWatchers === 'function') this._queueWatchers();
   },
+      checked: function() {
+    if (this.__computedReady) this._updateComputed(["checked"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  },
       fmpInject: function() {
     if (this.__computedReady) this._updateComputed(["fmpInject"]);
     if (typeof this._queueWatchers === 'function') this._queueWatchers();
@@ -110,11 +131,11 @@ const componentOptions = {
       multipleSlots: true
     },
     _reactiveVariables: [{
-        name: "checked",
+        name: "isChecked",
         type: "computed",
-        initialValue: function() { return __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false, true).value.includes(this.properties.value) : false }
+        initialValue: function() { return __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? this.properties.value != null && __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false, true).value.includes(this.properties.value) : this.data.checked }
       }, {
-        name: "disabled",
+        name: "isDisabled",
         type: "computed",
         initialValue: function() { return this.properties.disabled || (__fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false).disabled.value : false) }
       }, {

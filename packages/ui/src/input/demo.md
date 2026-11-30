@@ -4,4 +4,4 @@
 <NInput v-model:value="search" placeholder="输入关键词" />
 ```
 
-组件导入、状态和事件处理见[完整展示页](../../../../examples/ui-showcase/src/pages/input.vue)。
+组件导入、状态和事件处理见[完整展示页](https://github.com/uxiew/fuckmp/blob/main/examples/ui-showcase/src/pages/input.vue)。

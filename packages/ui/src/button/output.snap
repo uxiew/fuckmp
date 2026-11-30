@@ -47,19 +47,19 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<button disabled="{{disabled || loading}}" loading="{{loading}}" bind:tap="handleClick" class="{{'fmp-ui-button' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-button--' + type)], [0, ('fmp-ui-button--' + size)], [2, [['fmp-ui-button--round', round]]]]], true))}}" data-v-SCOPE><slot name="icon"></slot><slot></slot></button>
+<button disabled="{{disabled || loading}}" loading="{{loading}}" bind:tap="handleClick" class="{{'fmp-ui-button' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-button--' + type)], [0, ('fmp-ui-button--' + size)], [2, [['fmp-ui-button--round', round]]]]], true))}}" data-v-SCOPE style="{{fmpAttrsStyle}}"><slot name="icon"></slot><slot></slot></button>
 
 --- WXSS ---
 .fmp-ui-button[data-v-SCOPE] {
   margin: 0;
   padding: 0 28rpx;
-  border-radius: 16rpx;
-  background: #fff;
-  color: #182032;
+  border-radius: var(--fmp-ui-radius, 16rpx);
+  background: var(--fmp-ui-surface, #fff);
+  color: var(--fmp-ui-text-color, #182032);
   font-size: 30rpx;
 }.fmp-ui-button--primary[data-v-SCOPE] {
-  background: #2458c6;
-  color: #fff;
+  background: var(--fmp-ui-primary-color, #2458c6);
+  color: var(--fmp-ui-on-primary, #fff);
 }.fmp-ui-button--small[data-v-SCOPE] { font-size: 26rpx; padding: 0 20rpx; }.fmp-ui-button--large[data-v-SCOPE] { font-size: 34rpx; padding: 0 36rpx; }.fmp-ui-button--round[data-v-SCOPE] { border-radius: 200rpx; }
 
 --- JSON ---
@@ -82,8 +82,8 @@ const { createComponent, __fmpComposition } = require('../runtime-injection.js')
 // 组件选项
 const componentOptions = {
     data: function() {
-        return {};
-      },
+            return {};
+          },
     properties: {
       type: {
         type: String,
@@ -104,6 +104,10 @@ const componentOptions = {
       loading: {
         type: Boolean,
         value: false
+      },
+      fmpAttrsStyle: {
+        type: String,
+        value: ""
       }
     },
     methods: {

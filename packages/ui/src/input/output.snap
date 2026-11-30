@@ -5,9 +5,9 @@
 .fmp-ui-input[data-v-SCOPE] {
   min-height: 80rpx;
   padding: 0 24rpx;
-  border: 2rpx solid #a7b1c2;
-  border-radius: 16rpx;
-  color: #182032;
+  border: 2rpx solid var(--fmp-ui-border-color, #a7b1c2);
+  border-radius: var(--fmp-ui-radius, 16rpx);
+  color: var(--fmp-ui-text-color, #182032);
 }
 
 --- JSON ---
@@ -30,8 +30,8 @@ const { createComponent, __fmpComposition } = require('../runtime-injection.js')
 // 组件选项
 const componentOptions = {
     data: function() {
-        return {};
-      },
+            return {};
+          },
     properties: {
       placeholder: {
         type: String,
@@ -48,13 +48,25 @@ const componentOptions = {
     },
     methods: {
       onInput: function(event) {
-  {
-    const _modelValue = event.detail.value;
-    this.setData({
-      'value': _modelValue
-    });
-    this._updateComputed();
-    this.triggerEvent('update:value', _modelValue);
+  if ('detail' in event && typeof event.detail === 'object') {
+    {
+      const _modelValue = event.detail.value;
+      this.setData({
+        'value': _modelValue
+      });
+      this._updateComputed();
+      this.triggerEvent('update:value', _modelValue);
+    }
+  } else if ('target' in event) {
+    const field = event.target;
+    if (field) {
+      const _modelValue2 = field.value;
+      this.setData({
+        'value': _modelValue2
+      });
+      this._updateComputed();
+      this.triggerEvent('update:value', _modelValue2);
+    }
   }
 },
       _emitUpdateValue: function(detail) { this.triggerEvent('update:value', detail) },

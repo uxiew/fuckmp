@@ -68,9 +68,10 @@ export function applyUserConfigToJson({
 
   if (isPageComponent(inputPath)) {
     const pageConfig = userConfig.pages?.[relativePath]
+    const title = userConfig.pageTitles?.[relativePath] ?? userConfig.pageTitles?.[relativePath.split('/').at(-1)!.toLowerCase()]
     logger.debug(`页面配置查找: ${relativePath}`, pageConfig ? '找到' : '未找到')
-    if (pageConfig) {
-      finalConfig = { ...defaultConfig, ...pageConfig }
+    if (title !== undefined || pageConfig) {
+      finalConfig = { ...defaultConfig, ...(title !== undefined && { navigationBarTitleText: title }), ...pageConfig }
     }
   } else {
     const componentConfig = userConfig.components?.[relativePath]

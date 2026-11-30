@@ -1,11 +1,12 @@
 import type { Ref } from 'vue'
+import type { CheckboxValue } from '../checkbox/types'
 
 export interface CheckboxGroupProps {
   disabled?: boolean
 }
 
 export interface CheckboxGroupContext {
-  value: Readonly<Ref<string[]>>
+  value: Readonly<Ref<CheckboxValue[]>>
   disabled: Readonly<Ref<boolean>>
-  toggle: (item: string, checked: boolean) => void
+  toggle: (item: CheckboxValue, checked: boolean) => void
 }

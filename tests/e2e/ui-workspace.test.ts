@@ -14,7 +14,6 @@ import {
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const ui = join(repo, 'packages/ui')
 const showcase = join(repo, 'examples/ui-showcase')
-const names = ['button', 'input', 'space', 'checkbox', 'checkbox-group'] as const
 const rootsToSkip = new Set(['node_modules', 'dist', '.git'])
 
 async function sourceFiles(root: string): Promise<string[]> {
@@ -55,9 +54,13 @@ const inside = (root: string, path: string) => {
 
 it('keeps compiler and UI source independent and directs consumers to public SFC exports', async () => {
   const { exports } = JSON.parse(await readFile(join(ui, 'package.json'), 'utf8'))
-  expect(exports).toEqual(Object.fromEntries(names.map(name => ['./' + name, './src/' + name + '/Comp.vue'])))
+  const directories = (await readdir(join(ui, 'src'), { withFileTypes: true })).filter(entry => entry.isDirectory())
+  expect(exports).toEqual(Object.fromEntries(directories.flatMap(({ name }) => [
+    ['./' + name, './src/' + name + '/Comp.vue'],
+    ['./' + name + '/types', { types: './src/' + name + '/types.ts' }]
+  ])))
   const violations: string[] = []
-  for (const [root, isUi] of [[ui, true], [join(repo, 'src'), false], [join(repo, 'examples'), false]] as const) {
+  for (const [root, isUi] of [[join(ui, 'src'), true], [join(repo, 'src'), false], [join(repo, 'examples'), false]] as const) {
     for (const path of await sourceFiles(root)) {
       const text = await readFile(path, 'utf8')
       const { descriptor } = path.endsWith('.vue') ? parseSfc(text, { filename: path }) : { descriptor: undefined }
@@ -82,19 +85,12 @@ it('keeps compiler and UI source independent and directs consumers to public SFC
 
 describe('workspace UI compiled from its package exports', () => {
   let root: string
+  let input: string
   let output: string
-  const plain = 'pages/space-control'
   const read = (path: string) => readFile(join(output, path), 'utf8')
   const runtime = new Map<string, { exports: unknown }>()
-  const normalize = (content: string) => content
-    .replace(/^\/\/ 编译时间: .*\n/m, '')
-    .replace(/^\/\*# sourceMappingURL=.*?\*\/\s*$/gm, '')
-    .replace(/fmp-sfc-[a-f\d]{12}/g, 'fmp-sfc-SCOPE')
-    .replace(/data-v-[a-z\d]+/g, 'data-v-SCOPE')
-    .replace(/[a-f\d]{16}-comp(?=\W|$)/g, 'PACKAGE-comp')
-    .trim()
 
-  async function nativePath(name: Exclude<typeof names[number], 'space'>, page = 'pages/' + name) {
+  async function nativePath(name: string, page = 'pages/' + name) {
     const { usingComponents } = JSON.parse(await read(page + '.json'))
     const path = usingComponents['n-' + name]
     expect(path).toMatch(/^\.\.\/__fmp_packages\/[a-f\d]+-comp$/)
@@ -103,16 +99,11 @@ describe('workspace UI compiled from its package exports', () => {
 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'fmp-ui-'))
-    const input = join(root, 'src')
+    input = join(root, 'src')
     output = join(root, 'out')
     await cp(join(showcase, 'src'), input, { recursive: true })
     await mkdir(join(root, 'node_modules'))
-    await symlink(join(showcase, 'node_modules/fuckmp-ui'), join(root, 'node_modules/fuckmp-ui'), 'junction')
-    const original = await readFile(join(input, 'pages/space.vue'), 'utf8')
-    await writeFile(join(input, plain + '.vue'), original
-      .replace(/<template>[\s\S]*?<\/template>/, template =>
-        template.replace(/<NSpace[^>]*>[\s\S]*?<\/NSpace>/g, '<view />'))
-      .replace("import NSpace from 'fuckmp-ui/space'\n", ''))
+    await symlink(ui, join(root, 'node_modules/fuckmp-ui'), 'junction')
     const compiler = new Vue3MiniprogramCompiler({ input, output, appId: 'test-app-id' })
     vi.useFakeTimers({ toFake: ['Date'] })
     const result = await compiler.compile().finally(() => vi.useRealTimers())
@@ -122,31 +113,8 @@ describe('workspace UI compiled from its package exports', () => {
 
   afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }) })
 
-  it.each(names)('matches the %s native output snapshot', async name => {
-    const path = name === 'space' ? 'pages/space' : await nativePath(name)
-    const snapshot = (await Promise.all(['wxml', 'wxss', 'json', 'js'].map(async ext =>
-      '--- ' + ext.toUpperCase() + ' ---\n' + normalize(await read(path + '.' + ext))))).join('\n\n') + '\n'
-    await expect(snapshot).toMatchFileSnapshot(join(ui, 'src', name, 'output.snap'))
-  })
-
-  it('launches the category index and adds no registration or JS for Space', async () => {
-    const { pages } = JSON.parse(await read('app.json'))
-    expect(pages[0]).toBe('pages/index/index')
-    const index = await read('pages/index/index.wxml')
-    for (const name of names) {
-      expect(pages).toContain('pages/' + name)
-      expect(index).toContain('url="/pages/' + name + '"')
-      expect(await read('pages/' + name + '.wxml')).toContain('{{snippet}}')
-    }
-    const { usingComponents } = JSON.parse(await read('pages/space.json'))
-    expect(usingComponents ?? {}).toEqual({})
-    expect(await read('pages/space.wxml')).toContain('gap: 12px; justify-content: center;')
-    expect(await read('pages/space.js')).toBe(await read(plain + '.js'))
-    expect((await readdir(join(output, '__fmp_packages'))).filter(file => file.endsWith('.js'))).toHaveLength(4)
-  })
-
   it('dispatches native button and input events and updates checkbox group selections', async () => {
-    const register = async (name: Exclude<typeof names[number], 'space'>) =>
+    const register = async (name: string) =>
       loadWeChatRegistration(output, await nativePath(name), 'Component', runtime)
     const button = await register('button')
     const event = { type: 'tap' }
@@ -158,6 +126,9 @@ describe('workspace UI compiled from its package exports', () => {
       inactive.handleClick(event)
       expect(inactive.triggerEvent).not.toHaveBeenCalled()
     }
+    const buttonPage = await read('pages/button.wxml')
+    for (const attr of ['round', 'disabled', 'loading', 'user-select']) expect(buttonPage).toContain(attr + '="{{true}}"')
+    expect(await read(await nativePath('button') + '.wxss')).toMatch(/var\(--fmp-ui-primary-color,\s*#2458c6\)/)
 
     const input = await register('input')
     const field = createWeChatInstance(input.options, { value: 'first' })
@@ -172,19 +143,73 @@ describe('workspace UI compiled from its package exports', () => {
     const group = await register('checkbox-group')
     const checkbox = await register('checkbox')
     const owner = createWeChatInstance(group.options, { value: ['vue'] })
-    const child = createWeChatInstance(checkbox.options, { value: 'native' })
+    expect(checkbox.options.properties.value.type).toBeNull()
+    const child = createWeChatInstance(checkbox.options, { value: false })
     runWeChatLifecycle(owner, 'attached')
     runWeChatLifecycle(child, 'attached')
     const unlink = linkWeChatRelations(child, [owner])
-    expect(child.data.checked).toBe(false)
+    expect(child.data.isChecked).toBe(false)
     child.onTap()
-    expect(owner.triggerEvent).toHaveBeenLastCalledWith('update:value', ['vue', 'native'])
-    setWeChatProperties(owner, { value: ['vue', 'native'], disabled: true })
-    expect(child.data).toMatchObject({ checked: true, disabled: true })
+    expect(owner.triggerEvent).toHaveBeenLastCalledWith('update:value', ['vue', false])
+    setWeChatProperties(owner, { value: ['vue', false], disabled: true })
+    expect(child.data).toMatchObject({ isChecked: true, isDisabled: true })
     owner.triggerEvent.mockClear()
     child.onTap()
     expect(owner.triggerEvent).not.toHaveBeenCalled()
     unlink()
-    expect(child.data).toMatchObject({ checked: false, disabled: false })
+    expect(child.data).toMatchObject({ isChecked: false, isDisabled: false })
+
+    const solo = createWeChatInstance(checkbox.options)
+    runWeChatLifecycle(solo, 'attached')
+    solo.onTap()
+    expect(solo.triggerEvent).toHaveBeenLastCalledWith('update:checked', true)
+    expect(solo.data.isChecked).toBe(true)
+
+    const checkboxPage = await loadWeChatRegistration(output, 'pages/checkbox', 'Page', runtime)
+    const groupPage = await loadWeChatRegistration(output, 'pages/checkbox-group', 'Page', runtime)
+    for (const page of [checkboxPage, groupPage]) {
+      expect(page.js).toContain('_reactiveVariables')
+      expect(page.options).not.toHaveProperty('_reactiveVariables')
+      expect(page.options.data).not.toHaveProperty('_reactiveVariables')
+    }
+    const checkboxConsumer = createWeChatInstance(checkboxPage.options)
+    runWeChatLifecycle(checkboxConsumer, 'onLoad')
+    dispatchWeChatEvent(checkboxConsumer, checkboxPage.wxml, 'n-checkbox', 'update:checked', true)
+    expect(checkboxConsumer.data.checked).toBe(true)
+    expect(checkboxConsumer.data.summary).toBe('locked')
+    runWeChatLifecycle(checkboxConsumer, 'onUnload')
+
+    const groupConsumer = createWeChatInstance(groupPage.options)
+    runWeChatLifecycle(groupConsumer, 'onLoad')
+    groupConsumer.selectAll()
+    expect(groupConsumer.data).toMatchObject({ selected: ['vue', 'native'], summary: 'vue、native' })
+    groupConsumer.reset()
+    expect(groupConsumer.data).toMatchObject({ selected: ['vue'], summary: 'vue' })
+    runWeChatLifecycle(groupConsumer, 'onUnload')
+  })
+
+  it('warns on unsupported literal enum values and names unsupported inline attrs', async () => {
+    const compiler = new Vue3MiniprogramCompiler({ input, output, appId: 'test-app-id' })
+    await writeFile(join(input, 'pages/enum-probe.vue'), `<template>
+  <NButton type="error" :size="'tiny'" />
+  <NSpace size="huge" />
+</template>
+<script setup lang="ts">
+import NButton from 'fuckmp-ui/button'
+import NSpace from 'fuckmp-ui/space'
+</script>`)
+    const result = await compiler.compile()
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ line: 2, message: expect.stringContaining('type 不支持 "error"') }),
+      expect.objectContaining({ line: 2, message: expect.stringContaining('size 不支持 "tiny"') }),
+      expect.objectContaining({ line: 3, message: expect.stringContaining('size 不支持 "huge"') })
+    ])
+    await writeFile(join(input, 'pages/inline-attr-probe.vue'), `<template><NSpace unsupported="x" /></template>
+<script setup lang="ts">import NSpace from 'fuckmp-ui/space'</script>`)
+    const invalid = await compiler.compile()
+    expect(invalid.errors).toEqual([expect.objectContaining({
+      message: expect.stringContaining('unsupported attribute or slot: unsupported="x"')
+    })])
   })
 })

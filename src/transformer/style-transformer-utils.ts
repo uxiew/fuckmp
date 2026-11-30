@@ -37,18 +37,19 @@ export function transformStyleUnits(css: string): string {
 /**
  * 转换 CSS 值表达式。
  */
-export function transformStyleValues(css: string): string {
-  return css
+export function transformStyleValues(css: string, preserveVariables = false): string {
+  if (!preserveVariables) {
     // 转换 CSS 变量
-    .replace(/var\((--[^),]+)(?:,\s*([^)]+))?\)/g, (_match, _varName, fallback) => {
+    css = css.replace(/var\((--[^),]+)(?:,\s*([^)]+))?\)/g, (_match, _varName, fallback) => {
       // 简单的变量替换，实际项目中需要更复杂的处理
       return fallback || '0'
     })
-    // 转换 calc() 函数
-    .replace(/calc\(([^)]+)\)/g, (_match, expression) => {
-      // 简单的 calc 计算，实际项目中需要更复杂的处理
-      return evaluateCalcExpression(expression)
-    })
+  }
+  // 转换 calc() 函数
+  return css.replace(/calc\(([^)]+)\)/g, (_match, expression) => {
+    // 简单的 calc 计算，实际项目中需要更复杂的处理
+    return evaluateCalcExpression(expression)
+  })
 }
 
 /**

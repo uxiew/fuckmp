@@ -1,7 +1,11 @@
 {
   "name": "fuckmp-ui-showcase",
   "private": true,
+  "scripts": {
+    "build": "fuckmp build --app-id touristappid --clean"
+  },
   "dependencies": {
+    "fuckmp": "workspace:^",
     "fuckmp-ui": "workspace:*"
   }
 }
