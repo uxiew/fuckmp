@@ -124,6 +124,18 @@ importers:
         specifier: ^1.2.1
         version: 1.6.1(@types/node@20.19.0)(@vitest/ui@1.6.1)(sass@1.89.2)
 
+  examples/ui-showcase:
+    dependencies:
+      fuckmp-ui:
+        specifier: workspace:*
+        version: link:../../packages/ui
+
+  packages/ui:
+    dependencies:
+      vue:
+        specifier: ^3.5.35
+        version: 3.5.35(typescript@5.8.3)
+
 packages:
 
   '@ampproject/remapping@2.3.0':

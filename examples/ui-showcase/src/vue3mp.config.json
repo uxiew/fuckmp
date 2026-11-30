@@ -1,0 +1,19 @@
+{
+  "app": {
+    "window": {
+      "navigationBarTitleText": "FuckMP UI",
+      "navigationBarBackgroundColor": "#eef3ff"
+    }
+  },
+  "project": {
+    "projectname": "fuckmp-ui-showcase"
+  },
+  "pageTitles": {
+    "index": "FuckMP UI",
+    "button": "Button 按钮",
+    "input": "Input 输入框",
+    "space": "Space 间距",
+    "checkbox": "Checkbox 复选框",
+    "checkbox-group": "CheckboxGroup 复选组"
+  }
+}

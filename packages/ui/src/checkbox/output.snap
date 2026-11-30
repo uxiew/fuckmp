@@ -1,0 +1,129 @@
+--- WXML ---
+<view bind:tap="onTap" class="{{'fmp-ui-checkbox' + ' ' + (((checked ? 'fmp-ui-checkbox--checked' : '') + ' ' + (disabled ? 'fmp-ui-checkbox--disabled' : '')))}}" data-v-SCOPE><text class="fmp-ui-checkbox__indicator" data-v-SCOPE>{{checked ? '✓' : '○'}}</text><text wx:if="{{label}}" class="fmp-ui-checkbox__label" data-v-SCOPE>{{label}}</text><slot wx:else></slot></view>
+
+--- WXSS ---
+.fmp-ui-checkbox[data-v-SCOPE] {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 12rpx 0;
+  color: #182032;
+}.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE] { color: #2458c6; }.fmp-ui-checkbox--disabled[data-v-SCOPE] { opacity: .5; }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "apply-shared"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: function() {
+        return {};
+      },
+    properties: {
+      value: {
+        type: String,
+        value: ""
+      },
+      label: {
+        type: String,
+        value: ""
+      },
+      disabled: {
+        type: Boolean,
+        value: false
+      },
+      fmpInject: {
+        type: Object,
+        value: {}
+      }
+    },
+    methods: {
+      onTap: function() {
+  if (__fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) && !this.disabled.value) __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false).toggle(this.properties.value, !this.checked.value);
+},
+      _computed_checked: function() {
+    return __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false, true).value.includes(this.properties.value) : false
+  },
+      _computed_disabled: function() {
+    return this.properties.disabled || (__fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false).disabled.value : false)
+  },
+      _computed_group: function() {
+    return __fmpComposition.readInject(this, this.properties.fmpInject, "k_fmp_2d_ui_2d_checkbox_2d_group", "group", null, true)
+  },
+      _updateComputed: function(changes) {
+    const table = [["checked",["fmpInject","value"]],["disabled",["disabled","fmpInject"]],["group",["fmpInject"]]];
+    const writes = changes?.map(key => key.replace(/\[(\d+)\]/g, '.$1'));
+    const affected = deps => !deps || writes.some(write => deps.some(dep =>
+      dep === write || dep.startsWith(write + '.') || write.startsWith(dep + '.')
+    ));
+    if (writes) {
+      for (const [key, deps] of table) {
+        if (this[key]?._isComputed && affected(deps)) this[key]._dirty = true;
+      }
+    }
+    const patch = {};
+    for (const [key, deps] of table) {
+      const computed = this[key];
+      if (computed?._isComputed) {
+        void computed.value;
+      } else if (!writes || affected(deps)) {
+        const value = this['_computed_' + key]();
+        if ((value !== null && typeof value === 'object') || !Object.is(this.data?.[key], value)) patch[key] = value;
+      }
+    }
+    if (Object.keys(patch).length) (this._setComputedData || this.setData).call(this, patch);
+  }
+    },
+    observers: {
+      value: function() {
+    if (this.__computedReady) this._updateComputed(["value"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  },
+      fmpInject: function() {
+    if (this.__computedReady) this._updateComputed(["fmpInject"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  },
+      disabled: function() {
+    if (this.__computedReady) this._updateComputed(["disabled"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  }
+    },
+    lifetimes: {
+      attached: function() {
+    this.__fmpInjectDetached = false; if (typeof this._updateComputed === 'function') { this._updateComputed(); }
+  }
+    },
+    options: {
+      multipleSlots: true
+    },
+    _reactiveVariables: [{
+        name: "checked",
+        type: "computed",
+        initialValue: function() { return __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false, true).value.includes(this.properties.value) : false }
+      }, {
+        name: "disabled",
+        type: "computed",
+        initialValue: function() { return this.properties.disabled || (__fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false) ? __fmpComposition.readInject(this, this.properties.fmpInject, 'k_fmp_2d_ui_2d_checkbox_2d_group', 'group', null, false).disabled.value : false) }
+      }, {
+        name: "group",
+        type: "computed",
+        initialValue: function() { return __fmpComposition.readInject(this, this.properties.fmpInject, "k_fmp_2d_ui_2d_checkbox_2d_group", "group", null, true) }
+      }],
+    _fmpInjectKeys: ["k_fmp_2d_ui_2d_checkbox_2d_group"]
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

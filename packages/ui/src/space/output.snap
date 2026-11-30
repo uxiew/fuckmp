@@ -1,0 +1,36 @@
+--- WXML ---
+<view class="demo-page"><text class="demo-eyebrow">布局 · 编译期内联</text><text class="demo-heading">Space 间距</text><view class="demo-card"><text class="demo-section-title">水平与居中</text><view class="fmp-ui-space fmp-sfc-SCOPE" style="gap: 12px; justify-content: center;"><text class="demo-tile">A</text><text class="demo-tile">B</text><text class="demo-tile">C</text></view></view><view class="demo-card"><text class="demo-section-title">垂直</text><view class="fmp-ui-space fmp-sfc-SCOPE fmp-ui-space--vertical" style="gap: 6px; justify-content: start;"><text class="demo-tile">一</text><text class="demo-tile">二</text></view></view><view class="demo-card"><text selectable="" class="demo-code">{{snippet}}</text></view></view>
+
+--- WXSS ---
+.fmp-ui-space.fmp-sfc-SCOPE { display: flex; flex-wrap: wrap; }.fmp-ui-space--vertical.fmp-sfc-SCOPE { flex-direction: column; align-items: flex-start; }
+
+--- JSON ---
+{
+  "usingComponents": {},
+  "navigationBarTitleText": "Space",
+  "enablePullDownRefresh": false,
+  "onReachBottomDistance": 50
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createPage, __fmpComposition } = require('../runtime-injection.js');
+
+// 页面选项
+const pageOptions = {
+    data: {
+    snippet: "<NSpace :size=\"12\" justify=\"center\">…</NSpace>"
+  },
+    _updateComputed: function() {
+    // 没有计算属性需要更新
+  }
+  };
+
+// 创建页面
+Page(createPage(pageOptions));

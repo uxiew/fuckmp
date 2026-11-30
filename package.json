@@ -31,6 +31,7 @@
   "scripts": {
     "dev": "tsx src/cli/index.ts dev",
     "build": "tsup",
+    "build:ui-showcase": "pnpm --dir examples/ui-showcase exec tsx ../../src/cli/index.ts build --app-id touristappid --clean",
     "build:watch": "tsup --watch",
     "test": "vitest",
     "test:ui": "vitest --ui",

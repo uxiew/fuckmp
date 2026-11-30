@@ -1,0 +1,7 @@
+{
+  "name": "fuckmp-ui-showcase",
+  "private": true,
+  "dependencies": {
+    "fuckmp-ui": "workspace:*"
+  }
+}
