@@ -12,6 +12,7 @@ interface PackageJson {
 }
 
 const readme = readProjectFile('README.md')
+const automation = readProjectFile('docs/automation.md')
 const packageJson = JSON.parse(readProjectFile('package.json')) as PackageJson
 
 describe('CLI 使用文档一致性', () => {
@@ -35,13 +36,14 @@ describe('CLI 使用文档一致性', () => {
     }
   })
 
-  it('README 记录 create 模板和真实 DevTools opt-in 验收入口', () => {
-    expect(readme).toContain('TS + SCSS 基础模板')
-    expect(readme).toContain('tests/cli/create-templates.test.ts')
-    expect(readme).toContain(packageJson.scripts['test:real-devtools'])
-    expect(readme).toContain('pnpm test:real-devtools')
-    expect(readme).toContain('FUCKMP_REAL_DEVTOOLS_SMOKE=1')
-    expect(readme).toContain('WECHAT_IDE_CLI=')
+  it('README 链接记录 create 模板和真实 DevTools opt-in 入口的验收文档', () => {
+    expect(readme).toContain('](docs/automation.md)')
+    expect(automation).toContain('TS + SCSS 基础模板')
+    expect(automation).toContain('../tests/cli/create-templates.test.ts')
+    expect(automation).toContain(packageJson.scripts['test:real-devtools'])
+    expect(automation).toContain('pnpm test:real-devtools')
+    expect(automation).toContain('FUCKMP_REAL_DEVTOOLS_SMOKE=1')
+    expect(automation).toContain('WECHAT_IDE_CLI=')
   })
 
   it('README 记录 build 编译失败诊断入口', () => {

@@ -35,7 +35,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 ## 组件、插槽与依赖注入
 
 - **项目组件**：导入本地 `.vue` 并在模板中引用，编译器默认保留原生组件边界并生成 `usingComponents`。本地 SFC 可通过 `<template fmp-mode="inline">` 显式启用调用点内联，独立 SFC 仍作为编译入口输出。
-- **插槽**：默认和静态具名插槽映射到原生 slot；需要时生成 `multipleSlots` 和 `styleIsolation: 'apply-shared'`。作用域插槽和动态插槽没有 Vue 等价实现。
+- **插槽**：默认和静态具名插槽映射到原生 slot；需要时生成 `multipleSlots` 和 `styleIsolation: 'apply-shared'`。可静态解析的作用域插槽参数（子组件的字面量或透传调用方已绑定的 prop）会在编译期替换，然后按普通插槽输出；动态插槽名和无法静态解析的写法会降级，详见[插槽运行时边界](native-first-runtime-boundary.md#scoped-slots--dynamic-slots)。
 - **`provide` / `inject`**：支持静态字符串、本地常量 Symbol（含相对导入），只沿需要注入的组件链透传。支持函数值、默认值和每实例求值一次的工厂默认值。注入值按只读绑定使用；需要写回时调用提供方函数。动态键和无法解析的插槽边界会诊断。
 - **npm 包 SFC**：在包的 `exports` 公开 `.vue` 子路径，或通过静态 ESM re-export 公开组件。条件对象按声明顺序匹配 `fuckmp`、`miniprogram`、`vue`、`import`、`node`、`default`；若同时提供 Web 入口，专用条件应放在通用条件之前。编译器不执行入口代码、不绕过私有子路径，也不支持执行 CommonJS 聚合入口。
 - **包组件产物**：需要实例的组件按源文件去重编译到 `__fmp_packages/`。满足静态条件的单根组件可在调用处展开为 WXML / WXSS，不注册组件或新增组件 JS。用 `fmp-mode="native"` 禁止内联，或用 `fmp-mode="inline"` 要求内联（不能安全展开则报错）。包内相对 `.vue` 导入可递归处理；可解析的 WXML 图片与 WXS 会复制，WXSS 相对资源可转为 data URI，不会复制包中的任意文件。

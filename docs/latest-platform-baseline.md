@@ -48,7 +48,7 @@
 | `defineOptions` | 明确降级 | 微信原生目标无完整 Vue component options 合并等价语义；产物输出降级注释和 option keys，不生成运行时桥接 | `tests/e2e/define-options-degrade.test.ts` |
 | `defineSlots` | 类型宏擦除 / 明确降级 | 当前不暴露 Vue slots 对象桥接；产物输出降级注释并擦除 `defineSlots()` 变量，不生成运行时桥接 | `tests/e2e/define-slots-degrade.test.ts` |
 | 基础 slots / named slots | 已原生映射 | `<slot>` 与 `<slot name=...>` 保留为微信原生 slot；生成的 JS 在 `Component()` 选项中启用 `options.multipleSlots`，组件 JSON 保留 `styleIsolation: 'apply-shared'` | `tests/e2e/slots-provide-inject-boundary.test.ts` |
-| scoped slots / dynamic slots | 明确降级 / 不宣称支持 | Vue slot props 分发和动态 slot 名依赖 Vue slots 语义；产物输出降级注释，不生成 scoped/dynamic slots runtime 或 template runtime | `tests/e2e/unsupported-template-boundary.test.ts` |
+| scoped slots / dynamic slots | 静态可解析参数编译期替换 / 其余明确降级 | 作用域插槽参数可静态解析时改写后按普通插槽输出；动态插槽名和无法解析的形态告警，不生成 scoped/dynamic slots runtime 或 template runtime | `tests/e2e/slots-provide-inject-boundary.test.ts`、`tests/e2e/unsupported-template-boundary.test.ts` |
 | `provide` / `inject` | 静态父子原生映射 / 动态形态明确降级 | 静态字符串或本地常量 Symbol（包括相对路径导入）；只向需要注入的组件链写入 `fmp-inject`，函数通过实例令牌传递；无提供方时使用声明的默认值，`true` 标记的工厂每实例只执行一次；动态键与插槽边界报告文件和行号 | `tests/e2e/slots-provide-inject-boundary.test.ts`、`tests/e2e/composition-api-native.test.ts` |
 | `Transition` / `KeepAlive` | 明确降级 / 不宣称支持 | Vue 过渡状态机与组件缓存状态依赖 Vue runtime；产物输出降级注释，不生成 transition/keep-alive runtime | `tests/e2e/unsupported-template-boundary.test.ts` |
 | `watch` / `watchEffect` / `onWatcherCleanup` | 原生映射 / 不可追踪形态明确降级 | 可静态追踪的 `watch`（`ref`/`reactive`/getter/多源数组、`immediate`/`deep`/`once`）、`watchEffect`/`watchPostEffect`/`watchSyncEffect` 与 `onWatcherCleanup` 映射为 `setData` 后依赖比较、组件 props 原生 `observers`、`stop()` 句柄及 `onUnload`/`detached` 自动清理；动态源、动态 options 或无静态依赖形态保持显式降级与 warning | `tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts` |
@@ -75,7 +75,7 @@
 5. 已完成：`defineExpose` 在微信原生目标下明确降级。
 6. 已完成：`defineOptions` 在微信原生目标下明确降级。
 7. 已完成：`defineSlots` 在微信原生目标下类型宏擦除 / 明确降级。
-8. 已完成：基础 slots / named slots 原生映射，scoped/dynamic slots 明确降级。
+8. 已完成：基础 slots / named slots 原生映射，可静态解析的 scoped slot 参数在编译期替换，其余形态及动态插槽名明确降级。
 9. 已完成：`provide/inject` 的选择性原生透传，以及静态 Symbol、函数值和无提供方时的默认值；动态键仍显式降级。
 10. 已完成：`Transition` / `KeepAlive` 在微信原生目标下明确降级。
 11. 已完成：`watch/watchEffect/watchPostEffect/watchSyncEffect` 与 `onWatcherCleanup` 在可静态追踪范围内原生映射为 `setData` 依赖比较 + `observers` + `onUnload`/`detached` 清理（不可静态追踪形态保持显式降级）。

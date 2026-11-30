@@ -68,7 +68,7 @@ node ../../dist/cli/index.js build --app-id touristappid --clean
 
 | 可以用 | 有哪些边界 |
 | --- | --- |
-| 原生模板指令、事件、静态插槽 | 不支持任意 JavaScript 模板表达式、作用域／动态插槽，也不模拟 `Transition` 或 `KeepAlive`。 |
+| 原生模板指令、事件、静态插槽；可静态解析的作用域插槽参数在编译期替换 | 不支持任意 JavaScript 模板表达式或动态插槽名；无法静态解析的作用域插槽会降级，不模拟 `Transition` 或 `KeepAlive`。 |
 | 响应式状态、可静态追踪的 watcher | 复杂动态来源不等价于 Vue watcher；不支持动态依赖注入。 |
 | `defineProps`、`defineEmits`、`defineModel` | 不用 `defineExpose` 或 `useTemplateRef` 访问 Vue 组件实例。 |
 
@@ -101,16 +101,7 @@ fuckmp dev --config vue3mp.config.js --minify --no-sourcemap
 
 </details>
 
-<details>
-<summary>编译回归测试索引</summary>
-
-- TS + SCSS 基础模板：[脚手架编译测试](tests/cli/create-templates.test.ts)。
-- 宏与模型：[类型 props](tests/e2e/define-props-type-based.test.ts)、[类型 emits](tests/e2e/typed-emits.test.ts)、[原生 v-model](tests/e2e/native-v-model.test.ts)、[默认值](tests/e2e/with-defaults-props.test.ts)、[props 解构](tests/e2e/reactive-props-destructure.test.ts)。
-- 原生映射：[静态插槽与依赖注入](tests/e2e/slots-provide-inject-boundary.test.ts)、[组合式 API](tests/e2e/composition-api-native.test.ts)、[useId](tests/e2e/use-id-native.test.ts)。
-- 降级边界：[模板](tests/e2e/unsupported-template-boundary.test.ts)、[watcher](tests/e2e/watcher-degrade.test.ts)、[defineExpose](tests/e2e/define-expose-degrade.test.ts)、[defineOptions](tests/e2e/define-options-degrade.test.ts)、[defineSlots](tests/e2e/define-slots-degrade.test.ts)、[useTemplateRef](tests/e2e/use-template-ref-degrade.test.ts)。
-- 可选 DevTools 冒烟：`FUCKMP_REAL_DEVTOOLS_SMOKE=1 WECHAT_IDE_CLI=/path/to/cli pnpm test:real-devtools`（执行 `tsx scripts/real-miniprogram-devtools-smoke.ts`）。打包安装冒烟：`FUCKMP_PACKAGE_SMOKE=1 pnpm test:package-smoke`。两者默认跳过，详见[自动化测试与验收](docs/automation.md)。
-
-</details>
+[自动化测试与验收](docs/automation.md)
 
 ## 许可证
 

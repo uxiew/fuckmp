@@ -408,7 +408,7 @@ fmp build --input src --output dist
 | `Teleport` | 不支持 | 小程序无等价能力 |
 | `Suspense` | 不支持 | 使用 loading 状态管理 |
 | `Transition` / `KeepAlive` | 不支持 | 使用 CSS 动画或条件渲染 |
-| Scoped slots | 不支持 | 使用 props + 事件替代 |
+| Scoped slots | 可静态解析的参数在编译期替换；其他写法降级 | 传字面量或透传调用方已绑定的 prop；其余场景改用 props + 事件 |
 | Dynamic slots | 不支持 | 使用固定具名插槽 |
 
 ### 模板表达式限制
