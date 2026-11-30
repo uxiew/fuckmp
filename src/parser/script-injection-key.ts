@@ -1,0 +1,80 @@
+import { readFileSync, realpathSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
+import type { Scope } from '@babel/traverse'
+import * as t from '@babel/types'
+import { parseScript, traverseAST } from '@/utils/index.js'
+import { resolveLocalComposableFile } from './script-composable-resolver.js'
+import { readStaticScriptValue } from './script-static-value.js'
+
+function encodeKey(key: string): string {
+  return key.replace(/[^a-zA-Z0-9]/gu, char => `_${char.codePointAt(0)!.toString(16)}_`)
+}
+
+function isSymbolDeclaration(node: t.Node | null | undefined): boolean {
+  if (t.isTSAsExpression(node) || t.isTSSatisfiesExpression(node) || t.isTSTypeAssertion(node)) {
+    return isSymbolDeclaration(node.expression)
+  }
+  return t.isCallExpression(node) && t.isIdentifier(node.callee, { name: 'Symbol' })
+}
+
+export function resolveInjectionKey(node: t.Node | undefined, scope: Scope, filename: string, inputRoot: string):
+  { key: string; packetKey: string } | null {
+  const value = readStaticScriptValue(node)
+  if (typeof value === 'string') return { key: value, packetKey: 'k_' + encodeKey(value) }
+  if (!t.isIdentifier(node)) return null
+  const binding = scope.getBinding(node.name)
+  if (!binding?.constant) return null
+  const path = binding.path
+  if (path.isVariableDeclarator() && binding.kind === 'const' &&
+    !path.scope.getBinding('Symbol') && isSymbolDeclaration(path.node.init)) {
+    const key = relative(inputRoot, filename) + '#' + node.name
+    return { key, packetKey: 's_' + encodeKey(key) }
+  }
+  if ((!path.isImportSpecifier() && !path.isImportDefaultSpecifier()) || !path.parentPath.isImportDeclaration()) return null
+  const name = path.isImportDefaultSpecifier() ? 'default' :
+    t.isIdentifier(path.node.imported) ? path.node.imported.name : path.node.imported.value
+  try {
+    const source = path.parentPath.node.source.value
+    const resolved = /^[@~]\//.test(source)
+      ? resolveLocalComposableFile(resolve(inputRoot, 'index.vue'), './' + source.slice(2))
+      : resolveLocalComposableFile(filename, source)
+    if (!resolved) return null
+    const target = realpathSync(resolved)
+    const module = parseScript(readFileSync(target, 'utf8'))
+    const symbols = new Set<string>()
+    traverseAST(module, {
+      Program(program) {
+        if (!program.scope.getBinding('Symbol')) {
+          for (const binding of Object.values(program.scope.bindings)) {
+            if (binding.kind === 'const' && binding.constant && binding.path.isVariableDeclarator() &&
+              isSymbolDeclaration(binding.path.node.init)) symbols.add(binding.identifier.name)
+          }
+        }
+        program.skip()
+      }
+    })
+    const exports = new Map<string, string>()
+    for (const statement of module.program.body) {
+      if (t.isExportNamedDeclaration(statement) && !statement.source) {
+        for (const spec of statement.specifiers) {
+          if (t.isExportSpecifier(spec)) {
+            exports.set(t.isIdentifier(spec.exported) ? spec.exported.name : spec.exported.value, spec.local.name)
+          }
+        }
+      } else if (t.isExportDefaultDeclaration(statement) && t.isIdentifier(statement.declaration)) {
+        exports.set('default', statement.declaration.name)
+      }
+      const declaration = t.isExportNamedDeclaration(statement) ? statement.declaration : statement
+      if (!t.isVariableDeclaration(declaration, { kind: 'const' })) continue
+      for (const { id } of declaration.declarations) {
+        if (t.isIdentifier(id) && t.isExportNamedDeclaration(statement)) exports.set(id.name, id.name)
+      }
+    }
+    const local = exports.get(name)
+    if (!local || !symbols.has(local)) return null
+    const key = relative(inputRoot, target) + '#' + local
+    return { key, packetKey: 's_' + encodeKey(key) }
+  } catch {
+    return null
+  }
+}

@@ -2,7 +2,7 @@
  * 原生模板事件处理器生成工具。
  */
 
-import type { TemplateTransformResult } from '@/transformer/index.js'
+import type { NativeModelHandler, TemplateTransformResult } from '@/transformer/template-transformer.js'
 import type { TransformContext } from '@/types/compiler.js'
 
 /**
@@ -11,9 +11,9 @@ import type { TransformContext } from '@/types/compiler.js'
 export function generateNativeModelHandlers(templateResult?: TemplateTransformResult): Record<string, string> {
   const handlers: Record<string, string> = {}
 
-  templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number }, handlerName) => {
+  templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number, indexedSegments }, handlerName) => {
     const [root, ...segments] = path.split('.')
-    const write = target === 'model'
+    const write = indexedSegments ? generateIndexedModelWrite(indexedSegments, target) : target === 'model'
       ? `this.setData({ ${path}: value })
     this.triggerEvent('update:${path}', value)`
       : `this.${target === 'reactive' ? path : [root, 'value', ...segments].join('.')} = value`
@@ -29,6 +29,26 @@ export function generateNativeModelHandlers(templateResult?: TemplateTransformRe
   })
 
   return handlers
+}
+
+function generateIndexedModelWrite(segments: Array<string | number>, target: NativeModelHandler['target']): string {
+  const [root, ...members] = segments
+  const lines = [`let node = this.${root}${target === 'ref' ? '?.value' : ''}`]
+  members.forEach((member, position) => {
+    const last = position === members.length - 1
+    let accessor: string
+    if (typeof member === 'number') {
+      const key = `index${member}`
+      lines.push(`const ${key} = event.currentTarget?.dataset?.fmpModelI${member}`)
+      lines.push(`if (!Array.isArray(node) || !Number.isInteger(${key}) || ${key} < 0 || ${key} >= node.length) return`)
+      accessor = `[${key}]`
+    } else {
+      lines.push("if (node == null || typeof node !== 'object') return")
+      accessor = `.${member}`
+    }
+    lines.push(last ? `node${accessor} = value` : `node = node${accessor}`)
+  })
+  return lines.join('\n    ')
 }
 
 export function generateComponentEmitMethods(emits: string[]): Record<string, string> {

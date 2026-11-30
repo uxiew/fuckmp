@@ -48,6 +48,7 @@ export interface TemplateTransformResult {
 
 export interface NativeModelHandler {
   path: string
+  indexedSegments?: Array<string | number>
   target: 'ref' | 'reactive' | 'computed' | 'model'
   detailValue: boolean
   trim: boolean

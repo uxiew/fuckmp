@@ -2,7 +2,7 @@
  * Vue 3.5 Composition API 辅助函数 AST 原生降级与映射工具。
  *
  * 在 lowerMacroReferences 之前执行：
- * - 支持静态等价/原生近似的 API 直接降级为原生 ref/computed/表达式/wx.nextTick
+ * - 支持静态等价/原生近似的 API 直接降级为原生 ref/computed/表达式及原生调度
  * - 不支持的 Composition API 收集显式 warning，避免静默失效
  */
 
@@ -20,8 +20,6 @@ export interface CompositionApiWarning {
 
 const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
   shallowReactive: 'shallowReactive 依赖浅层 Proxy 语义，原生薄桥未提供等价实现，已降级忽略',
-  shallowReadonly: 'shallowReadonly 依赖只读代理语义，原生薄桥未提供等价实现，已降级忽略',
-  triggerRef: 'triggerRef 依赖 Vue 手动依赖触发调度，原生薄桥不支持，已降级忽略',
   customRef: 'customRef 依赖 Vue track/trigger 运行时调度，原生目标不支持，已降级忽略',
   effectScope: 'effectScope 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   getCurrentScope: 'getCurrentScope 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
@@ -47,7 +45,8 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
   const refBindings = new Set<Binding>()
   const reactiveBindings = new Set<Binding>()
   const propBindings = new Set<Binding>()
-  const readonlyRefBindings = new Set<Binding>()
+  const readonlyBindings = new Map<Binding, { shallow: boolean; unwrap: boolean }>()
+  const nextTickBindings = new WeakMap<t.Function, t.Identifier>()
 
   collectBindingKinds(ast, refBindings, reactiveBindings, propBindings)
 
@@ -74,8 +73,26 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
         return
       }
 
-      if (apiName === 'readonly') {
-        lowerReadonlyDeclarator(path, id, init, refBindings, reactiveBindings, readonlyRefBindings, warnings)
+      if (apiName === 'readonly' || apiName === 'shallowReadonly') {
+        const arg = init.arguments[0]
+        if (init.arguments.length !== 1 || !t.isExpression(arg)) return
+        const binding = path.scope.getBinding(id.name)
+        const source = t.isIdentifier(arg) ? path.scope.getBinding(arg.name) : undefined
+        const isRef = Boolean(source && refBindings.has(source))
+        const unwrap = Boolean(source && reactiveBindings.has(source))
+        const shallow = apiName === 'shallowReadonly'
+        if (binding) readonlyBindings.set(binding, { shallow, unwrap })
+        if (!isRef && !unwrap) {
+          if (readStaticScriptValue(arg) !== undefined) path.node.init = compositionCall('readonly', [arg, t.booleanLiteral(shallow)])
+          return
+        }
+        if (binding && isRef) refBindings.add(binding)
+        const value = isRef ? t.memberExpression(arg, t.identifier('value')) : arg
+        const getter = t.arrowFunctionExpression([], shallow && isRef ? value : compositionCall('readonly', [value, t.booleanLiteral(shallow)]))
+        const setter = t.arrowFunctionExpression([], compositionCall('warnReadonly', [t.stringLiteral(id.name)]))
+        path.node.init = t.callExpression(t.identifier('computed'), [
+          t.objectExpression([t.objectProperty(t.identifier('get'), getter), t.objectProperty(t.identifier('set'), setter)])
+        ])
       }
     }
   })
@@ -95,7 +112,29 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
             line: path.node.loc?.start.line
           })
         }
+        if (path.getFunctionParent()) path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
         return
+      }
+
+      if (apiName === 'shallowRef' || apiName === 'triggerRef' || apiName === 'readonly' ||
+        apiName === 'shallowReadonly' || apiName === 'unref' || apiName === 'toValue' ||
+        apiName === 'isRef' || apiName === 'markRaw' || apiName === 'toRaw') {
+        const arg = path.node.arguments[0]
+        const topLevelStatement = path.parentPath.isExpressionStatement() && path.parentPath.parentPath?.isProgram()
+        if (apiName === 'shallowRef' || !t.isExpression(arg) || path.node.arguments.length !== 1 ||
+          (apiName === 'triggerRef' && topLevelStatement)) {
+          warnings.push({ api: apiName, message: '该调用形式无法映射到原生实例，已省略', line: path.node.loc?.start.line })
+          path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
+          return
+        }
+        if (apiName === 'triggerRef' || apiName === 'markRaw' || apiName === 'toRaw') {
+          path.replaceWith(compositionCall(apiName, [arg]))
+          return
+        }
+        if (apiName === 'readonly' || apiName === 'shallowReadonly') {
+          path.replaceWith(compositionCall('readonly', [arg, t.booleanLiteral(apiName === 'shallowReadonly')]))
+          return
+        }
       }
 
       if (apiName === 'unref') {
@@ -112,22 +151,15 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
             return
           }
         }
-        path.replaceWith(buildUnrefRuntimeCall(arg))
+        path.replaceWith(compositionCall('unref', [arg]))
         return
       }
 
       if (apiName === 'toValue') {
         const arg = path.node.arguments[0]
         if (!arg || !t.isExpression(arg)) return
-        if (t.isArrowFunctionExpression(arg) && arg.params.length === 0 && t.isExpression(arg.body)) {
+        if (t.isArrowFunctionExpression(arg) && !arg.async && arg.params.length === 0 && t.isExpression(arg.body)) {
           path.replaceWith(t.cloneNode(arg.body, true))
-          return
-        }
-        if (t.isArrowFunctionExpression(arg) || t.isFunctionExpression(arg)) {
-          const fnBody = t.isBlockStatement(arg.body)
-            ? arg.body
-            : t.blockStatement([t.returnStatement(arg.body)])
-          path.replaceWith(t.callExpression(t.functionExpression(null, [], fnBody), []))
           return
         }
         if (t.isIdentifier(arg)) {
@@ -136,8 +168,13 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
             path.replaceWith(t.memberExpression(t.cloneNode(arg), t.identifier('value')))
             return
           }
+          const fn = binding?.path.isVariableDeclarator() ? binding.path.node.init : binding?.path.node
+          if (binding?.constant && (t.isFunctionDeclaration(fn) || t.isArrowFunctionExpression(fn) || t.isFunctionExpression(fn))) {
+            path.replaceWith(t.callExpression(arg, []))
+            return
+          }
         }
-        path.replaceWith(buildToValueRuntimeCall(arg))
+        path.replaceWith(compositionCall('toValue', [arg]))
         return
       }
 
@@ -155,59 +192,50 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
             return
           }
         }
-        path.replaceWith(buildIsRefRuntimeCall(arg))
-        return
-      }
-
-      if (apiName === 'markRaw') {
-        const arg = path.node.arguments[0]
-        if (arg && t.isExpression(arg)) {
-          path.replaceWith(t.cloneNode(arg, true))
-        }
-        return
-      }
-
-      if (apiName === 'toRaw') {
-        const arg = path.node.arguments[0]
-        if (!arg || !t.isExpression(arg)) return
-        if (t.isIdentifier(arg)) {
-          const binding = path.scope.getBinding(arg.name)
-          if (binding && refBindings.has(binding)) {
-            path.replaceWith(t.memberExpression(t.cloneNode(arg), t.identifier('value')))
-            return
-          }
-        }
-        path.replaceWith(t.cloneNode(arg, true))
+        path.replaceWith(compositionCall('isRef', [arg]))
         return
       }
 
       if (apiName === 'nextTick') {
         const arg = path.node.arguments[0]
-        path.replaceWith(buildNextTickExpression(arg && t.isExpression(arg) ? arg : undefined))
+        path.replaceWith(buildNextTickExpression(path, nextTickBindings, arg && t.isExpression(arg) ? arg : undefined))
       }
     }
   })
 
   // 检查对 readonly 绑定的写入操作并给出 warning
-  if (readonlyRefBindings.size > 0) {
+  if (readonlyBindings.size > 0) {
     traverseAST(ast, {
-      AssignmentExpression(path) {
-        const left = path.node.left
-        if (t.isMemberExpression(left) && t.isIdentifier(left.object)) {
-          const binding = path.scope.getBinding(left.object.name)
-          if (binding && readonlyRefBindings.has(binding)) {
-            warnings.push({
-              api: 'readonly',
-              message: `检测到对 readonly 绑定 "${left.object.name}" 的写入操作，原生目标下 readonly 为只读视图`,
-              line: path.node.loc?.start.line
-            })
-          }
+      'AssignmentExpression|UpdateExpression|UnaryExpression'(path) {
+        const target = path.isAssignmentExpression() ? path.node.left :
+          path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
+        let root = target
+        let depth = 0
+        while (t.isMemberExpression(root)) { root = root.object; depth++ }
+        if (!depth || !t.isIdentifier(root)) return
+        const binding = path.scope.getBinding(root.name)
+        const info = binding && readonlyBindings.get(binding)
+        if (!info || (info.shallow && depth > 1)) return
+        const api = info.shallow ? 'shallowReadonly' : 'readonly'
+        warnings.push({ api, message: `检测到对只读绑定 "${root.name}" 的写入操作`, line: path.node.loc?.start.line })
+      },
+      ReferencedIdentifier(path) {
+        if (!path.isIdentifier()) return
+        const binding = path.scope.getBinding(path.node.name)
+        if (binding && readonlyBindings.get(binding)?.unwrap && path.getFunctionParent() &&
+          !path.findParent(parent => parent.isTSType())) {
+          path.replaceWith(t.memberExpression(t.cloneNode(path.node), t.identifier('value')))
+          path.skip()
         }
       }
     })
   }
 
   return warnings
+}
+
+function compositionCall(name: string, args: t.Expression[]): t.CallExpression {
+  return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier(name)), args)
 }
 
 function expandToRefsDeclarations(ast: t.File, warnings: CompositionApiWarning[]): void {
@@ -422,174 +450,33 @@ function lowerToRefDeclarator(
   }
 }
 
-function lowerReadonlyDeclarator(
-  path: NodePath<t.VariableDeclarator>,
-  id: t.Identifier,
-  init: t.CallExpression,
-  refBindings: Set<Binding>,
-  reactiveBindings: Set<Binding>,
-  readonlyRefBindings: Set<Binding>,
-  warnings: CompositionApiWarning[]
-): void {
-  const arg = init.arguments[0]
-  const binding = path.scope.getBinding(id.name)
-  if (!arg || !t.isExpression(arg)) {
-    warnings.push({
-      api: 'readonly',
-      message: 'readonly 缺少目标参数，已降级忽略',
-      line: init.loc?.start.line
-    })
-    return
+function buildNextTickExpression(
+  path: NodePath<t.CallExpression>,
+  bindings: WeakMap<t.Function, t.Identifier>,
+  callback?: t.Expression
+): t.Expression {
+  const method = t.memberExpression(t.thisExpression(), t.identifier('_nextTick'))
+  let outer = path.getFunctionParent()
+  let parent = outer?.getFunctionParent()
+  let needsBinding = false
+  while (outer && parent) {
+    needsBinding ||= !outer.isArrowFunctionExpression()
+    outer = parent
+    parent = outer.getFunctionParent()
   }
-
-  if (t.isIdentifier(arg)) {
-    const targetBinding = path.scope.getBinding(arg.name)
-    if (targetBinding && refBindings.has(targetBinding)) {
-      path.node.init = t.callExpression(t.identifier('computed'), [
-        t.arrowFunctionExpression([], t.memberExpression(t.identifier(arg.name), t.identifier('value')))
-      ])
-      if (binding) {
-        refBindings.add(binding)
-        readonlyRefBindings.add(binding)
-      }
-      return
+  let callee: t.Expression = method
+  if (outer && needsBinding) {
+    let binding = bindings.get(outer.node)
+    if (!binding) {
+      binding = outer.scope.generateUidIdentifier('nextTick')
+      bindings.set(outer.node, binding)
+      outer.scope.push({
+        id: binding,
+        init: t.callExpression(t.memberExpression(method, t.identifier('bind')), [t.thisExpression()]),
+        kind: 'const'
+      })
     }
-    if (targetBinding && reactiveBindings.has(targetBinding)) {
-      path.node.init = t.callExpression(t.identifier('computed'), [
-        t.arrowFunctionExpression([], t.identifier(arg.name))
-      ])
-      if (binding) {
-        refBindings.add(binding)
-        readonlyRefBindings.add(binding)
-      }
-      return
-    }
+    callee = t.cloneNode(binding)
   }
-
-  if (readStaticScriptValue(arg) !== undefined) {
-    path.node.init = arg
-    if (binding) readonlyRefBindings.add(binding)
-    return
-  }
-
-  warnings.push({
-    api: 'readonly',
-    message: 'readonly 仅支持包装已有 ref/reactive 或静态字面量，动态表达式已降级忽略',
-    line: init.loc?.start.line
-  })
-}
-
-function buildUnrefRuntimeCall(arg: t.Expression): t.CallExpression {
-  const v = t.identifier('__v')
-  return t.callExpression(
-    t.arrowFunctionExpression(
-      [v],
-      t.conditionalExpression(
-        t.logicalExpression(
-          '&&',
-          v,
-          t.logicalExpression(
-            '||',
-            t.memberExpression(v, t.identifier('_isRef')),
-            t.memberExpression(v, t.identifier('_isComputed'))
-          )
-        ),
-        t.memberExpression(v, t.identifier('value')),
-        v
-      )
-    ),
-    [t.cloneNode(arg, true)]
-  )
-}
-
-function buildToValueRuntimeCall(arg: t.Expression): t.CallExpression {
-  const v = t.identifier('__v')
-  return t.callExpression(
-    t.arrowFunctionExpression(
-      [v],
-      t.conditionalExpression(
-        t.binaryExpression('===', t.unaryExpression('typeof', v), t.stringLiteral('function')),
-        t.callExpression(v, []),
-        t.conditionalExpression(
-          t.logicalExpression(
-            '&&',
-            v,
-            t.logicalExpression(
-              '||',
-              t.memberExpression(v, t.identifier('_isRef')),
-              t.memberExpression(v, t.identifier('_isComputed'))
-            )
-          ),
-          t.memberExpression(v, t.identifier('value')),
-          v
-        )
-      )
-    ),
-    [t.cloneNode(arg, true)]
-  )
-}
-
-function buildIsRefRuntimeCall(arg: t.Expression): t.CallExpression {
-  const v = t.identifier('__v')
-  return t.callExpression(
-    t.arrowFunctionExpression(
-      [v],
-      t.callExpression(t.identifier('Boolean'), [
-        t.logicalExpression(
-          '&&',
-          v,
-          t.logicalExpression(
-            '||',
-            t.memberExpression(v, t.identifier('_isRef')),
-            t.memberExpression(v, t.identifier('_isComputed'))
-          )
-        )
-      ])
-    ),
-    [t.cloneNode(arg, true)]
-  )
-}
-
-function buildNextTickExpression(callback?: t.Expression): t.Expression {
-  const hasWxNextTick = t.logicalExpression(
-    '&&',
-    t.binaryExpression('!==', t.unaryExpression('typeof', t.identifier('wx')), t.stringLiteral('undefined')),
-    t.binaryExpression(
-      '===',
-      t.unaryExpression('typeof', t.memberExpression(t.identifier('wx'), t.identifier('nextTick'))),
-      t.stringLiteral('function')
-    )
-  )
-
-  if (callback) {
-    return t.conditionalExpression(
-      hasWxNextTick,
-      t.callExpression(t.memberExpression(t.identifier('wx'), t.identifier('nextTick')), [t.cloneNode(callback, true)]),
-      t.callExpression(
-        t.memberExpression(
-          t.callExpression(t.memberExpression(t.identifier('Promise'), t.identifier('resolve')), []),
-          t.identifier('then')
-        ),
-        [t.cloneNode(callback, true)]
-      )
-    )
-  }
-
-  const resolveId = t.identifier('__resolve')
-  return t.newExpression(t.identifier('Promise'), [
-    t.arrowFunctionExpression(
-      [resolveId],
-      t.conditionalExpression(
-        hasWxNextTick,
-        t.callExpression(t.memberExpression(t.identifier('wx'), t.identifier('nextTick')), [resolveId]),
-        t.callExpression(
-          t.memberExpression(
-            t.callExpression(t.memberExpression(t.identifier('Promise'), t.identifier('resolve')), []),
-            t.identifier('then')
-          ),
-          [resolveId]
-        )
-      )
-    )
-  ])
+  return t.callExpression(callee, callback ? [t.cloneNode(callback, true)] : [])
 }

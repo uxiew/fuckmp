@@ -18,6 +18,7 @@ export function applyNativeWatchers(
   const entriesCode = specs.map((spec) => `{
       kind: ${JSON.stringify(spec.kind)},
       getter: ${spec.sourceGetterCode},
+      triggerRefs: ${JSON.stringify(spec.triggerRefs)},
       cb: ${spec.callbackCode},
       immediate: ${spec.immediate},
       deep: ${spec.deep},

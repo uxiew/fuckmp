@@ -91,7 +91,7 @@ export function collectTemplateComponents(
 ): void {
   for (const component of components) {
     result.components.add(component)
-    context.components.set(component, `./${component}`)
+    if (!context.components.has(component)) context.components.set(component, `./${component}`)
   }
 }
 
@@ -177,7 +177,7 @@ export function transformVueComponentTagsInTemplate(
     const kebabName = toKebabCase(tagName)
 
     result.components.add(tagName)
-    context.components.set(tagName, `@/components/${tagName}.vue`)
+    if (!context.components.has(tagName)) context.components.set(tagName, `@/components/${tagName}.vue`)
 
     logger.debug(`转换 Vue 组件: ${tagName} -> ${kebabName}`)
 

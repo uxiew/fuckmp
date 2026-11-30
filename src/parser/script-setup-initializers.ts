@@ -83,6 +83,7 @@ function lowerExpression(
       const name = path.node.name
       const binding = declaration.scope.getBinding(name)
       const parent = path.parentPath
+      if (!binding && name === '__fmpComposition' && parent.isMemberExpression({ object: path.node })) return
       if (!binding && name === 'Date' &&
         (parent.isNewExpression({ callee: path.node }) || parent.isCallExpression({ callee: path.node }) ||
           parent.isMemberExpression({ object: path.node }))) return

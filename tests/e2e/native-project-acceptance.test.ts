@@ -8,6 +8,7 @@ import { runInNewContext } from 'node:vm'
 import { parse as parseStylesheet } from 'postcss'
 import { expect, it, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+import { createWeChatInstance, flushWeChatWatchers, runWeChatLifecycle } from '../helpers/native-wechat.js'
 
 it.each(['real-miniprogram', 'community-pickup'])('%s 项目输出符合原生静态契约', async (example) => {
   const output = await mkdtemp(join(tmpdir(), 'fuckmp-native-'))
@@ -106,15 +107,21 @@ it.each(['real-miniprogram', 'community-pickup'])('%s 项目输出符合原生�
         ],
         reserved: 0,
       })
-      const instance = { ...options, setData: vi.fn() }
-      instance.onLoad()
+      const instance = createWeChatInstance(options)
+      const setData = instance.setData
+      runWeChatLifecycle(instance, 'onLoad')
+      await flushWeChatWatchers()
+      setData.mockClear()
       component.mock.calls[0]![0].methods.reserve.call({
         triggerEvent: (name: string) => {
           expect(name).toBe('reserve')
           instance.reserveOffer()
         },
       })
-      expect(instance.setData).toHaveBeenCalledWith({ reserved: 1 })
+      expect(instance.data.reserved).toBe(1)
+      expect(setData).not.toHaveBeenCalled()
+      await flushWeChatWatchers()
+      expect(setData.mock.calls.map(([patch]) => patch)).toEqual([{ reserved: 1 }])
     }
 
     function expectNativeFiles(base: string) {

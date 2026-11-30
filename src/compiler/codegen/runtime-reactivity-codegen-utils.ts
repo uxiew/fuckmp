@@ -32,7 +32,7 @@ function shallowRef(value, context, name) {
 }
 
 function isRefProxyTarget(value) {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || rawObjects.has(value)) return false;
   if (Array.isArray(value)) return true;
   const proto = Object.getPrototypeOf(value);
   return proto === null || (Object.getPrototypeOf(proto) === null && proto.constructor?.name === 'Object');
@@ -131,7 +131,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
   const rawValues = new WeakMap();
 
   function createProxy(target, getPath = () => []) {
-    if (!canProxy(target)) return target;
+    if (!canProxy(target) || rawObjects.has(target)) return target;
 
     if (proxyCache.has(target)) {
       return proxyCache.get(target);
@@ -154,7 +154,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     }
     function publishMutation(prop, value) {
       if (mutationDepth) arrayChanged = true;
-      else if (prop === undefined || (array && prop === 'length')) publish(undefined, target);
+      else if (prop === undefined || value === undefined || (array && prop === 'length')) publish(undefined, target);
       else publish(prop, value);
     }
 
@@ -198,6 +198,9 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
         const existed = Object.prototype.hasOwnProperty.call(target, prop);
         const rawValue = rawValues.get(newValue) ?? newValue;
         if (!Reflect.set(target, prop, rawValue)) return false;
+        if (!existed && nativeHasOwn(target, prop)) {
+          nativeShapeVersions.set(target, (nativeShapeVersions.get(target) || 0) + 1);
+        }
         if (!existed || !Object.is(target[prop], oldValue)) {
           publishMutation(prop, target[prop]);
         }
@@ -206,7 +209,10 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
       deleteProperty(target, prop) {
         const existed = Object.prototype.hasOwnProperty.call(target, prop);
         if (!Reflect.deleteProperty(target, prop)) return false;
-        if (existed && typeof prop === 'string') publishMutation(undefined, target);
+        if (existed && typeof prop === 'string') {
+          nativeShapeVersions.set(target, (nativeShapeVersions.get(target) || 0) + 1);
+          publishMutation(undefined, target);
+        }
         return true;
       },
       ownKeys(target) {
@@ -219,6 +225,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
 
     proxyCache.set(target, proxy);
     rawValues.set(proxy, target);
+    proxyTargets.set(proxy, target);
     return proxy;
   }
 

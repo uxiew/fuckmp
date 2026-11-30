@@ -101,7 +101,7 @@ export class Vue3MiniprogramCompiler {
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     await this.compileSourceFile(filePath, warnings)
     const { input, output } = this.configManager.getOptions()
-    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, warnings, filePath)
+    const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath)
     await performRuntimeInjection({
       inputRoot: input,
       outputRoot: output,
@@ -110,7 +110,7 @@ export class Vue3MiniprogramCompiler {
       compiledPages: this.compiledPages,
       compiledComponents: this.compiledComponents,
       runtimeInjector: this.runtimeInjector,
-      singleFile: filePath
+      ...(!needsSharedRuntime && { singleFile: filePath })
     })
   }
 
@@ -256,7 +256,7 @@ export class Vue3MiniprogramCompiler {
   /** 刷新依赖全局编译状态的项目级输出文件。 */
   async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
     const options = this.configManager.getOptions()
-    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, warnings)
+    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings)
 
     await refreshProjectOutputFiles({
       inputRoot: options.input,
@@ -306,6 +306,7 @@ export class Vue3MiniprogramCompiler {
         styleTransformer: this.styleTransformer
       },
       {
+        inputRoot: this.configManager.getOptions().input,
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap')
       }

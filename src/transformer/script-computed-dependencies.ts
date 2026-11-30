@@ -5,6 +5,7 @@ import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
 
 const globals = new Set([
+  '__fmpComposition',
   'undefined', 'NaN', 'Infinity', 'Math', 'Date', 'JSON', 'Object', 'Array',
   'String', 'Number', 'Boolean', 'BigInt', 'RegExp', 'Map', 'Set',
   'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'Intl'
@@ -63,6 +64,9 @@ export function applyComputedDependencies(context: TransformContext, variables: 
         },
         ThisExpression(path) {
           const access = path.parentPath
+          if (access.isCallExpression() && access.node.arguments[0] === path.node &&
+            t.isMemberExpression(access.node.callee) && t.isIdentifier(access.node.callee.object, { name: '__fmpComposition' }) &&
+            t.isIdentifier(access.node.callee.property, { name: 'readInject' })) return
           if (access.isVariableDeclarator() && t.isIdentifier(access.node.id)) {
             const alias = access.scope.getBinding(access.node.id.name)
             if (alias?.constant) {

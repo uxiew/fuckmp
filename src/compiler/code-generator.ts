@@ -122,7 +122,7 @@ export class CodeGenerator {
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { initVue3Runtime, createApp, initializeSetupVariables${hasNativeWatchers ? ', attachNativeWatchers' : ''} } = require('./${this.getRuntimePath()}');
+const { initVue3Runtime, createApp, initializeSetupVariables, __fmpComposition${hasNativeWatchers ? ', attachNativeWatchers' : ''} } = require('./${this.getRuntimePath()}');
 
 // 应用选项
 ${generateNativeComments(context, '应用')}const appOptions = ${appOptions};
@@ -188,7 +188,7 @@ App({
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createPage } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath())}');
+const { createPage, __fmpComposition } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath())}');
 
 // 页面选项
 ${generateNativeComments(context, '页面')}const pageOptions = ${pageOptions};
@@ -219,7 +219,7 @@ Page(createPage(pageOptions));
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createComponent } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath())}');
+const { createComponent, __fmpComposition } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath())}');
 
 // 组件选项
 ${generateNativeComments(context, '组件')}${generateUseIdCounterDeclaration(context?.useIds ?? {})}const componentOptions = ${componentOptions};

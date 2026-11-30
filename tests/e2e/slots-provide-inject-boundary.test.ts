@@ -98,7 +98,7 @@ const accent = inject('accent', 'blue')
 
 <script setup lang="ts">
 import { ref, provide } from 'vue'
-import ThemeBadge from '../components/ThemeBadge.vue'
+import ThemeBadge from '../../components/ThemeBadge.vue'
 
 const currentTheme = ref('dark')
 provide('theme', currentTheme)
@@ -133,7 +133,7 @@ provide('accent', 'emerald')
     expect(typeof childOptions.observers?.fmpInject).toBe('function')
   })
 
-  it('应该对动态/Symbol key 及页面级 inject 保持显式 provide/inject 降级记录', async () => {
+  it('应该对动态 key 保持显式 provide/inject 降级记录', async () => {
     const componentContent = `<template>
   <view>{{ theme }}</view>
 </template>
@@ -141,7 +141,7 @@ provide('accent', 'emerald')
 <script setup lang="ts">
 import { provide, inject } from 'vue'
 
-const THEME_KEY = Symbol('theme')
+let THEME_KEY = Symbol('theme')
 provide(THEME_KEY, 'dark')
 const theme = inject(THEME_KEY, 'light')
 </script>`

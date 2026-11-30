@@ -49,7 +49,7 @@ export class EnhancedTemplateTransformer {
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
         result.components.add(component)
-        context.components.set(component, `./${component}`)
+        if (!context.components.has(component)) context.components.set(component, `./${component}`)
       })
 
       logger.debug(`增强模板转换完成: ${context.filename}`)

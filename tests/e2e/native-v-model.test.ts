@@ -2,10 +2,11 @@
  * defineModel + v-model 原生微信小程序闭环缺口测试。
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'path'
 import { parse } from '@babel/parser'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+import { logger } from '@/utils/index.js'
 import { createTestFile, getTestDir, readTestFile, removeTestFile } from '../setup.js'
 import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
 
@@ -200,14 +201,16 @@ watch(name, () => { hits.value++ })
     const warnings: Array<{ file: string; message: string; line?: number }> = []
     await compiler.compileFile(path, warnings)
     expect(warnings.filter(warning => warning.message.includes('v-model')).map(warning => [warning.file, warning.line]))
-      .toEqual([12, 13, 14, 15].map(line => [path, line]))
+      .toEqual([12, 13, 14].map(line => [path, line]))
 
     const { options, wxml } = await loadWeChatRegistration(join(getTestDir(), 'output'), base, register)
     const instance = createWeChatInstance(options)
     const setData = instance.setData
     runWeChatLifecycle(instance, register === 'Page' ? 'onLoad' : 'attached')
+    await flushWeChatWatchers()
+    setData.mockClear()
     const handlers = [...wxml.matchAll(/\bbind[^=\s]*="([^"]+)"/g)].map(match => match[1]!)
-    expect(handlers).toHaveLength(9)
+    expect(handlers).toHaveLength(10)
     for (const handler of handlers) expect(typeof instance[handler]).toBe('function')
     expect(wxml).toContain('checked="{{enabled}}"')
 
@@ -229,6 +232,100 @@ watch(name, () => { hits.value++ })
       objectRef: { title: 'new object title' }, radio: 'b', checks: ['a', 'c'], picker: 2,
       enabled: true, slider: 80, readonlyValue: 'Alice', hits: 1
     })
-    expect(setData.mock.calls.map(([patch]) => patch)).toContainEqual({ 'form.title': 'new title' })
+    expect(setData.mock.calls.map(([patch]) => patch)).toEqual([expect.objectContaining({ 'form.title': 'new title' })])
+  })
+
+  it.each(['Page', 'Component'] as const)('%s 写回循环项和下标表达式，并保留不可写目标的单向绑定', async register => {
+    const base = register === 'Page' ? 'pages/IndexedModel' : 'components/IndexedModel'
+    const file = base + '.vue'
+    const path = await createTestFile(file, `<template>
+  <view>
+    <input id="row" v-for="r in rows" v-model.trim="r.txt" />
+    <input id="index" v-for="(r, i) in rows" v-model.number="rows[i].txt" />
+    <view v-for="(group, gi) in groups">
+      <input id="nested" v-for="(r, ri) in group.rows" v-model="groups[gi].rows[ri].txt" />
+      <input id="nestedAlias" v-for="r in group.rows" v-model="r.txt" />
+    </view>
+    <input id="unsupported" v-for="r in filtered" v-model="r.txt" />
+    <input id="dynamic" v-model="rows[key].txt" />
+  </view>
+</template>
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+const rows = ref([{ txt: 'a' }, { txt: 'b' }])
+const groups = reactive([{ rows: [{ txt: 'c' }] }, { rows: [{ txt: 'd' }, { txt: 'e' }] }])
+const filtered = computed(() => rows.value.filter(r => r.txt !== ''))
+const key = ref(0)
+const hits = ref(0)
+const first = computed(() => groups[1].rows[0].txt)
+watch(first, () => { hits.value++ })
+</script>`)
+    testFiles.push(file)
+    const warnings: Array<{ message: string; line?: number }> = []
+    await compiler.compileFile(path, warnings)
+    expect(warnings.filter(warning => warning.message.includes('v-model')).map(warning => warning.line)).toEqual([9, 10])
+    const { options, wxml } = await loadWeChatRegistration(join(getTestDir(), 'output'), base, register)
+    const instance = createWeChatInstance(options)
+    const setData = instance.setData
+    runWeChatLifecycle(instance, register === 'Page' ? 'onLoad' : 'attached')
+    await flushWeChatWatchers()
+    setData.mockClear()
+    const edit = (id: string, indices: number[], value: string) => {
+      const tag = wxml.match(new RegExp(`<input[^>]* id="${id}"[^>]*>`))?.[0] ?? ''
+      const handler = tag.match(/bindinput="([^"]+)"/)?.[1] ?? ''
+      const attrs = [...tag.matchAll(/data-fmp-model-i(\d+)="{{([^}]+)}}"/g)]
+      expect(attrs).toHaveLength(indices.length)
+      const dataset = Object.fromEntries(attrs.map(([, slot], i) => [`fmpModelI${slot}`, indices[i]]))
+      instance[handler]({ currentTarget: { dataset }, detail: { value } })
+      return attrs.map(([, , alias]) => alias)
+    }
+    expect(edit('row', [1], '  trimmed  ')).toEqual([expect.stringMatching(/^__fmpIndex/)])
+    expect(edit('index', [0], '42')).toEqual(['i'])
+    expect(edit('nested', [1, 0], 'new nested')).toEqual(['gi', 'ri'])
+    expect(edit('nestedAlias', [1, 1], 'new alias')).toEqual(['gi', expect.stringMatching(/^__fmpIndex/)])
+    expect(edit('nestedAlias', [1, -1], 'ignored')).toHaveLength(2)
+    expect(setData).not.toHaveBeenCalled()
+    await flushWeChatWatchers()
+    expect(instance.data.rows).toEqual([{ txt: 42 }, { txt: 'trimmed' }])
+    expect(instance.data.groups).toEqual([{ rows: [{ txt: 'c' }] }, { rows: [{ txt: 'new nested' }, { txt: 'new alias' }] }])
+    expect(instance.data.hits).toBe(1)
+    expect(instance.viewData).toEqual(instance.data)
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(setData.mock.calls[0]?.[0]).toMatchObject({
+      'rows[1].txt': 'trimmed',
+      'rows[0].txt': 42,
+      'groups[1].rows[0].txt': 'new nested',
+      'groups[1].rows[1].txt': 'new alias'
+    })
+    for (const [id, value] of [['unsupported', 'r.txt'], ['dynamic', 'rows[key].txt']]) {
+      const tag = wxml.match(new RegExp(`<input[^>]* id="${id}"[^>]*>`))?.[0]
+      expect(tag).toContain(`value="{{${value}}}"`)
+      expect(tag).not.toContain('bindinput')
+    }
+  })
+
+  it('只消除已原生映射的控件的 Vue v-model 标签告警', async () => {
+    const file = 'pages/NativeFormDiagnostics.vue'
+    const path = await createTestFile(file, `<template>
+  <switch v-model="value" />
+  <slider v-model="value" />
+  <picker v-model="value" />
+  <view v-model="value" />
+</template>
+<script setup>
+import { ref } from 'vue'
+const value = ref(0)
+</script>`)
+    testFiles.push(file)
+    const warn = vi.spyOn(logger, 'warn')
+    try {
+      await compiler.compileFile(path)
+      const messages = warn.mock.calls.map(([message]) => message)
+      expect(messages.filter(message => message.includes('v-model can only be used')).join('\n').match(/v-model can only be used/g))
+        .toHaveLength(1)
+      expect(messages.some(message => message.includes('不支持标签 <view>'))).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

@@ -9,6 +9,7 @@ import type { TransformContext } from '@/types/index.js'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 import type { TemplateParseResult } from '@/parser/index.js'
 import { transformVueTemplateFallbackString } from './vue-template-node-utils.js'
+import { nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { transformVueTemplateASTNode } from './vue-template-transformer-utils.js'
 
 // 导入标准的转换结果类型
@@ -45,6 +46,7 @@ export class VueTemplateTransformer {
         id: context.filename,
         compilerOptions: {
           mode: 'module',
+          isCustomElement: tag => nativeChangeModelTags.has(tag),
           prefixIdentifiers: false,
           hoistStatic: false,
           cacheHandlers: false
@@ -68,7 +70,9 @@ export class VueTemplateTransformer {
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
         result.components.add(component)
-        context.components.set(component, `./${component}`)
+        if (!context.components.has(component) && !nativeChangeModelTags.has(component)) {
+          context.components.set(component, `./${component}`)
+        }
       })
 
       logger.debug(`Vue AST 模板转换完成: ${context.filename}`)
