@@ -57,15 +57,16 @@ it('extracts lang=wxs before Vue parses regular and setup scripts and keeps raw 
   const { result, output } = await project({
     ['src/' + page]: `<script>export default {}</script>
 <script lang='wxs' module='fmt'>
-module.exports = { format: function (n) { return n<20 ? '<view>' : n } }
+module.exports = { toString: function (n) { return n<20 ? '<view>' : n } }
 </script>
 <script setup>const unused = 1</script>
-${view}`
+${view.replace('fmt.format', 'fmt.toString')}`
   })
   expect(result.errors).toEqual([])
   const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
   expect(wxml).toContain("n<20 ? '<view>' : n")
-  expect(wxml).toContain('{{fmt.format(12)}}')
+  expect(wxml).toContain('{{fmt.toString(12)}}')
+  expect(wxml).not.toContain('wxsH')
 })
 
 it.each([
@@ -94,6 +95,7 @@ it.each([
 it.each([
   ['duplicate', '<wxs module="fmt">var x = 1</wxs>\n<wxs module="fmt">var x = 2</wxs>\n' + view, 2, '重复声明'],
   ['reserved name', '<wxs module="fmpBindings2">var x = 1</wxs>\n' + view, 1, '保留名'],
+  ['invalid name', '<wxs module="$fmt">var x = 1</wxs>\n' + view, 1, '有效的模块标识符'],
   ['setup data', '<script setup>const fmt = 1</script>\n' + moduleTag + '\n' + view, 2, '脚本绑定冲突'],
   ['prop', '<script setup>defineProps<{ fmt: string }>()</script>\n' + moduleTag + '\n' + view, 2, '脚本绑定冲突'],
   ['logic access', "<script setup>\nimport fmt from '../utils/fmt.wxs'\nfunction logic() { return fmt.format(1) }\n</script>\n" + view, 3, '只能在模板中使用'],

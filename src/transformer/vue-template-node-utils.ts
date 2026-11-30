@@ -79,7 +79,7 @@ export function transformVueTemplateInterpolationNode(node: VueTemplateInterpola
   }
 
   if (node.content.loc?.source) {
-    return `{{${extractWxmlTemplateExpression(node.content.loc.source, context)}}}`
+    return `{{${extractWxmlTemplateExpression(node.content, context)}}}`
   }
 
   return ''
@@ -345,26 +345,11 @@ export function transformVueTemplateFallbackString(source: string, result: Templ
  * - `str.endsWith(val)` → `wxsH.endsWith(str, val)`
  */
 export function transformJSMethodsToWXS(expression: string, context?: TransformContext): string {
-  if (!expression) return expression
-
-  // 匹配 obj.method(args) 模式，obj 可以是链式属性访问如 a.b.c
-  const methodPattern = /(\b[\w.]+)\.(?:includes|indexOf|toString|startsWith|endsWith)\s*\(/g
-
-  if (!methodPattern.test(expression)) return expression
-
-  // 标记需要 WXS 辅助模块
-  if (context) {
-    context._needsWxsHelpers = true
-  }
-
-  // 重置 lastIndex
-  methodPattern.lastIndex = 0
-
-  // 逐个替换方法调用
   return expression.replace(
     /([\w.]+)\.(includes|indexOf|toString|startsWith|endsWith)\s*\(([^)]*)\)/g,
     (match, obj, method, args) => {
       if (context?.templateWxsModules?.has(obj.split('.')[0])) return match
+      if (context) context._needsWxsHelpers = true
       if (method === 'toString' && !args.trim()) {
         return `wxsH.toString(${obj})`
       }

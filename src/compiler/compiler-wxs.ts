@@ -27,7 +27,7 @@ export class CompilerWxs {
     const modules = new Set<string>()
     const tag = declarations.map(declaration => {
       const { name, line } = declaration
-      if (!name || !/^[A-Za-z_$][\w$]*$/.test(name)) throw new WxsError(filename, line, 'module 必须是有效的模块标识符')
+      if (!name || !/^[A-Za-z_]\w*$/.test(name)) throw new WxsError(filename, line, 'module 必须是有效的模块标识符')
       if (/^(?:wxsH$|fmpBindings|fmpInjection$|fmpWxmlLiterals|fmpAttrs|fmpUiSelection)/.test(name)) {
         throw new WxsError(filename, line, `模块名 ${name} 是编译器保留名`)
       }
