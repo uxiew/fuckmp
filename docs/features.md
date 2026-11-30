@@ -1,0 +1,76 @@
+# 特性与限制
+
+FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优先将模板、样式和组件转换为微信原生的 `App`、`Page`、`Component` 及 WXML / WXSS / JSON。运行时只保留必要的核心和按需响应式桥接，不使用 Vue 渲染器、虚拟 DOM 或通用模板解释器。版本与详细验证见[平台基线](latest-platform-baseline.md)。
+
+## 模板、事件与 WXS
+
+| 写法 | 编译行为与边界 |
+| --- | --- |
+| 插值、静态属性、`v-bind` | 生成 WXML 文本与数据绑定。支持静态参数和可静态解析的字符串字面量参数；不支持动态属性名或整对象绑定。 |
+| `v-if / v-else-if / v-else`、`v-show` | 分别映射到 `wx:if / wx:elif / wx:else` 和反向 `hidden`。 |
+| `v-for` | 支持数组和整数常量区间。数组生成 `wx:for`；`:key="item.id"` 或原始值本身可映射，不支持复合 key、索引 key、对象枚举或解构。 |
+| class / style | 支持字符串、对象以及受支持值组成的数组。动态值应使用已规范化的字符串，不能传任意运行时对象给编译器合并。 |
+| `v-on` | 普通监听生成 `bind:`，如 `@click` → `bind:tap`。`.stop`、`.capture`、`.capture.stop` 分别生成 `catch:`、`capture-bind:`、`capture-catch:`；实际行为取决于微信事件是否支持冒泡或捕获。 |
+| 事件参数 | 支持方法名、`$event`，以及可表示为 WXML 绑定的实参。动态事件名、整对象监听、`.prevent`、`.self`、`.once`、`.passive` 和按键／鼠标修饰符等不做模拟。 |
+| 模板表达式 | 支持 WXML 的属性读取和基本运算。`.includes()`、`.indexOf()`、`.toString()`、`.startsWith()`、`.endsWith()` 受支持的用法转换为 `wxsH` 调用，按需生成 `helpers.wxs`；也可显式声明 WXS 模块。任意 JS 调用、可选链等不等价表达式不支持。 |
+| `v-html` | 映射为微信 `rich-text` 的 `nodes`，不是 DOM 注入，不执行脚本，也不渲染其中的 Vue 组件或事件；只传入可信内容。 |
+
+完整输出规则见[模板编译契约](native-template-contract.md)。
+
+## 脚本、响应式与编译宏
+
+| 能力 | 支持范围 |
+| --- | --- |
+| `<script setup>` / TypeScript | 编译可识别的顶层状态、方法和导入；微信端运行 JS。不能把任意顶层语句当作初始化逻辑，必要时移到受支持的生命周期中。 |
+| `ref`、`reactive`、`computed` | 可编译的状态和派生值通过原生 `setData` 发布；不是把整个 Vue 响应式运行时带进小程序。 |
+| 响应式工具 | 支持 `shallowRef` / `triggerRef`、`toRef` / `toRefs`、`readonly` / `shallowReadonly`、`unref`、`toValue`、`isRef`、`markRaw`、`toRaw`、`nextTick` 的原生映射；`customRef`、`shallowReactive` 等不能等价映射的调用会告警。 |
+| `watch` / `watchEffect` | 静态可追踪的 ref、reactive、getter 和多源数组支持原生映射；支持可静态解析的 `immediate` / `deep` / `once`、effect 变体和 `onWatcherCleanup`。通过数据依赖变更与组件 `observers` 触发，并在卸载时清理；动态源、动态配置及无法分析的依赖降级，不补轮询。 |
+| 本地 composable | 可静态展开同一 SFC 或相对路径 JS / TS 模块中的状态、同步方法与顶层 watcher；不等同于执行任意第三方 composable。 |
+| 生命周期与 ID | 受支持的生命周期映射到微信钩子，如页面 `onMounted` 对应 `onReady`，组件对应 `attached`。`useId` 生成原生数据 ID。 |
+| `defineProps` / `withDefaults` | 转为 `Component.properties`，支持可解析的内联、本地和相对路径导入类型，以及静态默认值、静态数组／对象工厂和响应式 props 解构。 |
+| `defineEmits` | 提取声明事件并映射到 `this.triggerEvent`；类型声明支持可解析的调用签名、具名元组和相对导入类型。 |
+| `defineModel` / `v-model` | 默认或静态具名模型映射为属性、`update:*` 事件及写回。支持已覆盖的微信原生控件，以及元组解构配合 `.trim`、`.number` 的用法；不支持动态模型名。 |
+| `defineExpose`、`defineOptions`、`defineSlots`、`useTemplateRef` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。 |
+
+## 组件、插槽与依赖注入
+
+- **项目组件**：导入本地 `.vue` 并在模板中引用，编译器默认保留原生组件边界并生成 `usingComponents`。本地 SFC 可通过 `<template fmp-mode="inline">` 显式启用调用点内联，独立 SFC 仍作为编译入口输出。
+- **插槽**：默认和静态具名插槽映射到原生 slot；需要时生成 `multipleSlots` 和 `styleIsolation: 'apply-shared'`。作用域插槽和动态插槽没有 Vue 等价实现。
+- **`provide` / `inject`**：支持静态字符串、本地常量 Symbol（含相对导入），只沿需要注入的组件链透传。支持函数值、默认值和每实例求值一次的工厂默认值。注入值按只读绑定使用；需要写回时调用提供方函数。动态键和无法解析的插槽边界会诊断。
+- **npm 包 SFC**：在包的 `exports` 公开 `.vue` 子路径，或通过静态 ESM re-export 公开组件。条件对象按声明顺序匹配 `fuckmp`、`miniprogram`、`vue`、`import`、`node`、`default`；若同时提供 Web 入口，专用条件应放在通用条件之前。编译器不执行入口代码、不绕过私有子路径，也不支持执行 CommonJS 聚合入口。
+- **包组件产物**：需要实例的组件按源文件去重编译到 `__fmp_packages/`。满足静态条件的单根组件可在调用处展开为 WXML / WXSS，不注册组件或新增组件 JS。用 `fmp-mode="native"` 禁止内联，或用 `fmp-mode="inline"` 要求内联（不能安全展开则报错）。包内相对 `.vue` 导入可递归处理；可解析的 WXML 图片与 WXS 会复制，WXSS 相对资源可转为 data URI，不会复制包中的任意文件。
+
+## 样式与项目文件
+
+- 支持 CSS、SCSS 和 scoped 样式，编译为 WXSS；作用域标记跳过 `slot`、`block` 等控制标签。SCSS 可使用嵌套、变量和 mixin。
+- 脚本中可用 `import './styles.scss'` 导入样式；在 `<style lang="scss">` 内，也可用 Sass 的 `@import` 引入变量和 mixin。两种方式的例子见[转换指南](vue3_to_miniprogram_guide.md#scss-导入)。
+- 全量构建扫描项目 SFC 时跳过路径中以 `_` 开头的文件或目录，适合放草稿。不要把这一规则当作监听或显式导入的排除配置。
+
+## CLI、配置与 API
+
+| 命令 | 用途 |
+| --- | --- |
+| `fuckmp create <name>` | 生成项目；可加 `--typescript` 和 `--scss`。 |
+| `fuckmp build` | 构建原生工程；用 `--input`、`--output`、`--app-id` 或 `--config` 指定输入、输出、AppID 或配置文件。 |
+| `fuckmp dev` | 等价于 `build --watch`，监听输入目录的 `.vue` 新增、修改与删除；不提供浏览器式热替换，也不单独监听 SCSS 等依赖文件。 |
+| `fuckmp analyze` / `clean` / `config` | 分析项目结构、清理输出、管理配置；用各命令的 `--help` 查看选项。 |
+
+`fmp` 是同一 CLI 的简写。不传配置文件时，CLI 默认开启压缩、关闭 sourcemap；使用 `--config` 时，显式输入的 `--minify` / `--no-minify`、`--sourcemap` / `--no-sourcemap` 可覆盖文件设置。`--clean` 会在构建前删除输出目录。脚手架项目自带 `dev`、`build`、`build:prod` 脚本。详见[配置指南](config-guide.md)。
+
+Node.js 中从包根入口 `fuckmp` 导入 `FuckMPCompiler`（即 `Vue3MiniprogramCompiler`），或使用 `createCompiler()`、`compile()` 和 `compileFile()`。不要把 `fuckmp/runtime` 当作公共子路径；小程序运行时文件由编译器生成。
+
+## UI 组件库与展示页
+
+[`fuckmp-ui`](../packages/ui/README.md) 是独立的 SFC 源码包。通过 `fuckmp-ui/button`、`fuckmp-ui/input`、`fuckmp-ui/space`、`fuckmp-ui/checkbox`、`fuckmp-ui/checkbox-group` 按需导入；公开类型位于对应的 `/types` 子路径。它是 Naive UI 风格的基础 API 子集，不是完整兼容层。Space 走内联，Button、Input、Checkbox 和 CheckboxGroup 保留原生组件边界。
+
+[展示页](../examples/ui-showcase/) 有分类索引、可交互示例和可复制的模板片段。构建及导入步骤见 [UI 组件开发指南](../packages/ui/docs/authoring.md)。它与编译器另有的[内置虚拟入口 `fuckmp/ui`](ui-component-contract.md)不是同一套组件。
+
+## 遇到编译降级
+
+降级意味着没有等价的微信原生行为，不是“行为一样但性能较低”。编译器会对识别出的不支持写法发出警告，可能省略绑定、用 `null` 替换表达式或擦除宏，并在生成代码中标记降级能力。不要依赖 `Teleport`、`Suspense`、`Transition` 或 `KeepAlive` 的 Vue 运行时语义。优先把复杂表达式移到 `computed`，把跨组件行为改成原生生命周期或显式 props + 事件。
+
+- **路径与配置**：确认输入存在、输出与输入不同，用 `--config` 指定正确文件。
+- **SFC 与语义**：按诊断中的文件逐页缩小范围，先验证一个页面的模板、脚本及样式。
+- **DevTools 打不开**：检查导入的是产物目录、AppID 是否符合当前项目要求。自动化冒烟另需配置 `WECHAT_IDE_CLI`，详见[自动化测试与验收](automation.md)。
+
+更多替代写法见[迁移指南](migration-guide.md)，原生与运行时分工见[运行时边界](native-first-runtime-boundary.md)。

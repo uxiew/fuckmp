@@ -1,5 +1,7 @@
 # 原生 UI 组件编译约定
 
+本文只说明编译器内置的虚拟入口 `fuckmp/ui`。独立的 `fuckmp-ui` SFC 包使用 `fuckmp-ui/<组件名>`，其组件 API 与维护方式见[包说明](../packages/ui/README.md)和[开发指南](../packages/ui/docs/authoring.md)。
+
 ```vue
 <script setup>
 import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'

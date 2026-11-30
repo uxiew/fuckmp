@@ -2,12 +2,14 @@
 
 更新时间：2026-06-08
 
+本文保留内部开发记录。用户可用能力以[特性与限制](features.md)为准；独立 UI 包和展示页的维护见 [UI 组件开发指南](../packages/ui/docs/authoring.md)。
+
 ## 当前已验证
 
 - [x] Vue3 SFC 扫描与编译：支持 `app.vue`、`pages/**.vue`、`components/**.vue`，并过滤 `_` 开头的文件/目录。
 - [x] `<script setup lang="ts">` 基础解析：支持 `ref`、`reactive`、`computed`、函数方法、组件导入、样式导入。
 - [x] 模板转换：支持插值、组件标签、动态属性、事件参数（含动态参数到 WXML dataset 绑定）、`v-if`、动态 `:class` 基础对象语法。
-- [x] 事件属性规范：事件输出统一为 `bind:event` 形式；`@click` 映射为 `bind:tap`，自定义事件保持事件名。
+- [x] 事件属性规范：普通事件输出 `bind:event`，`@click` 映射为 `bind:tap`；阻止冒泡和捕获用原生 `catch:`、`capture-bind:` 或 `capture-catch:`。
 - [x] 生命周期映射：应用 `onMounted` 输出到可调用的 `App.onLaunch`，页面 `onMounted/onUnmounted` 输出到 `onReady/onUnload`，组件输出到 `lifetimes.attached/detached`，并有端到端断言覆盖。
 - [x] 样式转换：支持 SCSS、`@import`、JS 导入样式、scoped 样式和基础单位转换。
 - [x] 运行时注入：支持按特性生成自包含 `runtime-injection.js`，Proxy ref/reactive/computed 已有回归测试覆盖。
@@ -51,9 +53,9 @@
 - [x] `defineOptions` 原生目标降级：微信原生目标无完整 Vue component options 合并等价语义，产物输出降级注释和 option keys，不生成 runtime 桥接；覆盖 `tests/e2e/define-options-degrade.test.ts`。
 - [x] `defineSlots` 类型宏擦除 / 原生目标降级：当前不暴露 Vue slots 对象桥接，产物输出降级注释并避免 `defineSlots()` 落入 data；覆盖 `tests/e2e/define-slots-degrade.test.ts`。
 - [x] 基础 slots / named slots 原生映射：`<slot>` 保留为微信原生 slot，组件 JS 的原生 `Component()` 选项自动启用 `options.multipleSlots`；覆盖 `tests/e2e/slots-provide-inject-boundary.test.ts`。
-- [x] `provide/inject` 原生目标降级：当前不提供 Vue dependency injection 实例树等价桥接，产物输出降级注释并避免 `inject()` 落入 data；覆盖 `tests/e2e/slots-provide-inject-boundary.test.ts`。
+- [x] `provide/inject` 原生映射：静态父子组件链支持字符串、静态 Symbol、函数值与默认值；动态形态明确降级。覆盖 `tests/e2e/slots-provide-inject-boundary.test.ts` 和 `tests/e2e/composition-api-native.test.ts`。
 - [x] scoped/dynamic slots 与 `Transition` / `KeepAlive` 原生目标降级：当前不提供 Vue scoped slot props、动态 slot 名、过渡状态机或组件缓存等价桥接，产物输出明确降级注释，不生成伪 runtime；覆盖 `tests/e2e/unsupported-template-boundary.test.ts`。
-- [x] `watch/watchEffect/onWatcherCleanup` 原生目标降级：当前不提供 Vue watcher 副作用调度与 Vue 3.5 cleanup 等价桥接，产物输出降级注释且不恢复旧版轮询 watch helper；覆盖 `tests/e2e/watcher-degrade.test.ts`。
+- [x] `watch/watchEffect/onWatcherCleanup` 原生映射：可追踪形态支持依赖比较、组件 observers 和卸载清理；不可追踪形态降级，不恢复轮询。覆盖 `tests/e2e/composition-api-native.test.ts` 和 `tests/e2e/watcher-degrade.test.ts`。
 - [x] Vue 3.5 `useId` 原生目标映射：非 SSR 微信原生目标下生成稳定 `data` id，组件实例 `attached` 时追加唯一后缀，不生成 ID runtime；覆盖 `tests/e2e/use-id-native.test.ts`。
 - [x] Vue 3.5 `useTemplateRef` 原生目标降级：微信原生目标无 Vue template ref / DOM 或组件实例等价桥接，产物输出降级注释和 template refs，不生成 runtime 代理；覆盖 `tests/e2e/use-template-ref-degrade.test.ts`。
 - [x] Vue 3.5 Native-first 文档一致性审计：README、TODO、latest baseline 与 runtime boundary 中的测试引用必须存在，公开矩阵必须覆盖核心 Vue 3.5 能力测试面；覆盖 `tests/quality/vue35-docs-consistency.test.ts`。
@@ -167,5 +169,5 @@
 
 1. 下一阶段优先补真实验收矩阵：继续扩大 `examples/real-miniprogram` 覆盖面，并使用合法微信小程序 AppID / 登录态运行 opt-in 真机测试；可按 `examples/real-miniprogram/README.md` 接入 `wechat-devtools-mcp`，或通过 `pnpm test:real-devtools` 复跑微信开发者工具 opt-in 冒烟。
 2. 如需继续做维护性瘦身，只选择能明确降低核心回归风险的边界；当前可关注 `src/compiler/compiler.ts` 334 行、`src/runtime/core/lifecycle.ts` 317 行、`src/runtime/core/reactivity.ts` 306 行、`src/runtime/core/event.ts` 301 行、`src/generator/page-generator-utils.ts` 298 行、`src/runtime/index.ts` 297 行、`src/plugins/registry.ts` 295 行等模块，不再盲目追求拆分数量。
-3. 新功能只选择能明确映射到微信原生能力、且能测试闭环的能力；对 `watch/watchEffect/onWatcherCleanup`、复杂 DI、scoped/dynamic slots、`Transition`、`KeepAlive` 等无法等价实现的 Vue 语义继续保持 Native-first 降级，不做伪 runtime。
+3. 新功能只选择能明确映射到微信原生能力、且能测试闭环的能力；对不可静态追踪的 watcher、动态 DI、scoped/dynamic slots、`Transition`、`KeepAlive` 等无法等价实现的 Vue 语义继续保持 Native-first 降级，不做伪 runtime。
 4. 发布与开发者体验继续补强：真实项目迁移指南和版本兼容策略已补齐；后续可继续完善错误诊断信息、发布流程与更多真实项目迁移案例。
