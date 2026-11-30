@@ -40,3 +40,12 @@ export function isSetupCall(path: NodePath<t.CallExpression>): boolean {
     getVueCallName(parent.node, parent.scope) === 'withDefaults' &&
     isSetupCall(parent)
 }
+
+export function isInjectRefDefault(path: NodePath<t.CallExpression>): boolean {
+  const name = getVueCallName(path.node, path.scope)
+  if (name !== 'ref' && name !== 'shallowRef') return false
+  const parent = path.parentPath
+  return parent.isCallExpression() && parent.node.arguments[1] === path.node &&
+    getVueCallName(parent.node, parent.scope) === 'inject' && parent.parentPath.isVariableDeclarator() &&
+    t.isIdentifier(parent.parentPath.node.id) && isSetupDeclaration(parent.parentPath.parentPath)
+}

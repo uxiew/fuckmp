@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Script } from 'node:vm'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import {
   createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, linkWeChatRelations,
@@ -175,9 +175,12 @@ const n = ref(0)
     }
     const assets = join(pkg, '../assets')
     await mkdir(assets, { recursive: true })
-    await writeFile(join(assets, 'mark.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>')
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>'
+    await writeFile(join(assets, 'mark.svg'), svg)
     const font = Buffer.from([0x77, 0x4f, 0x46, 0x32])
     await writeFile(join(assets, 'fixture.woff2'), font)
+    const ttf = Buffer.alloc(64 * 1024 + 1, 0x41)
+    await writeFile(join(assets, 'fixture.ttf'), ttf)
     await writeFile(join(assets, 'flags.wxs'), "var flags = require('./values.wxs'); module.exports = flags;")
     await writeFile(join(assets, 'values.wxs'), 'module.exports = { ready: true };')
     const buttonSource = join(pkg, 'NButton.vue')
@@ -186,11 +189,11 @@ const n = ref(0)
       .replace('<button class="n-button"', '<button class="n-button" style="color: red;"')
       .replace('<text>{{ props.type }}', '<image src="../assets/mark.svg" /><text>{{ flags.ready }} {{ props.type }}')
       .replace('<slot name="icon" />', '<slot name="icon" label="icon" />')
-      .replace('<style scoped>', '<style scoped>\n@font-face { font-family: fixture; src: url("../assets/fixture.woff2"); }'))
+      .replace('<style scoped>', '<style scoped>\n@font-face { font-family: fixture; src: url("../assets/fixture.woff2"), url("../assets/fixture.ttf"), url("https://example.com/font.ttf"); }'))
     const spaceSource = join(pkg, 'NSpace.vue')
     await writeFile(spaceSource, (await readFile(spaceSource, 'utf8'))
       .replace('<slot />', '<image src="../assets/mark.svg" /><slot />')
-      .replace('display: flex;', 'display: flex; background-image: url(../assets/mark.svg);'))
+      .replace('display: flex;', 'display: flex; background-image: url(../assets/mark.svg?v=1#mark);'))
 
     const body = `
 <template><NSpace gap="8" class="outer-space">
@@ -218,9 +221,12 @@ const rows = ref([{ id: 0, label: 'zero' }, { id: 1, label: 'one' }])
 <script setup lang="ts">import { NSpace } from 'fuckmp-ui'</script>`)
     await source('pages/plain.vue', '<template><view><text>inline</text></view></template>')
 
-    const result = await compiler.compile()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const result = await compiler.compile().finally(() => vi.useRealTimers())
     expect(result.errors).toEqual([])
-    expect(result.warnings).toEqual([])
+    expect(result.warnings).toEqual([expect.objectContaining({
+      file: buttonSource, message: expect.stringContaining('WXSS 内联资源超过 64 KiB：../assets/fixture.ttf')
+    })])
     expect(await read('pages/inline.js')).toBe(await read('pages/plain.js'))
 
     const runtime = new Map<string, { exports: unknown }>()
@@ -249,7 +255,7 @@ const rows = ref([{ id: 0, label: 'zero' }, { id: 1, label: 'one' }])
       expect(button.wxml).toMatch(/class="[^"]*\bn-button\b[^"]*fmp-attrs-class"/)
       expect(button.wxml).toContain('style="color: red;{{fmpAttrsStyle}}"')
       expect(button.wxml).toContain('id="{{fmpAttrX6964}}"')
-      expect(await read(path + '.wxss')).toMatch(/url\("\/__fmp_packages\/assets\/[^"]+-mark\.svg"\)/)
+      expect(await read(path + '.wxss')).toContain(`url("data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}#mark")`)
       expect(consumer.wxml).toMatch(/src="\/__fmp_packages\/assets\/[^"]+-mark\.svg"/)
 
       const assetPath = (ref: string) => join(dirname(base), ref)
@@ -259,9 +265,10 @@ const rows = ref([{ id: 0, label: 'zero' }, { id: 1, label: 'one' }])
       const wxs = assetPath(src('flags\\.wxs'))
       const dependency = (await read(wxs)).match(/require\('([^']+-values\.wxs)'\)/)?.[1] ?? ''
       expect(await read(join(dirname(wxs), dependency))).toContain('ready: true')
-      const fontRef = (await read(base + '.wxss')).match(/@font-face\s*\{[^}]*url\(["']?([^"')]+-fixture\.woff2)["']?\)/)?.[1]
-      expect(fontRef).toBeDefined()
-      expect(await readFile(join(output, assetPath(fontRef!)))).toEqual(font)
+      const buttonStyles = await read(base + '.wxss')
+      expect(buttonStyles).toContain(`url("data:font/woff2;base64,${font.toString('base64')}")`)
+      expect(buttonStyles).toContain(`url("data:font/ttf;base64,${ttf.toString('base64')}")`)
+      expect(buttonStyles).toContain('url("https://example.com/font.ttf")')
 
       const parent = createWeChatInstance(consumer.options)
       runWeChatLifecycle(parent, kind === 'Page' ? 'onLoad' : 'attached')

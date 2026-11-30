@@ -43,6 +43,7 @@ export async function refreshInjectionPackets(
   for (const dependent of needsPacket) {
     for (const parent of parents.get(dependent) ?? []) needsPacket.add(parent)
   }
+  const privateNeeds = collectPrivateInjectionNeeds(components, children, needsPacket)
   await Promise.all(records.map(async ([file, record]) => {
     const { context, renderedWxml } = record
     const needsProperty = !context.isPage && needsPacket.has(file)
@@ -54,6 +55,18 @@ export async function refreshInjectionPackets(
     if (!renderedWxml) return
     const targets = new Set([...(children.get(file) ?? [])].filter(([, child]) => needsPacket.has(child)).map(([tag]) => tag))
     const rendered = injectProvidedAttrsToWxml(record.fallthroughWxml ?? renderedWxml.content, context, targets)
+    if (!singleFile || singleFile === file) {
+      for (const site of componentSites(renderedWxml.source, children.get(file), components)) {
+        const keys = [...(privateNeeds.get(site.target) ?? [])]
+          .filter(([key]) => site.enclosingProviders.has(key))
+          .map(([, key]) => JSON.stringify(key))
+        if (!keys.length) continue
+        const line = renderedWxml.line + renderedWxml.source.slice(0, site.offset).split('\n').length - 1
+        const message = `provide/inject 降级: <${site.tag}> 自身模板中的组件无法从插槽祖先读取注入键 ${keys.join('、')}`
+        warnings?.push({ file, line, message })
+        logger.warn(`${file}:${line}: ${message}`)
+      }
+    }
     const authored = rendered.skipped.length ? injectProvidedAttrsToWxml(renderedWxml.source, context, targets).skipped : []
     for (const { tag, reason } of hasProviders && (!singleFile || singleFile === file) ? rendered.skipped : []) {
       const matchIndex = authored.findIndex(site => kebabCase(site.tag) === kebabCase(tag) && site.reason === reason)
@@ -74,4 +87,61 @@ export async function refreshInjectionPackets(
     record.injectionWxml = content
   }))
   return needsSharedRuntime
+}
+
+function collectPrivateInjectionNeeds(
+  components: ReadonlyMap<string, CompiledRuntimeRecord>,
+  children: ReadonlyMap<string, Map<string, string>>,
+  needsPacket: ReadonlySet<string>
+): Map<string, Map<string, string>> {
+  const graphs = [...components].flatMap(([file, record]) => {
+    const rendered = record.renderedWxml
+    if (!rendered || !needsPacket.has(file)) return []
+    const sites = componentSites(record.fallthroughWxml ?? rendered.content, children.get(file), components)
+      .filter(site => needsPacket.has(site.target))
+    return [{ file, sites, provided: record.context.providedValues }]
+  })
+  const privateNeeds = new Map(graphs.map(({ file }) => [file, new Map<string, string>()]))
+  let changed: boolean
+  do {
+    changed = false
+    for (const { file, sites, provided } of graphs) {
+      const needs = privateNeeds.get(file)!
+      for (const { target, enclosingProviders } of sites) {
+        const add = (packetKey: string, key: string) => {
+          if (provided?.[packetKey] || enclosingProviders.has(packetKey) || needs.has(packetKey)) return
+          needs.set(packetKey, key)
+          changed = true
+        }
+        for (const { packetKey, key } of Object.values(components.get(target)?.context.injectedValues ?? {})) add(packetKey, key)
+        privateNeeds.get(target)?.forEach((key, packetKey) => add(packetKey, key))
+      }
+    }
+  } while (changed)
+  return privateNeeds
+}
+
+function componentSites(
+  template: string,
+  children: ReadonlyMap<string, string> | undefined,
+  components: ReadonlyMap<string, CompiledRuntimeRecord>
+) {
+  const sites: Array<{ tag: string; target: string; offset: number; enclosingProviders: ReadonlySet<string> }> = []
+  if (!children?.size) return sites
+  const stack: Array<{ tag: string; provided: string[] }> = []
+  const tags = /<!--[\s\S]*?-->|<wxs\b(?:[^"'<>]|"[^"]*"|'[^']*')*?(?<!\/)>[\s\S]*?<\/wxs\s*>|<\/?(\w[\w-]*)(?:[^"'<>]|"[^"]*"|'[^']*')*>/g
+  for (const match of template.matchAll(tags)) {
+    const [markup, tag] = match
+    if (!tag) continue
+    if (markup.startsWith('</')) {
+      let index = stack.length - 1
+      while (index >= 0 && stack[index]?.tag !== tag) index--
+      if (index >= 0) stack.length = index
+      continue
+    }
+    const target = children.get(kebabCase(tag))
+    if (target) sites.push({ tag, target, offset: match.index, enclosingProviders: new Set(stack.flatMap(site => site.provided)) })
+    if (!markup.endsWith('/>')) stack.push({ tag, provided: Object.keys(target ? components.get(target)?.context.providedValues ?? {} : {}) })
+  }
+  return sites
 }

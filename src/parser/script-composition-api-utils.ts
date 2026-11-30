@@ -9,7 +9,7 @@
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
-import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import { getVueCallName, isInjectRefDefault, isSetupDeclaration } from './script-binding-utils.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
 export interface CompositionApiWarning {
@@ -121,6 +121,7 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
         apiName === 'shallowReadonly' || apiName === 'unref' || apiName === 'toValue' ||
         apiName === 'isRef' || apiName === 'markRaw' || apiName === 'toRaw') {
         const arg = path.node.arguments[0]
+        if (apiName === 'shallowRef' && isInjectRefDefault(path)) return
         const topLevelStatement = path.parentPath.isExpressionStatement() && path.parentPath.parentPath?.isProgram()
         if (apiName === 'shallowRef' || !t.isExpression(arg) || path.node.arguments.length !== 1 ||
           (apiName === 'triggerRef' && topLevelStatement)) {

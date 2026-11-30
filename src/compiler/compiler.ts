@@ -183,7 +183,7 @@ export class Vue3MiniprogramCompiler {
         const assets = new PackageSfcAssets(filePath, output)
         const destination = relative(input, outputSource)
         generateResult.wxml = assets.rewriteWxml(generateResult.wxml, destination)
-        generateResult.wxss = assets.rewriteWxss(generateResult.wxss, destination)
+        generateResult.wxss = assets.rewriteWxss(generateResult.wxss, message => this.warnPackageAsset(filePath, message, warnings))
         await assets.write()
       }
 
@@ -363,7 +363,7 @@ export class Vue3MiniprogramCompiler {
         const target = packageTarget ?? (localPath && existsSync(localPath) ? realpathSync(localPath) : undefined)
         if (!target) continue
         const isPackage = Boolean(packageTarget || packaged)
-        const candidate = await this.getInlineCandidate(target, isPackage)
+        const candidate = await this.getInlineCandidate(target, isPackage, warnings)
         if (candidate.definition && canInlineInCaller(caller, binding.local.name, candidate.definition)) {
           registerInlineSfc(context, binding.local.name, candidate.definition)
           context.components.delete(binding.local.name)
@@ -393,7 +393,12 @@ export class Vue3MiniprogramCompiler {
     }
   }
 
-  private async getInlineCandidate(target: string, packaged: boolean): Promise<{ mode: string | undefined; definition?: InlineSfc }> {
+  private warnPackageAsset(file: string, message: string, warnings?: CompileResult['warnings']): void {
+    warnings?.push({ file, message })
+    logger.warn(`${file}: ${message}`)
+  }
+
+  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings']): Promise<{ mode: string | undefined; definition?: InlineSfc }> {
     const key = (packaged ? 'package:' : 'project:') + target
     const cached = this.inlineCandidates.get(key)
     if (cached) return cached
@@ -420,7 +425,7 @@ export class Vue3MiniprogramCompiler {
       if (definition && packaged) {
         const assets = new PackageSfcAssets(target, this.configManager.getOptions().output)
         assets.rewriteInline(definition.root)
-        definition.css = definition.css.map(css => assets.rewriteWxss(css))
+        definition.css = definition.css.map(css => assets.rewriteWxss(css, message => this.warnPackageAsset(target, message, warnings)))
         await assets.write()
       }
     }

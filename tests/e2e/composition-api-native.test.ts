@@ -1430,6 +1430,59 @@ function inc() { n.value++ }
     expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone' })
   })
 
+  it('reports source lines for injected writes and runs the remaining handler', async () => {
+    const { result, output } = await createTempProject({
+      'components/ReadOnlyLeaf.vue': `<template><view @tap="bump">{{ count }}</view></template>
+<script setup lang="ts">
+import { inject, ref } from 'vue'
+const a = inject('a', ref(1))
+const b = inject('b')
+const count = ref(0)
+function bump() {
+  a.value = 9
+  b.value++
+  count.value++
+}
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ line: 8, message: expect.stringContaining('注入值 "a" 为只读') }),
+      expect.objectContaining({ line: 9, message: expect.stringContaining('注入值 "b" 为只读') })
+    ])
+    const { options, wxml } = await loadWeChatRegistration(output, 'components/ReadOnlyLeaf', 'Component')
+    const leaf = createWeChatInstance(options)
+    setWeChatProperties(leaf, { fmpInject: { k_b: 2 } })
+    runWeChatLifecycle(leaf, 'attached')
+    dispatchWeChatEvent(leaf, wxml, 'view', 'tap')
+    expect(leaf.data).toMatchObject({ a: 1, b: 2, count: 1 })
+  })
+
+  it('initializes ref and shallowRef injection fallbacks from setup values and objects', async () => {
+    const { result, output } = await createTempProject({
+      'components/RefDefaults.vue': `<template><view>{{ total }}</view></template>
+<script setup lang="ts">
+import { computed, inject, ref, shallowRef as shallow } from 'vue'
+const seed = 5
+const offset = ref(2)
+const b = inject('b', ref(seed))
+const c = inject('c', shallow({ k: 1 }))
+const d = inject('d', ref(seed + offset.value))
+const total = computed(() => b.value + c.value.k + d.value)
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options } = await loadWeChatRegistration(output, 'components/RefDefaults', 'Component')
+    const leaf = createWeChatInstance(options)
+    runWeChatLifecycle(leaf, 'attached')
+    expect(leaf.data).toMatchObject({ b: 5, c: { k: 1 }, d: 7, total: 13 })
+    setWeChatProperties(leaf, { fmpInject: { k_b: 10, k_c: { k: 3 } } })
+    expect(leaf.data.total).toBe(20)
+    setWeChatProperties(leaf, { fmpInject: {} })
+    expect(leaf.data.total).toBe(13)
+  })
+
   it('拒绝与依赖注入属性命名空间冲突的用户 prop', async () => {
     const { result } = await createTempProject({
       'components/Conflict.vue': `<template><view /></template>
@@ -1498,6 +1551,58 @@ const size = inject('size')
     expect(slotted.data).toMatchObject({ theme: 'dark', size: 9 })
     unlink()
     expect(slotted.data).toMatchObject({ theme: 'dark', size: 3 })
+  })
+
+  it('diagnoses an injection available through caller slots but not through private templates', async () => {
+    const { result, output } = await createTempProject({
+      'pages/tree/index.vue': `<template>
+  <Group>
+    <Wrap><Leaf /></Wrap>
+  </Group>
+</template>
+<script setup>
+import { provide } from 'vue'
+import Group from '../../components/Group.vue'
+import Wrap from '../../components/Wrap.vue'
+import Leaf from '../../components/Leaf.vue'
+provide('other', 'from page')
+</script>`,
+      'components/Group.vue': `<template><view><slot /></view></template>
+<script setup>
+import { provide } from 'vue'
+provide('group', 'from group')
+</script>`,
+      'components/Wrap.vue': `<template><view><Leaf /><slot /></view></template>
+<script setup>
+import Leaf from './Leaf.vue'
+</script>`,
+      'components/Leaf.vue': `<template><view>{{ group }} {{ other }}</view></template>
+<script setup>
+import { inject } from 'vue'
+const group = inject('group', 'fallback')
+const other = inject('other')
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([expect.objectContaining({
+      file: expect.stringContaining('pages/tree/index.vue'), line: 3,
+      message: expect.stringContaining('<Wrap> 自身模板中的组件无法从插槽祖先读取注入键 "group"')
+    })])
+    const runtime = new Map<string, { exports: unknown }>()
+    const page = await loadWeChatRegistration(output, 'pages/tree/index', 'Page', runtime)
+    const wrap = await loadWeChatRegistration(output, 'components/Wrap', 'Component', runtime)
+    const group = await loadWeChatRegistration(output, 'components/Group', 'Component', runtime)
+    const leaf = await loadWeChatRegistration(output, 'components/Leaf', 'Component', runtime)
+    const pageInstance = createWeChatInstance(page.options)
+    const packet = readInjectionPacket(page.wxml, pageInstance.data)
+    const wrapper = createWeChatInstance(wrap.options, { fmpInject: packet })
+    const privateLeaf = createWeChatInstance(leaf.options, { fmpInject: readInjectionPacket(wrap.wxml, wrapper.data) })
+    const slottedLeaf = createWeChatInstance(leaf.options, { fmpInject: packet })
+    const owner = createWeChatInstance(group.options)
+    for (const instance of [owner, wrapper, privateLeaf, slottedLeaf]) runWeChatLifecycle(instance, 'attached')
+    linkWeChatRelations(slottedLeaf, [owner])
+    expect(privateLeaf.data).toMatchObject({ group: 'fallback', other: 'from page' })
+    expect(slottedLeaf.data).toMatchObject({ group: 'from group', other: 'from page' })
   })
 
   it('合并 watcher 刷新，浅比较集合 getter 并报告递归上限', async () => {

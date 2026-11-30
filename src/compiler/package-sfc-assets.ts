@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto'
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 import postcss from 'postcss'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 
 const extensions = new Set('png jpg jpeg gif webp svg ico bmp avif apng woff woff2 ttf otf eot wxs mp3 wav mp4 webm'.split(' '))
+const wxssTypes: Readonly<Record<string, string>> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  svg: 'image/svg+xml', ico: 'image/x-icon', bmp: 'image/bmp', avif: 'image/avif', apng: 'image/apng',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', eot: 'application/vnd.ms-fontobject'
+}
+const wxssWarningBytes = 64 * 1024
 const sources: Record<string, ReadonlySet<string>> = {
   image: new Set(['src']), img: new Set(['src']), 'cover-image': new Set(['src']),
   wxs: new Set(['src']), audio: new Set(['src', 'poster']), video: new Set(['src', 'poster'])
@@ -14,6 +20,7 @@ const sources: Record<string, ReadonlySet<string>> = {
 export class PackageSfcAssets {
   private readonly packageRoot: string
   private readonly files = new Map<string, string>()
+  private readonly wxssDataUris = new Map<string, string>()
 
   constructor(private readonly source: string, private readonly output: string) {
     let dir = dirname(source)
@@ -50,15 +57,28 @@ export class PackageSfcAssets {
     }
   }
 
-  rewriteWxss(wxss: string, destination?: string): string {
+  rewriteWxss(wxss: string, warn: (message: string) => void): string {
     if (!/url\s*\(/i.test(wxss)) return wxss
     const css = postcss.parse(wxss)
     css.walkDecls(decl => {
       decl.value = decl.value.replace(/\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi,
         (match, double?: string, single?: string, unquoted?: string) => {
           const value = double ?? single ?? unquoted ?? ''
-          const next = this.asset(value, this.source, destination)
-          return next === value ? match : `url("${next}")`
+          const asset = this.resolveAsset(value, this.source)
+          if (!asset) return match
+          const mime = wxssTypes[asset.extension]
+          if (!mime) return match
+          let uri = this.wxssDataUris.get(asset.file)
+          if (!uri) {
+            const data = readFileSync(asset.file)
+            if (data.length > wxssWarningBytes) {
+              warn(`包组件 WXSS 内联资源超过 64 KiB：${value}（${data.length} 字节）`)
+            }
+            uri = `data:${mime};base64,${data.toString('base64')}`
+            this.wxssDataUris.set(asset.file, uri)
+          }
+          const fragment = asset.suffix.indexOf('#')
+          return `url("${uri}${fragment < 0 ? '' : asset.suffix.slice(fragment)}")`
         })
     })
     return css.toString()
@@ -80,22 +100,30 @@ export class PackageSfcAssets {
   }
 
   private asset(value: string, source = this.source, destination?: string): string {
-    if (!value || /^(?:[a-z][\w+.-]*:|[\/#])|[{}\\]/i.test(value)) return value
-    const end = value.search(/[?#]/)
-    const path = end < 0 ? value : value.slice(0, end)
-    const suffix = end < 0 ? '' : value.slice(end)
-    if (!extensions.has(extname(path).slice(1).toLowerCase())) return value
+    const asset = this.resolveAsset(value, source)
+    if (!asset) return value
+    const { file, suffix } = asset
     const portable = (name: string) => name.replace(/\\/g, '/')
-    const file = resolve(dirname(source), path)
-    if (!existsSync(file)) return value
-    const canonical = realpathSync(file)
-    const internal = relative(this.packageRoot, canonical)
-    if (isAbsolute(internal) || internal === '..' || internal.startsWith('../') || internal.startsWith('..\\') || !statSync(canonical).isFile()) return value
-    const key = createHash('sha256').update(portable(canonical)).digest('hex').slice(0, 16)
-    const target = `__fmp_packages/assets/${key}-${basename(canonical).replace(/[^\w.-]/g, '-')}`
-    this.files.set(canonical, target)
+    const key = createHash('sha256').update(portable(file)).digest('hex').slice(0, 16)
+    const target = `__fmp_packages/assets/${key}-${basename(file).replace(/[^\w.-]/g, '-')}`
+    this.files.set(file, target)
     if (!destination) return '/' + target + suffix
     const link = portable(relative(dirname(destination), target))
     return (link.startsWith('.') ? link : './' + link) + suffix
+  }
+
+  private resolveAsset(value: string, source: string): { file: string; suffix: string; extension: string } | undefined {
+    if (!value || /^(?:[a-z][\w+.-]*:|[\/#])|[{}\\]/i.test(value)) return
+    const end = value.search(/[?#]/)
+    const path = end < 0 ? value : value.slice(0, end)
+    const suffix = end < 0 ? '' : value.slice(end)
+    const extension = extname(path).slice(1).toLowerCase()
+    if (!extensions.has(extension)) return
+    const file = resolve(dirname(source), path)
+    if (!existsSync(file)) return
+    const canonical = realpathSync(file)
+    const internal = relative(this.packageRoot, canonical)
+    if (isAbsolute(internal) || internal === '..' || internal.startsWith('../') || internal.startsWith('..\\') || !statSync(canonical).isFile()) return
+    return { file: canonical, suffix, extension }
   }
 }

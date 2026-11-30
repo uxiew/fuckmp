@@ -3,6 +3,7 @@ import * as t from '@babel/types'
 import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
 import { printNativeFunction } from './native-function-codegen.js'
 import { readStaticScriptValue } from './script-static-value.js'
@@ -50,7 +51,8 @@ export function buildNativeInjectRead(spec: NativeInjectSpec): string {
 export function extractNativeProvideInject(
   ast: t.File,
   filename: string,
-  inputRoot: string
+  inputRoot: string,
+  warnings: CompositionApiWarning[]
 ): { nativeProvides: NativeProvideSpec[]; nativeInjects: NativeInjectSpec[] } {
   const isPage = isPageComponent(filename)
   const reactiveNames = new Set<string>()
@@ -112,27 +114,46 @@ export function extractNativeProvideInject(
             if (!t.isIdentifier(id) || !t.isCallExpression(init) || getVueCallName(init, program.scope) !== 'inject') continue
             const key = resolveInjectionKey(init.arguments[0], program.scope, filename, inputRoot)
             if (!key) continue
-            const parsed = parseInjectCall({ ...key, variable: id.name, isPage }, init, program.scope, filename)
+            const parsed = parseInjectCall({ ...key, variable: id.name, isPage }, init, program, filename)
             if (!parsed) continue
             nativeInjects.push(parsed)
-            const binding = program.scope.getBinding(id.name)
-            if (binding) injectBindings.set(binding, parsed)
             toRemove.push(decl)
           }
         }
       }
 
-      for (const [binding, spec] of injectBindings) {
-        for (const refPath of binding.referencePaths) {
-          const parent = refPath.parentPath
-          if (parent?.isMemberExpression() && parent.node.object === refPath.node &&
-            (parent.node.computed ? t.isStringLiteral(parent.node.property, { value: 'value' }) :
-              t.isIdentifier(parent.node.property, { name: 'value' }))) {
-            parent.replaceWith(nativeInjectRead(spec, false, true))
-          } else {
-            refPath.replaceWith(nativeInjectRead(spec))
-          }
+      if (nativeInjects.length) {
+        program.scope.crawl()
+        for (const spec of nativeInjects) {
+          const binding = program.scope.getBinding(spec.variable)
+          if (binding) injectBindings.set(binding, spec)
         }
+        program.traverse({
+          'AssignmentExpression|UpdateExpression|UnaryExpression'(path) {
+            const target = path.isAssignmentExpression() ? path.node.left :
+              path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
+            const targets = injectedWriteTargets(target, path.scope, injectBindings)
+            if (!targets.size) return
+            for (const variable of targets) {
+              warnings.push({ api: 'inject', message: `注入值 "${variable}" 为只读，已省略写入操作`, line: path.node.loc?.start.line })
+            }
+            const statement = path.parentPath
+            path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
+            path.skip()
+            if (statement?.isExpressionStatement()) statement.remove()
+          },
+          ReferencedIdentifier(refPath) {
+            const binding = refPath.scope.getBinding(refPath.node.name)
+            const spec = binding && injectBindings.get(binding)
+            if (!spec || refPath.findParent(ancestor => ancestor.isTSType())) return
+            const parent = refPath.parentPath
+            if (parent?.isMemberExpression() && parent.node.object === refPath.node && isRefValue(parent.node)) {
+              parent.replaceWith(nativeInjectRead(spec, false, true))
+            } else {
+              refPath.replaceWith(nativeInjectRead(spec))
+            }
+          }
+        })
       }
 
       for (const stmt of toRemove) stmt.remove()
@@ -142,6 +163,40 @@ export function extractNativeProvideInject(
   })
 
   return { nativeProvides, nativeInjects }
+}
+
+function isRefValue(node: t.MemberExpression): boolean {
+  return node.computed ? t.isStringLiteral(node.property, { value: 'value' }) :
+    t.isIdentifier(node.property, { name: 'value' })
+}
+
+function injectedWriteTargets(
+  node: t.Node | undefined,
+  scope: Scope,
+  injections: ReadonlyMap<Binding, NativeInjectSpec>,
+  targets = new Set<string>()
+): Set<string> {
+  if (t.isIdentifier(node)) {
+    const binding = scope.getBinding(node.name)
+    if (binding && injections.has(binding)) targets.add(node.name)
+  } else if (t.isMemberExpression(node) && t.isIdentifier(node.object) && isRefValue(node)) {
+    injectedWriteTargets(node.object, scope, injections, targets)
+  } else if (t.isAssignmentPattern(node)) {
+    injectedWriteTargets(node.left, scope, injections, targets)
+  } else if (t.isRestElement(node)) {
+    injectedWriteTargets(node.argument, scope, injections, targets)
+  } else if (t.isObjectPattern(node)) {
+    for (const property of node.properties) {
+      injectedWriteTargets(t.isObjectProperty(property) ? property.value : property, scope, injections, targets)
+    }
+  } else if (t.isArrayPattern(node)) {
+    for (const element of node.elements) {
+      if (element) injectedWriteTargets(element, scope, injections, targets)
+    }
+  } else if (t.isTSAsExpression(node) || t.isTSNonNullExpression(node) || t.isTSTypeAssertion(node)) {
+    injectedWriteTargets(node.expression, scope, injections, targets)
+  }
+  return targets
 }
 
 /**
@@ -208,9 +263,10 @@ function getSetupFunction(name: string, scope: Scope) {
 function parseInjectCall(
   spec: NativeInjectSpec,
   node: t.CallExpression,
-  scope: Scope,
+  program: NodePath<t.Program>,
   filename: string
 ): NativeInjectSpec | null {
+  const { scope } = program
   const [, value, factory] = node.arguments
   if (node.arguments.length > 3 || (factory && !t.isBooleanLiteral(factory))) return null
   if (!value || (t.isIdentifier(value, { name: 'undefined' }) && !scope.getBinding('undefined'))) return spec
@@ -220,10 +276,16 @@ function parseInjectCall(
   if (staticValue !== undefined) return { ...spec, defaultValue: staticValue }
   if (t.isCallExpression(value) && value.arguments.length <= 1 &&
     ['ref', 'shallowRef'].includes(getVueCallName(value, scope) ?? '')) {
-    const [argument] = value.arguments
+    const [argument = t.unaryExpression('void', t.numericLiteral(0))] = value.arguments
+    if (!t.isExpression(argument)) return null
     const initial = readStaticScriptValue(argument)
-    if (argument && initial === undefined) return null
-    const expression = initial === undefined ? 'void 0' : JSON.stringify(initial)
+    let expression: string
+    if (initial !== undefined) expression = JSON.stringify(initial)
+    else {
+      const getter = scope.generateUidIdentifier('fmpInjectDefault')
+      program.pushContainer('body', t.functionDeclaration(getter, [], t.blockStatement([t.returnStatement(t.cloneNode(argument))])))
+      expression = `this[${JSON.stringify(getter.name)}]()`
+    }
     return { ...spec, defaultGetter: `{ _isRef: true, value: ${expression} }` }
   }
   const asFactory = t.isBooleanLiteral(factory, { value: true })
