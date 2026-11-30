@@ -4,6 +4,7 @@
 
 import type { NativeModelHandler, TemplateTransformResult } from '@/transformer/template-transformer.js'
 import type { TransformContext } from '@/types/compiler.js'
+import type { IndexedModelSegment } from '@/transformer/vue-template-model-path.js'
 
 /**
  * 生成页面模板派生的事件处理器。
@@ -40,20 +41,27 @@ export function generateNativeTemplateHandlers(templateResult?: TemplateTransfor
   return handlers
 }
 
-function generateIndexedModelWrite(segments: Array<string | number>, target: NativeModelHandler['target']): string {
+function generateIndexedModelWrite(segments: IndexedModelSegment[], target: NativeModelHandler['target']): string {
   const [root, ...members] = segments
-  const lines = [`let node = this.${root}${target === 'ref' ? '?.value' : ''}`]
+  const lines = [`let node = this.${String(root)}${target === 'ref' ? '?.value' : ''}`]
   members.forEach((member, position) => {
     const last = position === members.length - 1
     let accessor: string
-    if (typeof member === 'number') {
-      const key = `index${member}`
-      lines.push(`const ${key} = event.currentTarget?.dataset?.fmpModelI${member}`)
-      lines.push(`if (!Array.isArray(node) || !Number.isInteger(${key}) || ${key} < 0 || ${key} >= node.length) return`)
-      accessor = `[${key}]`
+    lines.push("if (node == null || typeof node !== 'object') return")
+    if (typeof member === 'string') {
+      accessor = /^[A-Za-z_$][\w$]*$/.test(member) ? `.${member}` : `[${JSON.stringify(member)}]`
     } else {
-      lines.push("if (node == null || typeof node !== 'object') return")
-      accessor = `.${member}`
+      // 键的容器类型在运行期判定：数组只接受范围内整数（setData 路径为 [n]），对象接受字符串/数字键（路径为 .n）。
+      let key: string
+      if (typeof member === 'number') {
+        key = `index${member}`
+        lines.push(`const ${key} = event.currentTarget?.dataset?.fmpModelI${member}`)
+      } else {
+        key = String(member.constant)
+      }
+      lines.push(`if (Array.isArray(node) ? !Number.isInteger(${key}) || ${key} < 0 || ${key} >= node.length : ` +
+        `(typeof ${key} !== 'string' && typeof ${key} !== 'number') || ['__proto__', 'constructor', 'prototype'].includes(${key})) return`)
+      accessor = `[${key}]`
     }
     lines.push(last ? `node${accessor} = value` : `node = node${accessor}`)
   })

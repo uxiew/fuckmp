@@ -2,7 +2,7 @@
  * TypeScript 类型引用解析工具。
  */
 
-import type { CallExpression, File, Statement, TSInterfaceDeclaration, TSType, TSTypeReference, TypeParameterInstantiation, TSTypeParameterInstantiation } from '@babel/types'
+import type { CallExpression, File, Statement, TSInterfaceDeclaration, TSType, TSTypeElement, TSTypeReference, TypeParameterInstantiation, TSTypeParameterInstantiation } from '@babel/types'
 import type { ScriptParseResult } from '@/parser/index.js'
 import { existsSync, readFileSync } from 'fs'
 import { dirname, extname, resolve } from 'path'
@@ -20,21 +20,49 @@ export function resolveTypeReferenceParameters(
   filename?: string
 ): MacroTypeParameters {
   const firstParam = typeParameters?.params?.[0]
-  if (typeParameters?.type !== 'TSTypeParameterInstantiation' || firstParam?.type !== 'TSTypeReference') {
+  if (typeParameters?.type !== 'TSTypeParameterInstantiation' || !firstParam) {
     return typeParameters
   }
 
-  const typeName = getTypeReferenceName(firstParam)
-  const resolvedType = typeName
-    ? findLocalTypeDeclaration(parseResult.ast, typeName) || findImportedTypeDeclaration(parseResult, typeName, filename)
-    : null
-  if (!resolvedType) {
-    return typeParameters
+  function resolveNode(node: TSType, ast: File, seen: ReadonlySet<TSType>): ResolvedType {
+    if (seen.has(node)) return node
+    const visited = new Set([...seen, node])
+    const resolveMember = (member: TSTypeElement): TSTypeElement => {
+      if (member.type !== 'TSPropertySignature' || !member.typeAnnotation) return member
+      const original = member.typeAnnotation.typeAnnotation
+      const type = resolveNode(original, ast, visited)
+      return type.type === 'TSInterfaceDeclaration' ? member : {
+        ...member, typeAnnotation: { ...member.typeAnnotation, typeAnnotation: type }
+      }
+    }
+    if (node.type === 'TSTypeLiteral') return { ...node, members: node.members.map(resolveMember) }
+    if (node.type === 'TSUnionType') {
+      return { ...node, types: node.types.map(type => {
+        const resolved = resolveNode(type, ast, visited)
+        return resolved.type === 'TSInterfaceDeclaration' ? type : resolved
+      }) }
+    }
+    if (node.type !== 'TSTypeReference' || node.typeParameters?.params.length) return node
+    const name = getTypeReferenceName(node)
+    if (!name) return node
+    const local = findLocalTypeDeclaration(ast, name)
+    const imported = !local && ast === parseResult.ast ? findImportedTypeDeclaration(parseResult, name, filename) : null
+    const resolved = local || imported?.declaration
+    const source = imported?.ast ?? ast
+    if (!resolved) return node
+    if (resolved.type !== 'TSInterfaceDeclaration') return resolveNode(resolved, source, visited)
+    return { ...resolved, body: { ...resolved.body, body: resolved.body.body.map(member => {
+      if (member.type !== 'TSPropertySignature' || !member.typeAnnotation) return member
+      const type = resolveNode(member.typeAnnotation.typeAnnotation, source, visited)
+      return type.type === 'TSInterfaceDeclaration' ? member : {
+        ...member, typeAnnotation: { ...member.typeAnnotation, typeAnnotation: type }
+      }
+    }) } }
   }
 
   return {
     ...typeParameters,
-    params: [resolvedType, ...typeParameters.params.slice(1)]
+    params: [resolveNode(firstParam, parseResult.ast, new Set()), ...typeParameters.params.slice(1)]
   }
 }
 
@@ -63,7 +91,7 @@ function findLocalTypeDeclaration(ast: File, typeName: string): ResolvedType | n
 /**
  * 在相对 import type 文件中查找 interface 或 type alias。
  */
-function findImportedTypeDeclaration(parseResult: ScriptParseResult, typeName: string, filename?: string): ResolvedType | null {
+function findImportedTypeDeclaration(parseResult: ScriptParseResult, typeName: string, filename?: string): { declaration: ResolvedType; ast: File } | null {
   if (!filename) return null
 
   for (const [source, importInfo] of parseResult.imports) {
@@ -79,7 +107,7 @@ function findImportedTypeDeclaration(parseResult: ScriptParseResult, typeName: s
     try {
       const ast = parseScript(readFileSync(importedFile, 'utf8'))
       const declaration = findLocalTypeDeclaration(ast, importedName)
-      if (declaration) return declaration
+      if (declaration) return { declaration, ast }
     } catch {
       return null
     }

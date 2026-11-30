@@ -136,6 +136,15 @@ export type TransformProp = { type?: unknown; default?: unknown; required?: bool
 /**
  * 转换上下文
  */
+/** provide 对象字面量的单个成员 */
+export interface NativeProvideMember {
+  name: string
+  /** ref：以只读 ref 形式暴露；data：直接读取 data 镜像；static：编译期常量；function：组件方法 */
+  kind: 'ref' | 'data' | 'static' | 'function'
+  expression: string
+  staticValue?: unknown
+}
+
 export interface TransformContext {
   uiBindings?: ReadonlyMap<string, import('@/transformer/ui/contract.js').UiComponent | null>
   uiInputRoot?: string
@@ -153,6 +162,8 @@ export interface TransformContext {
   expose: Record<string, unknown>
   /** 原生目标下降级的 defineOptions 选项 */
   defineOptions?: Record<string, unknown>
+  nativeFallthrough?: { props: Record<string, TransformProp>; methods: Record<string, string>; externalClasses: string[] }
+  nativeAttrs?: import('@/parser/script-native-attrs.js').NativeAttrsReads
   /** 原生目标下降级的 defineSlots 类型宏 */
   defineSlots?: Record<string, unknown>
   /** 原生目标下降级的 watcher 副作用 API */
@@ -169,9 +180,10 @@ export interface TransformContext {
   providedValues?: Record<string, {
     key: string
     packetKey: string
-    valueKind: 'reactive' | 'static' | 'function'
+    valueKind: 'reactive' | 'static' | 'function' | 'object'
     expression: string
     staticValue?: unknown
+    members?: NativeProvideMember[]
   }>
   /** 静态父子组件范围映射的 inject 声明 */
   injectedValues?: Record<string, {

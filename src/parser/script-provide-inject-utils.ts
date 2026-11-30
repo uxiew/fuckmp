@@ -1,8 +1,9 @@
 import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
-import type { SetupStaticValue } from '@/types/compiler.js'
+import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
 import { printNativeFunction } from './native-function-codegen.js'
 import { readStaticScriptValue } from './script-static-value.js'
@@ -10,9 +11,10 @@ import { readStaticScriptValue } from './script-static-value.js'
 export interface NativeProvideSpec {
   key: string
   packetKey: string
-  valueKind: 'reactive' | 'static' | 'function'
+  valueKind: 'reactive' | 'static' | 'function' | 'object'
   expression: string
   staticValue?: unknown
+  members?: NativeProvideMember[]
 }
 
 export interface NativeInjectSpec {
@@ -27,7 +29,7 @@ export interface NativeInjectSpec {
 export const NATIVE_INJECT_ATTRIBUTE = 'fmp-inject'
 export const NATIVE_INJECT_PROPERTY = 'fmpInject'
 
-function nativeInjectRead(spec: NativeInjectSpec, forData = false): t.CallExpression {
+function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false): t.CallExpression {
   return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('readInject')), [
     t.thisExpression(),
     spec.isPage ? t.nullLiteral() : t.memberExpression(
@@ -37,7 +39,8 @@ function nativeInjectRead(spec: NativeInjectSpec, forData = false): t.CallExpres
     t.stringLiteral(spec.packetKey),
     t.stringLiteral(spec.variable),
     spec.defaultValue === undefined ? t.unaryExpression('void', t.numericLiteral(0)) : t.valueToNode(spec.defaultValue),
-    t.booleanLiteral(forData)
+    t.booleanLiteral(forData),
+    ...(valueAccess ? [t.booleanLiteral(true)] : [])
   ])
 }
 
@@ -48,10 +51,13 @@ export function buildNativeInjectRead(spec: NativeInjectSpec): string {
 export function extractNativeProvideInject(
   ast: t.File,
   filename: string,
-  inputRoot: string
+  inputRoot: string,
+  warnings: CompositionApiWarning[]
 ): { nativeProvides: NativeProvideSpec[]; nativeInjects: NativeInjectSpec[] } {
   const isPage = isPageComponent(filename)
   const reactiveNames = new Set<string>()
+  const refNames = new Set<string>()
+  const modelNames = new Map<string, string>()
   const nativeProvides: NativeProvideSpec[] = []
   const nativeInjects: NativeInjectSpec[] = []
   const injectBindings = new Map<Binding, NativeInjectSpec>()
@@ -63,6 +69,11 @@ export function extractNativeProvideInject(
       if (!t.isIdentifier(id) || !t.isCallExpression(init)) return
       const api = getVueCallName(init, path.scope)
       if (api === 'ref' || api === 'reactive' || api === 'computed') reactiveNames.add(id.name)
+      if (api === 'ref' || api === 'computed' || api === 'shallowRef') refNames.add(id.name)
+      if (api === 'defineModel') {
+        const [name] = init.arguments
+        modelNames.set(id.name, t.isStringLiteral(name) ? name.value : 'modelValue')
+      }
     }
   })
 
@@ -81,6 +92,12 @@ export function extractNativeProvideInject(
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
+          } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
+          } else if (t.isObjectExpression(value)) {
+            const members = readProvideMembers(value, program, { reactiveNames, refNames, modelNames })
+            if (!members) continue
+            nativeProvides.push({ ...key, valueKind: 'object', expression: '', members })
           } else if (t.isArrowFunctionExpression(value) || t.isFunctionExpression(value)) {
             const id = program.scope.generateUidIdentifier('fmpProvideFunction')
             program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(id, value)]))
@@ -97,27 +114,46 @@ export function extractNativeProvideInject(
             if (!t.isIdentifier(id) || !t.isCallExpression(init) || getVueCallName(init, program.scope) !== 'inject') continue
             const key = resolveInjectionKey(init.arguments[0], program.scope, filename, inputRoot)
             if (!key) continue
-            const parsed = parseInjectCall({ ...key, variable: id.name, isPage }, init, program.scope, filename)
+            const parsed = parseInjectCall({ ...key, variable: id.name, isPage }, init, program, filename)
             if (!parsed) continue
             nativeInjects.push(parsed)
-            const binding = program.scope.getBinding(id.name)
-            if (binding) injectBindings.set(binding, parsed)
             toRemove.push(decl)
           }
         }
       }
 
-      for (const [binding, spec] of injectBindings) {
-        for (const refPath of binding.referencePaths) {
-          const parent = refPath.parentPath
-          if (parent?.isMemberExpression() && parent.node.object === refPath.node &&
-            (parent.node.computed ? t.isStringLiteral(parent.node.property, { value: 'value' }) :
-              t.isIdentifier(parent.node.property, { name: 'value' }))) {
-            parent.replaceWith(nativeInjectRead(spec))
-          } else {
-            refPath.replaceWith(nativeInjectRead(spec))
-          }
+      if (nativeInjects.length) {
+        program.scope.crawl()
+        for (const spec of nativeInjects) {
+          const binding = program.scope.getBinding(spec.variable)
+          if (binding) injectBindings.set(binding, spec)
         }
+        program.traverse({
+          'AssignmentExpression|UpdateExpression|UnaryExpression'(path) {
+            const target = path.isAssignmentExpression() ? path.node.left :
+              path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
+            const targets = injectedWriteTargets(target, path.scope, injectBindings)
+            if (!targets.size) return
+            for (const variable of targets) {
+              warnings.push({ api: 'inject', message: `注入值 "${variable}" 为只读，已省略写入操作`, line: path.node.loc?.start.line })
+            }
+            const statement = path.parentPath
+            path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
+            path.skip()
+            if (statement?.isExpressionStatement()) statement.remove()
+          },
+          ReferencedIdentifier(refPath) {
+            const binding = refPath.scope.getBinding(refPath.node.name)
+            const spec = binding && injectBindings.get(binding)
+            if (!spec || refPath.findParent(ancestor => ancestor.isTSType())) return
+            const parent = refPath.parentPath
+            if (parent?.isMemberExpression() && parent.node.object === refPath.node && isRefValue(parent.node)) {
+              parent.replaceWith(nativeInjectRead(spec, false, true))
+            } else {
+              refPath.replaceWith(nativeInjectRead(spec))
+            }
+          }
+        })
       }
 
       for (const stmt of toRemove) stmt.remove()
@@ -127,6 +163,89 @@ export function extractNativeProvideInject(
   })
 
   return { nativeProvides, nativeInjects }
+}
+
+function isRefValue(node: t.MemberExpression): boolean {
+  return node.computed ? t.isStringLiteral(node.property, { value: 'value' }) :
+    t.isIdentifier(node.property, { name: 'value' })
+}
+
+function injectedWriteTargets(
+  node: t.Node | undefined,
+  scope: Scope,
+  injections: ReadonlyMap<Binding, NativeInjectSpec>,
+  targets = new Set<string>()
+): Set<string> {
+  if (t.isIdentifier(node)) {
+    const binding = scope.getBinding(node.name)
+    if (binding && injections.has(binding)) targets.add(node.name)
+  } else if (t.isMemberExpression(node) && t.isIdentifier(node.object) && isRefValue(node)) {
+    injectedWriteTargets(node.object, scope, injections, targets)
+  } else if (t.isAssignmentPattern(node)) {
+    injectedWriteTargets(node.left, scope, injections, targets)
+  } else if (t.isRestElement(node)) {
+    injectedWriteTargets(node.argument, scope, injections, targets)
+  } else if (t.isObjectPattern(node)) {
+    for (const property of node.properties) {
+      injectedWriteTargets(t.isObjectProperty(property) ? property.value : property, scope, injections, targets)
+    }
+  } else if (t.isArrayPattern(node)) {
+    for (const element of node.elements) {
+      if (element) injectedWriteTargets(element, scope, injections, targets)
+    }
+  } else if (t.isTSAsExpression(node) || t.isTSNonNullExpression(node) || t.isTSTypeAssertion(node)) {
+    injectedWriteTargets(node.expression, scope, injections, targets)
+  }
+  return targets
+}
+
+/**
+ * 把 `provide(key, { value, disabled, toggle })` 这类对象字面量拆成可在原生组件上按需读取的成员。
+ * 只接受能静态确定来源的成员；其余情况返回 null，交给降级诊断。
+ */
+function readProvideMembers(
+  value: t.ObjectExpression,
+  program: NodePath<t.Program>,
+  names: { reactiveNames: Set<string>; refNames: Set<string>; modelNames: Map<string, string> }
+): NativeProvideMember[] | null {
+  const members: NativeProvideMember[] = []
+  for (const property of value.properties) {
+    if (!t.isObjectProperty(property) && !t.isObjectMethod(property)) return null
+    if (property.computed) return null
+    const name = t.isIdentifier(property.key) ? property.key.name : t.isStringLiteral(property.key) ? property.key.value : undefined
+    if (name === undefined) return null
+    if (t.isObjectMethod(property)) {
+      if (property.kind !== 'method') return null
+      const fn = t.functionExpression(null, property.params, property.body, property.generator, property.async)
+      members.push({ name, kind: 'function', expression: hoistProvideFunction(fn, program) })
+      continue
+    }
+    const member = property.value
+    if (!t.isExpression(member)) return null
+    const staticValue = readStaticScriptValue(member)
+    if (staticValue !== undefined) {
+      members.push({ name, kind: 'static', expression: '', staticValue })
+    } else if (t.isIdentifier(member) && names.modelNames.has(member.name)) {
+      members.push({ name, kind: 'ref', expression: names.modelNames.get(member.name)! })
+    } else if (t.isIdentifier(member) && names.refNames.has(member.name)) {
+      members.push({ name, kind: 'ref', expression: member.name })
+    } else if (t.isIdentifier(member) && names.reactiveNames.has(member.name)) {
+      members.push({ name, kind: 'data', expression: member.name })
+    } else if (t.isArrowFunctionExpression(member) || t.isFunctionExpression(member)) {
+      members.push({ name, kind: 'function', expression: hoistProvideFunction(member, program) })
+    } else if (t.isIdentifier(member) && getSetupFunction(member.name, program.scope)) {
+      members.push({ name, kind: 'function', expression: member.name })
+    } else {
+      return null
+    }
+  }
+  return members
+}
+
+function hoistProvideFunction(fn: t.ArrowFunctionExpression | t.FunctionExpression, program: NodePath<t.Program>): string {
+  const id = program.scope.generateUidIdentifier('fmpProvideFunction')
+  program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(id, fn)]))
+  return id.name
 }
 
 function getSetupFunction(name: string, scope: Scope) {
@@ -144,9 +263,10 @@ function getSetupFunction(name: string, scope: Scope) {
 function parseInjectCall(
   spec: NativeInjectSpec,
   node: t.CallExpression,
-  scope: Scope,
+  program: NodePath<t.Program>,
   filename: string
 ): NativeInjectSpec | null {
+  const { scope } = program
   const [, value, factory] = node.arguments
   if (node.arguments.length > 3 || (factory && !t.isBooleanLiteral(factory))) return null
   if (!value || (t.isIdentifier(value, { name: 'undefined' }) && !scope.getBinding('undefined'))) return spec
@@ -154,6 +274,20 @@ function parseInjectCall(
   const staticValue = readStaticScriptValue(binding?.kind === 'const' && binding.constant &&
     binding.path.isVariableDeclarator() ? binding.path.node.init : value)
   if (staticValue !== undefined) return { ...spec, defaultValue: staticValue }
+  if (t.isCallExpression(value) && value.arguments.length <= 1 &&
+    ['ref', 'shallowRef'].includes(getVueCallName(value, scope) ?? '')) {
+    const [argument = t.unaryExpression('void', t.numericLiteral(0))] = value.arguments
+    if (!t.isExpression(argument)) return null
+    const initial = readStaticScriptValue(argument)
+    let expression: string
+    if (initial !== undefined) expression = JSON.stringify(initial)
+    else {
+      const getter = scope.generateUidIdentifier('fmpInjectDefault')
+      program.pushContainer('body', t.functionDeclaration(getter, [], t.blockStatement([t.returnStatement(t.cloneNode(argument))])))
+      expression = `this[${JSON.stringify(getter.name)}]()`
+    }
+    return { ...spec, defaultGetter: `{ _isRef: true, value: ${expression} }` }
+  }
   const asFactory = t.isBooleanLiteral(factory, { value: true })
   if (t.isArrowFunctionExpression(value) || t.isFunctionExpression(value)) {
     const code = printNativeFunction(value, filename)

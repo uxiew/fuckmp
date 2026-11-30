@@ -79,6 +79,21 @@ src/
 
 ## Vue3 语法支持
 
+### npm 包中的 Vue SFC
+
+组件库可以在 `package.json` 的 `exports` 中直接公开 `.vue` 子路径，或公开静态 ESM re-export 入口。例如：
+
+```js
+export { default as NButton } from './src/NButton.vue'
+export { default as NSpace } from './src/NSpace.vue'
+```
+
+在 Page 或 Component 的 `<script setup lang="ts">` 中用 `import { NButton, NSpace } from 'fuckmp-ui'`，模板中直接使用即可。若包还需要提供 Web 入口，可在 `exports` 条件对象中把 `"fuckmp"` 放在通用 `"import"` 或 `"default"` 之前。编译器按声明顺序匹配 `fuckmp`、`miniprogram`、`vue`、`import`、`node` 和 `default` 条件，不绕过未公开的子路径，也不执行入口代码。
+
+编译器将需要原生实例的包组件按源文件去重，编译到 `__fmp_packages/`，并自动生成相对 `usingComponents` 路径。只使用可静态代换的 props 和模板的单根展示组件可自动内联。内联只修改调用方的 WXML/WXSS，不注册组件或新增 JS；普通 default / named slot 内容保留调用方作用域，组件自己的 scoped 样式使用独立 class。需要实例、运行时状态或超出静态子集的用法会保留原生组件边界。可在组件上写 `<template fmp-mode="native">` 禁止内联，或写 `<template fmp-mode="inline">` 强制内联（无法安全展开时编译报错）。
+
+目前不内联作用域/动态插槽、子模板循环、全局样式或依赖子组件的模板；包入口需能静态定位到 SFC，不支持执行 CommonJS barrel 或导入浏览器版组件。包内相对 `.vue` 导入可递归编译；包里的任意资源不会自动复制。为了保持项目内现有原生注册行为，项目本地组件默认保留原生边界，可用 `fmp-mode="inline"` 显式启用调用点内联；本地独立 SFC 仍作为编译入口输出。
+
 ### Composition API
 
 ```vue

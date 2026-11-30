@@ -51,12 +51,19 @@ export function mapTypeScriptTypeToConstructor(tsType: TSType | undefined): Prop
       return Boolean
     case 'TSArrayType':
       return Array
+    case 'TSLiteralType':
+      switch (tsType.literal.type) {
+        case 'NumericLiteral': return Number
+        case 'BooleanLiteral': return Boolean
+        default: return String
+      }
     case 'TSTypeReference':
     case 'TSTypeLiteral':
       return Object
     case 'TSUnionType':
       if (tsType.types && tsType.types.length > 0) {
-        return mapTypeScriptTypeToConstructor(tsType.types[0])
+        return mapTypeScriptTypeToConstructor(tsType.types.find(type =>
+          type.type !== 'TSUndefinedKeyword' && type.type !== 'TSNullKeyword') ?? tsType.types[0])
       }
       return String
     default:

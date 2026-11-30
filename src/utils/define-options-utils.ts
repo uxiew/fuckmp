@@ -3,11 +3,12 @@
  */
 
 export type DefineOptionsDegradeRecord = {
-  unsupported: true
+  unsupported: boolean
   strategy: 'degraded'
   target: 'miniprogram-native'
   keys: string[]
   reason: string
+  inheritAttrs?: boolean
 }
 
 const DEFINE_OPTIONS_DEGRADE_REASON =
@@ -18,13 +19,16 @@ const DEFINE_OPTIONS_DEGRADE_REASON =
  */
 export function createDefineOptionsDegradeRecord(optionsArg: unknown, previousKeys: string[] = []): DefineOptionsDegradeRecord {
   const keys = Array.from(new Set([...previousKeys, ...extractOptionKeys(optionsArg)]))
+  const inheritAttrs = optionsArg && typeof optionsArg === 'object' && 'inheritAttrs' in optionsArg
+    ? optionsArg.inheritAttrs : undefined
 
   return {
-    unsupported: true,
+    unsupported: !keys.length || keys.some(key => key !== 'inheritAttrs') || typeof inheritAttrs !== 'boolean',
     strategy: 'degraded',
     target: 'miniprogram-native',
     keys,
-    reason: DEFINE_OPTIONS_DEGRADE_REASON
+    reason: DEFINE_OPTIONS_DEGRADE_REASON,
+    ...(typeof inheritAttrs === 'boolean' && { inheritAttrs })
   }
 }
 

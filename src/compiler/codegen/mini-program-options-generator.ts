@@ -20,7 +20,8 @@ import {
 } from './native-template-handler-generator'
 
 type SetupContext = Partial<Pick<TransformContext,
-  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries'
+  'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' |
+  'nativeFallthrough' | 'providedValues' | 'injectedValues'
 >>
 
 /**
@@ -79,6 +80,7 @@ export class MiniProgramOptionsGenerator {
 
         // Vue 组件方法（页面方法直接放在根级别）
         ...this.generateMethods(context.methods, templateResult),
+        ...context.nativeFallthrough?.methods,
         ...createWatcherEntryOptions(context),
 
         // 模板派生事件处理器
@@ -96,6 +98,7 @@ export class MiniProgramOptionsGenerator {
 
       const setup = serializeSetupVariables(context)
       if (setup.length) options._reactiveVariables = setup
+      Object.assign(options, createProvideRelationOptions(context, false))
     }
 
     if (config) {
@@ -125,7 +128,7 @@ export class MiniProgramOptionsGenerator {
 
       // Vue 组件属性
       properties: Object.fromEntries(Object.entries<{ type: string; value: unknown }>(
-        createPropertyOptions(context.props)
+        createPropertyOptions({ ...context.props, ...context.nativeFallthrough?.props })
       ).map(([name, prop]) => [name, {
         type: new ExecutableOptionValue(prop.type),
         value: new LiteralOptionValue(prop.value)
@@ -137,6 +140,7 @@ export class MiniProgramOptionsGenerator {
         ...generateComponentEmitMethods(context.emits ?? []),
         ...generateNativeTemplateHandlers(templateResult),
         ...generateComputedRuntimeMethods(context.computed),
+        ...context.nativeFallthrough?.methods,
         ...createWatcherEntryOptions(context)
       },
 
@@ -151,9 +155,11 @@ export class MiniProgramOptionsGenerator {
     if (templateResult?.wxml?.includes('<slot')) {
       options.options = { multipleSlots: true }
     }
+    if (context.nativeFallthrough?.externalClasses.length) options.externalClasses = context.nativeFallthrough.externalClasses
 
     const setup = serializeSetupVariables(context)
     if (setup.length) options._reactiveVariables = setup
+    Object.assign(options, createProvideRelationOptions(context, true))
 
     return this.serializer.stringifyWithFunctions(options)
   }
@@ -279,4 +285,19 @@ function mergeLifecycleFunctionStrings(first: string, second?: string): string {
 function extractFunctionBody(functionString: string): string {
   const match = functionString.match(/^function\s*\([^)]*\)\s*\{([\s\S]*)\}$/)
   return (match?.[1] || functionString).trim()
+}
+
+/**
+ * provide/inject 的原生关系键。运行时据此为组件注册 behaviors + relations（ancestor/descendant），
+ * 页面只用 provide 键在 setData 后通知已订阅的注入方。
+ */
+function createProvideRelationOptions(context: SetupContext, component: boolean): Record<string, LiteralOptionValue> {
+  const options: Record<string, LiteralOptionValue> = {}
+  const provideKeys = Object.values(context.providedValues ?? {}).map(item => item.packetKey)
+  if (provideKeys.length) options._fmpProvideKeys = new LiteralOptionValue(provideKeys)
+  if (component) {
+    const injectKeys = Array.from(new Set(Object.values(context.injectedValues ?? {}).map(item => item.packetKey)))
+    if (injectKeys.length) options._fmpInjectKeys = new LiteralOptionValue(injectKeys)
+  }
+  return options
 }

@@ -13,6 +13,7 @@ export type CompiledRuntimeRecord = {
   context: TransformContext
   template?: TemplateTransformResult
   renderedWxml?: { content: string; source: string; line: number }
+  fallthroughWxml?: string
   injectionWxml?: string
 }
 

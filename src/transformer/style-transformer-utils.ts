@@ -56,6 +56,7 @@ export function transformStyleValues(css: string): string {
  */
 export function addScopedStyles(css: string, scopeId: string): string {
   return css.replace(/([^{}]+){/g, (match, selector) => {
+    if (/@font-face\s*$/i.test(selector)) return match
     const scopedSelector = selector
       .split(',')
       .map((sel: string) => addScopeToSelector(sel.trim(), scopeId))

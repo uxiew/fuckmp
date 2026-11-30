@@ -23,6 +23,7 @@ export async function loadWeChatRegistration(
   const context = createContext({
     console,
     module,
+    Behavior: (definition: Record<string, unknown>) => ({ ...definition }),
     [register]: registration,
     require(id: string) {
       if (id !== runtimeRequest) throw new Error(`Unexpected dependency: ${id}`)
@@ -74,6 +75,7 @@ export function createWeChatInstance(options: any, props: Record<string, unknown
     setData: vi.fn((patch: Record<string, unknown>, callback?: () => void) => {
       if (instance.setData === setData) applyNativePatch(data, patch)
       applyNativePatch(viewData, patch)
+      options.observers?.['**']?.call(instance)
       if (callback) {
         const render = new Promise<void>(resolve => {
           setImmediate(() => {
@@ -120,4 +122,40 @@ export function dispatchWeChatEvent(
     return [[key.slice(5).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()), evaluated]]
   }))
   return instance[handler]({ type, currentTarget: { dataset }, detail })
+}
+
+/**
+ * 模拟微信 properties 更新：写入 data/properties 并触发对应 observers 与 `**`。
+ */
+export function setWeChatProperties(instance: any, patch: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(patch)) {
+    instance.properties[key] = value
+    instance.data[key] = structuredClone(value)
+    instance.viewData[key] = structuredClone(value)
+    instance.observers?.[key]?.call(instance, value)
+  }
+  instance.observers?.['**']?.call(instance)
+}
+
+type WeChatRelation = { type: string; target?: object; linked?: Function; unlinked?: Function }
+
+/**
+ * 模拟微信 relations 的 ancestor 查找：ancestors 由近到远排列，
+ * 每条 ancestor 关系链接到最近一个带目标 behavior 且声明了对应 descendant 关系的祖先。
+ * 返回解除链接的函数（模拟 detached 时的 unlinked）。
+ */
+export function linkWeChatRelations(child: any, ancestors: any[]): () => void {
+  const links: Array<[WeChatRelation, any]> = []
+  for (const relation of Object.values<WeChatRelation>(child.relations ?? {})) {
+    if (relation.type !== 'ancestor') continue
+    const target = ancestors.find(ancestor => ancestor.behaviors?.includes(relation.target) &&
+      Object.values<WeChatRelation>(ancestor.relations ?? {}).some(rel =>
+        rel.type === 'descendant' && child.behaviors?.includes(rel.target)))
+    if (!target) continue
+    relation.linked?.call(child, target)
+    links.push([relation, target])
+  }
+  return () => {
+    for (const [relation, target] of links) relation.unlinked?.call(child, target)
+  }
 }

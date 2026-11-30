@@ -1,7 +1,7 @@
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
-import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import { getVueCallName, isInjectRefDefault, isSetupDeclaration } from './script-binding-utils.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
 export function lowerMacroReferences(ast: t.File, filename: string): void {
@@ -74,7 +74,7 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
         path.replaceWith(prop.property === undefined
           ? t.memberExpression(t.thisExpression(), t.identifier('properties'))
           : modelData(prop.property))
-      } else if (binding && path.getFunctionParent()) {
+      } else if (binding && isInstanceExpression(path)) {
         if (reactiveBindings.has(binding) || refBindings.has(binding)) {
           path.replaceWith(t.memberExpression(t.thisExpression(), t.identifier(path.node.name)))
         } else if (staticBindings.has(binding)) {
@@ -90,7 +90,7 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
       const binding = path.scope.getBinding(callee.name)
       if (binding && emitBindings.has(binding)) {
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier('triggerEvent'))
-      } else if (binding && methodBindings.has(binding) && path.getFunctionParent()) {
+      } else if (binding && methodBindings.has(binding) && isInstanceExpression(path)) {
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier(callee.name))
       }
     },
@@ -118,6 +118,10 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
       }
     }
   })
+}
+
+function isInstanceExpression(path: NodePath): boolean {
+  return Boolean(path.getFunctionParent() || path.findParent(parent => parent.isCallExpression() && isInjectRefDefault(parent)))
 }
 
 function modelData(name: string): t.MemberExpression {

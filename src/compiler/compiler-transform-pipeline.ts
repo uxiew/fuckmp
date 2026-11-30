@@ -13,7 +13,7 @@ import {
   type CompilerStylePipelineOptions,
   type CompilerStyleTransformerLike
 } from './compiler-style-utils.js'
-import type { ScriptParser, TemplateParser } from '@/parser/index.js'
+import type { ScriptParser, ScriptParseResult, TemplateParser } from '@/parser/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
@@ -49,7 +49,10 @@ export interface CompilerTransformPipelineDependencies {
 }
 
 /** SFC 分段转换选项。 */
-export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & { inputRoot?: string }
+export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
+  inputRoot?: string
+  prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult) => Promise<void>
+}
 
 /** SFC 分段转换结果。 */
 export interface CompilerTransformPipelineResult {
@@ -91,6 +94,7 @@ export async function parseAndTransformSfcSections(
     if (results.script.context) {
       mergeScriptTransformContext(context, results.script.context)
     }
+    await options.prepareComponents?.(scriptParseResult, context, parseResult)
     const uiBindings = collectUiBindings(scriptParseResult.ast)
     if (uiBindings.size) {
       context.uiBindings = uiBindings

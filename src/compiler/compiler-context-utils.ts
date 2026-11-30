@@ -32,6 +32,7 @@ export function mergeScriptTransformContext(
   if (scriptContext.defineOptions) {
     target.defineOptions = scriptContext.defineOptions
   }
+  if (scriptContext.nativeAttrs) target.nativeAttrs = scriptContext.nativeAttrs
 
   if (scriptContext.defineSlots) {
     target.defineSlots = scriptContext.defineSlots

@@ -8,7 +8,6 @@ import {
 } from '@/utils/index.js'
 import type { PathResolver } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
-import type { VariableInfo } from '@/parser/script-parser.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import {
   definePropsHandler,
@@ -36,7 +35,6 @@ import {
   createMethodFromFunctionInitializer,
   createScriptTransformContext,
   isFunctionInitializer,
-  mergePropDefaults,
   recordScriptImports,
   transformComputedGetter
 } from './script-transformer-utils.js'
@@ -113,6 +111,7 @@ export class ScriptTransformer {
 
       // 处理导入
       this.processImports(parseResult, context)
+      if (parseResult.nativeAttrs) context.nativeAttrs = parseResult.nativeAttrs
 
       // 处理宏调用
       this.processMacros(parseResult, context)
@@ -215,7 +214,7 @@ export class ScriptTransformer {
       } else if (variable.macroType === 'defineEmits') {
         // defineEmits 已在宏处理阶段写入 context.emits；这里仅擦除 setup 变量。
       } else if (variable.macroType === 'withDefaults') {
-        this.processWithDefaultsVariable(variable, context)
+        registerPropNamespace(context, variable.name)
       } else if (variable.macroType === 'definePropsDestructure') {
         applyDefinePropsDestructureVariable(variable, context)
       } else if (variable.macroType === 'defineSlots') {
@@ -281,16 +280,6 @@ export class ScriptTransformer {
         }
       }
     })
-  }
-
-  /**
-   * 将 withDefaults 的默认值合并到 defineProps 生成的 properties。
-   */
-  private processWithDefaultsVariable(variable: VariableInfo, context: TransformContext): void {
-    const defaults = readInitializerRecord(variable.init).defaults
-
-    registerPropNamespace(context, variable.name)
-    mergePropDefaults(readInitializerRecord(defaults), context)
   }
 
   /**

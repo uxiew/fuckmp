@@ -161,6 +161,18 @@ function createPage(pageConfig) {
     initializeSetupVariables(this, pageConfig._reactiveVariables);
     this._fmpPrimeInject?.();
     this.__computedReady = !!pageConfig._reactiveVariables?.some(variable => variable.type === 'computed');
+    if (pageConfig._fmpProvideKeys?.length) {
+      const page = this;
+      for (const name of ['setData', '_setComputedData']) {
+        const write = page[name];
+        if (typeof write !== 'function') continue;
+        page[name] = function() {
+          const result = write.apply(this, arguments);
+          __fmpComposition.notifyProvide(page);
+          return result;
+        };
+      }
+    }
     originalOnLoad.apply(this, arguments);
     if (this.__computedReady) this._updateComputed();
   };
@@ -170,6 +182,7 @@ function createPage(pageConfig) {
     try {
       return originalOnUnload?.apply(this, arguments);
     } finally {
+      __fmpComposition.releaseProvider(this);
       disposeNativeData(this);
     }
   };
@@ -182,6 +195,7 @@ function createPage(pageConfig) {
  */
 function createComponent(componentConfig) {
   ${hasNativeWatchers ? 'attachNativeWatchers(componentConfig.methods);' : ''}
+  __fmpComposition.installProvideRelations(componentConfig);
   const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
   const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
   lifetimes.attached = function() {
@@ -198,6 +212,8 @@ function createComponent(componentConfig) {
     try {
       return originalDetached?.apply(this, arguments);
     } finally {
+      __fmpComposition.releaseInjects(this);
+      __fmpComposition.releaseProvider(this);
       disposeNativeData(this);
     }
   };

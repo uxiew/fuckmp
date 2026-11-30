@@ -6,6 +6,7 @@ import {
   type NativeProvideSpec
 } from '@/parser/script-provide-inject-utils.js'
 import type { TransformContext } from '@/types/index.js'
+import type { NativeProvideMember } from '@/types/compiler.js'
 import { kebabCase } from '@/generator/shared-generator-utils.js'
 
 export function enableInjectionPacket(context: TransformContext): void {
@@ -20,22 +21,32 @@ export function applyNativeProvideInject(
   if (provides?.length) {
     const providedValues = context.providedValues ??= Object.create(null) as NonNullable<TransformContext['providedValues']>
     const methods: [string, string][] = []
+    const tokens: string[] = []
+    const reads: string[] = []
     for (const item of provides) {
       let expression = item.expression
+      reads.push(`case ${JSON.stringify(item.packetKey)}: return ${providedReadExpression(item)};`)
       if (item.valueKind !== 'reactive') {
         let dataKey = `fmpProvide_${item.packetKey}`
         while (Object.hasOwn(context.data, dataKey) || context.setupInitializers?.has(dataKey)) dataKey += '_'
-        context.data[dataKey] = item.valueKind === 'function' ? null : item.staticValue
+        context.data[dataKey] = item.valueKind === 'function' || item.valueKind === 'object' ? null : item.staticValue
         if (item.valueKind === 'function') methods.push([dataKey, item.expression])
+        if (item.valueKind === 'object') tokens.push(dataKey)
         expression = dataKey
       }
       providedValues[item.packetKey] = { ...item, expression }
     }
-    if (methods.length) {
+    context.methods._fmpReadProvide = {
+      params: ['key'], isAsync: false, body: `function(key) {\n  switch (key) {\n    ${reads.join('\n    ')}\n  }\n  return undefined;\n}`
+    }
+    if (methods.length || tokens.length) {
       const mount = context.isPage ? 'onLoad' : 'attached'
       const unmount = context.isPage ? 'onUnload' : 'detached'
-      const register = `__fmpComposition.registerProvides(this, ${JSON.stringify(methods)});`
-      const unregister = `__fmpComposition.unregisterProvides(this, ${JSON.stringify(methods.map(([key]) => key))});`
+      const register = [
+        methods.length ? `__fmpComposition.registerProvides(this, ${JSON.stringify(methods)});` : '',
+        tokens.length ? `__fmpComposition.registerProviderTokens(this, ${JSON.stringify(tokens)});` : ''
+      ].filter(Boolean).join('\n')
+      const unregister = `__fmpComposition.unregisterProvides(this, ${JSON.stringify([...methods.map(([key]) => key), ...tokens])});`
       context.lifecycle[mount] = [register, context.lifecycle[mount]].filter(Boolean).join('\n')
       context.lifecycle[unmount] = context.lifecycle[unmount]
         ? `try {\n${context.lifecycle[unmount]}\n} finally { ${unregister} }`
@@ -66,8 +77,27 @@ export function applyNativeProvideInject(
   if (defaultsToPrime.length) {
     context.methods._fmpPrimeInject = { params: [], isAsync: false, body: `function() { ${defaultsToPrime.join(' ')} }` }
   }
-  const sync = "if (typeof this._updateComputed === 'function') { this._updateComputed(); }"
+  const sync = "this.__fmpInjectDetached = false; if (typeof this._updateComputed === 'function') { this._updateComputed(); }"
   if (!context.isPage) context.lifecycle.attached = [sync, context.lifecycle.attached].filter(Boolean).join('\n')
+}
+
+function providedReadExpression(item: NativeProvideSpec): string {
+  switch (item.valueKind) {
+    case 'static': return JSON.stringify(item.staticValue ?? null)
+    case 'reactive': return `this.data[${JSON.stringify(item.expression)}]`
+    case 'function': return `this[${JSON.stringify(item.expression)}].bind(this)`
+    case 'object': return `__fmpComposition.providedObject({ ${(item.members ?? []).map(member =>
+      `${JSON.stringify(member.name)}: ${providedMemberExpression(member)}`).join(', ')} })`
+  }
+}
+
+function providedMemberExpression(member: NativeProvideMember): string {
+  switch (member.kind) {
+    case 'static': return JSON.stringify(member.staticValue ?? null)
+    case 'ref': return `__fmpComposition.providedRef(this, ${JSON.stringify(member.expression)})`
+    case 'data': return `this.data[${JSON.stringify(member.expression)}]`
+    case 'function': return `this[${JSON.stringify(member.expression)}].bind(this)`
+  }
 }
 
 export function injectProvidedAttrsToWxml(
@@ -81,7 +111,7 @@ export function injectProvidedAttrsToWxml(
   const entries = Object.values(context.providedValues ?? {})
   if (!tagNames.size || !targets.size) return { wxml, skipped, forwarded }
 
-  const entriesArgs = entries.map(entry => `['${entry.packetKey}', ${entry.expression}${entry.valueKind === 'function' ? ', true' : ''}]`)
+  const entriesArgs = entries.map(entry => `['${entry.packetKey}', ${entry.expression}${entry.valueKind === 'function' ? ', true' : entry.valueKind === 'object' ? ", 'o'" : ''}]`)
   const expression = entries.length
     ? `fmpInjection.merge(${context.isPage ? 'null' : NATIVE_INJECT_PROPERTY}, [${entriesArgs.join(', ')}])`
     : NATIVE_INJECT_PROPERTY
@@ -94,13 +124,8 @@ export function injectProvidedAttrsToWxml(
         if (index !== -1) stack.length = index
         return match
       }
-      const inSlot = stack.some(ancestor => tagNames.has(kebabCase(ancestor)))
       if (!close) stack.push(tag)
       if (!targets.has(kebabCase(tag))) return match
-      if (inSlot) {
-        skipped.push({ tag, offset, reason: 'slot' })
-        return match
-      }
       if (context.isPage && !entries.length) return match
       const tokens = attrs.match(/"[^"]*"|'[^']*'|[^\s"'=]+|=/g) ?? []
       if (tokens.some((token, index) => token === NATIVE_INJECT_ATTRIBUTE && tokens[index - 1] !== '=')) {
@@ -125,7 +150,7 @@ function merge(parent, own) {
       result[key] = parent[key];
       if (functions && functions[key]) {
         if (!ownFunctions) ownFunctions = {};
-        ownFunctions[key] = true;
+        ownFunctions[key] = functions[key];
       }
     }
   }
@@ -134,7 +159,7 @@ function merge(parent, own) {
     if (!seen[ownKey]) keys.push(ownKey);
     result[ownKey] = own[j][1];
     if (own[j][2] && !ownFunctions) ownFunctions = {};
-    if (ownFunctions) ownFunctions[ownKey] = !!own[j][2];
+    if (ownFunctions) ownFunctions[ownKey] = own[j][2] || false;
   }
   if (ownFunctions) result.fmpFunctions = ownFunctions;
   return result;

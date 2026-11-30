@@ -62,7 +62,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
 
-页面和组件的表单 `v-model` 生成原生事件方法，写回普通 ref、静态响应式路径、可写 computed 或 `defineModel`。文本输入默认监听 `input`，`.lazy` 改为在 `blur` 提交；`.trim` 和 `.number` 可组合，无法转换成数字的字符串保持原值。原生选择控件监听 `change`。遍历可写响应式数组时，`row.title` 和 `rows[i].title` 通过事件 dataset 下标写回；嵌套循环携带各层下标。过滤结果、任意动态键或被遮蔽的索引无法可靠写回时，报告文件和行号；能渲染的值仍保留单向绑定。
+页面和组件的表单 `v-model` 生成原生事件方法，写回普通 ref、静态响应式路径、可写 computed 或 `defineModel`。文本输入默认监听 `input`，`.lazy` 改为在 `blur` 提交；`.trim` 和 `.number` 可组合，无法转换成数字的字符串保持原值。原生选择控件监听 `change`。遍历可写响应式数组时，`row.title` 和 `rows[i].title` 通过事件 dataset 下标写回；嵌套循环携带各层下标。常量下标（`rows[0].txt`、`byId[7].name`）直接写回，非循环的动态键（`rows[idx].txt`、`byId[state.key].name`）在渲染时经 `data-fmp-model-iN` 捕获当前键。写回时按运行期容器判定：数组只接受范围内整数并产生 `rows[1].txt` 括号路径，对象接受字符串/数字键并产生 `byId.7.name` 点路径，`__proto__` 等危险键被忽略。过滤结果或被遮蔽的索引无法可靠写回时，报告文件和行号；能渲染的值仍保留单向绑定。
 
 ### `defineExpose`
 
@@ -97,8 +97,13 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 ### scoped slots / dynamic slots
 
-Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynamic slots 依赖动态指令参数选择 slot 名。微信原生 slot 只提供基础和具名 slot，不提供 Vue slot props 分发或动态 slot 名等价语义，因此当前处理为**明确降级 / 不宣称支持**：
+Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynamic slots 依赖动态指令参数选择 slot 名。微信原生 slot 只提供基础和具名 slot，不能把子组件数据传回调用方，也不提供动态 slot 名。
 
+**可静态解析的作用域插槽**在编译期改写：编译调用方时读取子组件 SFC 的 `<slot>` 声明，若 slot 参数（解构 `#item="{ row, count: n }"` 或 `#item="props"` 后的 `props.row`）对应的子组件 slot 属性是字面量，或是透传子组件 prop 且调用方已在组件标签上绑定该 prop，则把插槽内容中的参数替换为调用方作用域中的等价表达式，然后按普通具名 slot 输出。`v-for` 别名遮蔽同名参数时不替换。
+
+其余情况保持**明确降级**：
+
+- 子组件 slot 属性来自内部状态、`v-bind` 对象展开、子组件源码不可读、`defineSlots` 未声明该插槽、rest/嵌套解构参数、组件标签上的具名 `v-slot` 时，输出 `作用域插槽降级: <Comp> 的插槽 "name"：...` 编译警告（含行号）并记录 `scoped slots` 能力。
 - 编译产物输出 `scoped slots / dynamic slots 降级` 注释。
 - 不生成 scoped slot props 分发、动态 slot 名解析或 template runtime 模块。
 - 不把该能力加入 thin runtime 白名单。
@@ -110,6 +115,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 `defineSlots` 主要用于 `<script setup>` 的 slot 类型提示，并在 Vue 中返回 slots 对象。当前微信原生输出不暴露 Vue slots 对象桥接，因此当前处理为**类型宏擦除 / 明确降级**：
 
 - 编译产物输出 `defineSlots 降级` 注释。
+- 调用方解析作用域插槽时读取子组件 `defineSlots<{ ... }>()` 的类型成员作为插槽名单，使用未声明的插槽会给出警告。
 - 擦除 `defineSlots()` 变量，不让其落入 `data`。
 - 不生成 `__slots`、Vue slots 对象桥接或额外 runtime 模块。
 
@@ -119,8 +125,9 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 静态字符串或本地 `const KEY = Symbol(...)`（可通过相对路径导入）作为键时，`provide` / `inject` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
-- 支持响应式值、静态字面量及 setup 函数；函数不会写入视图数据，而是由随实例释放的令牌在脚本层解析。没有提供方时返回声明的默认值（页面也适用）；第三个参数为 `true` 的函数默认值仅在需要时调用一次，其他函数默认值直接返回。
-- 只有自身注入或需要向后代透传的组件才接收注入包；同键值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容的提供方无法通过此属性可靠还原：省略注入绑定，并报告组件在模板中的位置及能够解析的注入键。
+- 支持响应式值、静态字面量、setup 函数，以及由这些成员组成的对象字面量（如 `provide('n-checkbox-group', { value, disabled, toggle })`）；对象中的 ref / computed / `defineModel` 成员以只读 ref 形式注入，函数成员绑定到提供方实例。函数不会写入视图数据，而是由随实例释放的令牌在脚本层解析。
+- 插槽内容（调用方模板放进 group 默认插槽的 item，含 `v-for`）通过微信原生 `relations` 取得最近的提供方：每个注入键对应一对 Behavior，提供方组件声明 `descendant`、注入方组件声明 `ancestor` 关系；`linked` / `unlinked` 时注入方重新计算，提供方数据或 properties 变化（`observers['**']`）时通知已链接的注入方，`detached` 时解除订阅。最近的 relation 优先于 `fmp-inject` 注入包，因此嵌套 group 的遮蔽与 Vue 一致。relations 不跨越组件自身的 shadow tree 根，组件自己模板中的子组件仍走注入包。没有提供方时返回声明的默认值（页面也适用）；第三个参数为 `true` 的函数默认值仅在需要时调用一次，其他函数默认值直接返回。
+- 只有自身注入或需要向后代透传的组件才接收注入包；同键值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容同样接收调用方作用域的注入包，再由 relations 覆盖为更近的提供方。
 - `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。
 - 不生成 `di` runtime 模块，不引入完整 Vue 实例树。
 - 动态键和不可静态解析的默认值表达式保持**明确降级**，输出 `provide/inject 降级` 注释和编译警告。
@@ -142,9 +149,16 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 ### 其余不支持的 Composition API
 
-`shallowReactive`、`customRef`、`effectScope`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`useAttrs`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
+`shallowReactive`、`customRef`、`effectScope`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`。
+
+### SFC attrs、class 和 style
+
+- 对项目内可静态定位的单根 SFC，未声明为 prop 的标量属性下传到根；父级提供的值覆盖根上同名属性。原生组件边界使用按属性生成的 property，不传递通用 attrs 对象。声明的 emit 不当作根监听器转发。
+- class 顺序为根自身的静态 class、动态 class、调用方 class；使用微信原生 `externalClasses` 跨组件边界。style 顺序同样先根后调用方，以 CSS 层叠为准。动态 style 数组中的同名属性后写覆盖；对象键支持 camelCase，非零长度数值补 `px`，无单位属性和 CSS 自定义属性不补单位。
+- 未声明的监听器经根转发；同一事件先运行根自己的处理器，再向父级转发一次。组件使用处的 `.capture` / `.stop` 只能作用于转发事件，不能控制内部原生事件，会给出警告。
+- `defineOptions({ inheritAttrs: false })` 禁用隐式下传。组件内 `const attrs = useAttrs()` 支持静态读取 `class`、`style`、`id`、`title`、`role`、`aria-*` 和 `data-*`，不提供可枚举的对象、动态键或监听器。多根、运行时组件及外部原生组件不走静态 SFC 根透传。
 
 ### `useId`
 

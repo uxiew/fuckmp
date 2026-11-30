@@ -277,13 +277,13 @@ describe('阶段一：脚本原生输出契约', () => {
     expect(result.errors).toEqual([])
     for (const capability of [
       'v-for destructured alias', 'v-on.prevent', 'v-on.once', 'complex v-on handler',
-      'non-string v-bind:style array entry', 'non-native WXML expression'
+      'non-native WXML expression'
     ]) {
       expect(result.warnings).toContainEqual({ file: join(root, 'src', path + '.vue'), message: `模板降级: ${capability}` })
     }
     const wxml = await readFile(join(output, path + '.wxml'), 'utf8')
     expect(wxml).not.toMatch(/wx:for|\{\{name\}\}|\{\{base\}\}|bind:tap/)
-    expect(wxml).toContain('color: {{color}};')
+    expect(wxml).toContain(`style="{{fmpBindings.styles([1, [[0, (base)], [2, [['color', color]]]]], true)}}"`)
     expect(wxml).toContain('{{null}}')
   })
 
@@ -381,6 +381,22 @@ describe('阶段一：脚本原生输出契约', () => {
     expect(result.stats.failed).toBe(1)
     expect(JSON.stringify(result.errors)).toMatch(/index\.vue:\d+: 无法静态编译 composable/)
     await expect(readFile(join(output, 'pages/index/index.js'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('applies standalone withDefaults to native properties', async () => {
+    const path = 'components/DefaultTag'
+    const { result, output } = await compile(path, '<view>{{ type }} {{ round }}</view>', `
+      withDefaults(defineProps<{ type?: string; round?: boolean; items?: string[] }>(), {
+        type: 'default', round: true, items: () => ['a']
+      })
+    `)
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, js } = await readRegistration(output, path, 'Component')
+    expect(options.properties.type.value).toBe('default')
+    expect(options.properties.round.value).toBe(true)
+    expect(options.properties.items.value).toEqual(['a'])
+    expect(js).not.toMatch(/withDefaults|defineProps/)
   })
 
   it('保留原生 data、响应式初始值和 props 默认值中的字符串类型', async () => {

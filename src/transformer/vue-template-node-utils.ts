@@ -1,3 +1,4 @@
+import type { IndexedModelSegment } from './vue-template-model-path.js'
 /**
  * Vue AST 模板节点转换的无状态工具函数。
  *
@@ -11,9 +12,9 @@ import type { NativeModelHandler, TemplateTransformResult } from './template-tra
 import type { UiRootAttributes } from './ui/render.js'
 import type { TransformContext } from '@/types/index.js'
 import { applyPropAccessMappingsToTemplate } from './prop-access-mapping.js'
+import { applyNativeAttrsToTemplate } from './template-native-attrs.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
 import {
-  buildDynamicClassExpression,
   isCustomComponentTag,
   formatVueTemplateEventDataArgument,
   getVueTemplateEventDataArgumentType,
@@ -102,7 +103,7 @@ export function extractVueTemplateExpression(exp: VueExpressionSource | string |
     expression = expression.substring(5)
   }
 
-  expression = applyPropAccessMappingsToTemplate(expression, context)
+  expression = applyPropAccessMappingsToTemplate(applyNativeAttrsToTemplate(expression, context), context)
 
   // 将 JS 方法调用转换为 WXS 辅助函数（WXML 不支持方法调用）
   expression = transformJSMethodsToWXS(expression, context)
@@ -153,24 +154,6 @@ export function resolveVueTemplateForKeyExpression(
  */
 export function isVueTemplateSelfClosingTag(tagName: string, children: string): boolean {
   return SELF_CLOSING_TEMPLATE_TAGS.includes(tagName) && !children.trim()
-}
-
-/**
- * 转换 Vue class 绑定为 WXML class 属性。
- */
-export function transformVueTemplateClassBinding(staticClass: string, dynamicClass: string): string {
-  if (!staticClass && !dynamicClass) return ''
-
-  if (staticClass && !dynamicClass) {
-    return `class="${staticClass}"`
-  }
-
-  const dynamicExpression = buildDynamicClassExpression(dynamicClass)
-  const classExpression = staticClass && dynamicExpression
-    ? `'${staticClass.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' + ' ' + (${dynamicExpression})`
-    : dynamicExpression || `'${staticClass}'`
-
-  return `class="{{${classExpression.replace(/"/g, '&quot;')}}}"`
 }
 
 /**
@@ -246,7 +229,7 @@ export function transformVueTemplateVModel(
   elementType?: string,
   modelArg?: string,
   target: NativeModelHandler['target'] = 'ref',
-  indexed?: { segments: Array<string | number>; indices: string[] },
+  indexed?: { segments: IndexedModelSegment[]; indices: string[] },
   write?: UiRootAttributes['modelWrite']
 ): string[] {
   const custom = !write && isCustomComponentTag(elementType)

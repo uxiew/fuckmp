@@ -126,7 +126,8 @@ export async function glob(pattern: string | string[], options?: fg.Options): Pr
 export async function scanVueFiles(dir: string): Promise<string[]> {
   const allVueFiles = await glob('**/*.vue', {
     cwd: dir,
-    absolute: true
+    absolute: true,
+    ignore: ['**/node_modules/**']
   })
 
   // 过滤掉以 _ 开头的文件或目录（不需要编译的文件）
