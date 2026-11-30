@@ -38,9 +38,10 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
+import { PackageSfcAssets } from './package-sfc-assets.js'
 import { analyzeInlineSfc, canInlineInCaller, isPropOnlySetup } from './compiler-inline-sfc.js'
 import { registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
-import { registerNativeSfcEvents } from '@/transformer/sfc-native-events.js'
+import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
 import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory } from '@/utils/index.js'
@@ -176,6 +177,14 @@ export class Vue3MiniprogramCompiler {
       // 生成代码
       const isApp = outputSource === filePath && isAppComponent(filePath)
       const generateResult = isApp ? { json: {} } : await this.generateCode(results, context)
+      if (outputSource !== filePath && 'wxml' in generateResult) {
+        const { input, output } = this.configManager.getOptions()
+        const assets = new PackageSfcAssets(filePath, output)
+        const destination = relative(input, outputSource)
+        generateResult.wxml = assets.rewriteWxml(generateResult.wxml, destination)
+        generateResult.wxss = assets.rewriteWxss(generateResult.wxss, destination)
+        await assets.write()
+      }
 
       this.appConfig = collectCompiledRuntimeRecord({
         filePath: outputSource,
@@ -378,7 +387,7 @@ export class Vue3MiniprogramCompiler {
             throw error
           }
         }
-        registerNativeSfcEvents(context, binding.local.name, this.compiledComponents.get(virtual)?.context.emits ?? [])
+        registerNativeSfc(context, binding.local.name, target, this.compiledComponents.get(virtual)?.context.emits ?? [])
       }
     }
   }
@@ -406,7 +415,13 @@ export class Vue3MiniprogramCompiler {
       definition = await analyzeInlineSfc(parsed, ctx, { styleParser: this.styleParser, styleTransformer: this.styleTransformer }, {
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap')
-      })
+      }, packaged)
+      if (definition && packaged) {
+        const assets = new PackageSfcAssets(target, this.configManager.getOptions().output)
+        assets.rewriteInline(definition.root)
+        definition.css = definition.css.map(css => assets.rewriteWxss(css))
+        await assets.write()
+      }
     }
     const result = { mode, ...(definition && { definition }) }
     this.inlineCandidates.set(key, result)

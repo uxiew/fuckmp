@@ -1,2 +1,5 @@
 export { default as NButton } from './src/NButton.vue'
 export { default as NSpace } from './src/NSpace.vue'
+export { default as NCheckboxGroup } from './src/NCheckboxGroup.vue'
+export { default as NCheckbox } from './src/NCheckbox.vue'
+export { default as NInput } from './src/NInput.vue'

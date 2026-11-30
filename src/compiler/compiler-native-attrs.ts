@@ -27,7 +27,7 @@ interface Unit {
 }
 
 const eventBinding = /^(capture-)?(bind|catch):?([\w:-]+)$/
-const nonFallthrough = /^(?:wx:|fmp-|data-v-|data-arg\d+$|data-fmp-args$|slot$|key$|is$)/
+const nonFallthrough = /^(?:wx:|fmp-|data-v-|data-arg\d+$|data-fmp-(?:args|model-i\d+)$|slot$|key$|is$)/
 const leafless = new Set(['block', 'template', 'slot', 'import', 'include'])
 
 export function refreshNativeAttrs(

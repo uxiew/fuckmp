@@ -118,8 +118,8 @@ export function removeUnsupportedStyleRules(css: string): { css: string; removed
     })
   }
 
-  // 移除其他 @规则（除了 @import）
-  const atRuleRegex = /@(?!import)[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g
+  // 移除其他 @规则（除了 @import 和 @font-face）
+  const atRuleRegex = /@(?!import|font-face\b)[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g
   const atRuleMatches = cleanedCSS.match(atRuleRegex)
   if (atRuleMatches) {
     removedCount += atRuleMatches.length

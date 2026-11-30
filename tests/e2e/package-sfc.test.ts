@@ -1,10 +1,14 @@
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Script } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
-import { createWeChatInstance, loadWeChatRegistration } from '../helpers/native-wechat.js'
+import {
+  createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, linkWeChatRelations,
+  loadWeChatRegistration, runWeChatLifecycle, setWeChatProperties
+} from '../helpers/native-wechat.js'
 
 const fixture = fileURLToPath(new URL('../fixtures/fuckmp-ui', import.meta.url))
 
@@ -127,6 +131,147 @@ function clicked() {}
 <script setup lang="ts">import InlineLabel from 'fuckmp-ui/inline-label'</script>`)
     const result = await compiler.compile()
     expect(result.errors.map(error => error.message)).toEqual([expect.stringContaining('cannot inline')])
+  })
+
+  it('combines package assets, attrs, inline SFCs, and native relations in a Page and Component', async () => {
+    const pkg = join(root, 'node_modules/fuckmp-ui/src')
+    const naive = new URL('../fixtures/naive-group/components/', import.meta.url)
+    for (const name of ['NCheckboxGroup', 'NCheckbox', 'NInput']) {
+      await cp(new URL(name + '.vue', naive), join(pkg, name + '.vue'))
+    }
+    const assets = join(pkg, '../assets')
+    await mkdir(assets, { recursive: true })
+    await writeFile(join(assets, 'mark.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>')
+    const font = Buffer.from([0x77, 0x4f, 0x46, 0x32])
+    await writeFile(join(assets, 'fixture.woff2'), font)
+    await writeFile(join(assets, 'flags.wxs'), "var flags = require('./values.wxs'); module.exports = flags;")
+    await writeFile(join(assets, 'values.wxs'), 'module.exports = { ready: true };')
+    const buttonSource = join(pkg, 'NButton.vue')
+    await writeFile(buttonSource, (await readFile(buttonSource, 'utf8'))
+      .replace('<template>', '<template>\n  <wxs module="flags" src="../assets/flags.wxs" />')
+      .replace('<button class="n-button"', '<button class="n-button" style="color: red;"')
+      .replace('<text>{{ props.type }}', '<image src="../assets/mark.svg" /><text>{{ flags.ready }} {{ props.type }}')
+      .replace('<slot name="icon" />', '<slot name="icon" label="icon" />')
+      .replace('<style scoped>', '<style scoped>\n@font-face { font-family: fixture; src: url("../assets/fixture.woff2"); }'))
+    const spaceSource = join(pkg, 'NSpace.vue')
+    await writeFile(spaceSource, (await readFile(spaceSource, 'utf8'))
+      .replace('<slot />', '<image src="../assets/mark.svg" /><slot />')
+      .replace('display: flex;', 'display: flex; background-image: url(../assets/mark.svg);'))
+
+    const body = `
+<template><NSpace gap="8" class="outer-space">
+  <NButton class="consumer" :class="{ active: visible }" :style="{ paddingLeft: 6 }" id="test-button">
+    <template #icon="{ label }"><text>{{ label }}</text></template>Press
+  </NButton>
+  <NCheckboxGroup v-model:value="checked">
+    <NCheckbox v-for="value in values" v-if="visible" :key="value" :value="value" :label="value" />
+    <NCheckboxGroup v-model:value="nested"><NCheckbox value="a" label="nested" /></NCheckboxGroup>
+  </NCheckboxGroup>
+  <NInput v-for="(row, index) in rows" :key="row.id" v-model:value="rows[index].label" />
+</NSpace></template>
+<script setup lang="ts">
+import { ref } from 'vue'
+import { NButton, NSpace, NCheckboxGroup, NCheckbox, NInput } from 'fuckmp-ui'
+const checked = ref(['a'])
+const nested = ref<string[]>([])
+const visible = ref(true)
+const values = ['a', 'b']
+const rows = ref([{ id: 0, label: 'zero' }, { id: 1, label: 'one' }])
+</script>`
+    await source('pages/index.vue', body.replace('Press</NButton>', 'Page</NButton>'))
+    await source('components/widget.vue', body.replace('Press</NButton>', 'Component</NButton>'))
+    await source('pages/inline.vue', `<template><NSpace><text>inline</text></NSpace></template>
+<script setup lang="ts">import { NSpace } from 'fuckmp-ui'</script>`)
+    await source('pages/plain.vue', '<template><view><text>inline</text></view></template>')
+
+    const result = await compiler.compile()
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    expect(await read('pages/inline.js')).toBe(await read('pages/plain.js'))
+
+    const runtime = new Map<string, { exports: unknown }>()
+    const loadNative = (path: string) => loadWeChatRegistration(output, path, 'Component', runtime)
+    const mount = (options: Parameters<typeof createWeChatInstance>[0], props?: Record<string, unknown>) => {
+      const instance = createWeChatInstance(options, props)
+      runWeChatLifecycle(instance, 'attached')
+      return instance
+    }
+    for (const [path, kind] of [['pages/index', 'Page'], ['components/widget', 'Component']] as const) {
+      const { usingComponents } = JSON.parse(await read(path + '.json'))
+      expect(Object.keys(usingComponents).sort()).toEqual(['n-button', 'n-checkbox', 'n-checkbox-group', 'n-input'])
+      const nativePath = (tag: string) => relative(output, resolve(output, dirname(path), usingComponents[tag]))
+      const base = nativePath('n-button')
+      const button = await loadNative(base)
+      const group = await loadNative(nativePath('n-checkbox-group'))
+      const checkbox = await loadNative(nativePath('n-checkbox'))
+      const input = await loadNative(nativePath('n-input'))
+      const consumer = await loadWeChatRegistration(output, path, kind, runtime)
+      expect(consumer.wxml).toContain("fmp-attrs-class=\"{{'consumer' + ' ' + (visible ? 'active' : '')}}\"")
+      expect(consumer.wxml).toContain('fmp-attrs-style="padding-left: 6px;"')
+      expect(consumer.wxml).toContain('fmp-attr-x6964="test-button"')
+      expect(consumer.wxml).toMatch(/slot="icon"><text>{{[^}]*'icon'[^}]*}}<\/text>/)
+      expect(consumer.wxml).toMatch(/<n-checkbox[^>]*wx:for="{{values}}"/)
+      expect(button.options.externalClasses).toEqual(['fmp-attrs-class'])
+      expect(button.wxml).toMatch(/class="[^"]*\bn-button\b[^"]*fmp-attrs-class"/)
+      expect(button.wxml).toContain('style="color: red;{{fmpAttrsStyle}}"')
+      expect(button.wxml).toContain('id="{{fmpAttrX6964}}"')
+      expect(await read(path + '.wxss')).toMatch(/url\("\/__fmp_packages\/assets\/[^"]+-mark\.svg"\)/)
+      expect(consumer.wxml).toMatch(/src="\/__fmp_packages\/assets\/[^"]+-mark\.svg"/)
+
+      const assetPath = (ref: string) => join(dirname(base), ref)
+      const src = (file: string) => button.wxml.match(new RegExp('src="([^"]+-' + file + ')"'))?.[1] ?? ''
+      expect(await read(assetPath(src('mark\\.svg')))).toContain('<rect')
+      expect(button.wxml).toMatch(/<wxs\b[^>]*src="[^"]+-flags\.wxs"/)
+      const wxs = assetPath(src('flags\\.wxs'))
+      const dependency = (await read(wxs)).match(/require\('([^']+-values\.wxs)'\)/)?.[1] ?? ''
+      expect(await read(join(dirname(wxs), dependency))).toContain('ready: true')
+      const fontRef = (await read(base + '.wxss')).match(/@font-face\s*\{[^}]*url\(["']?([^"')]+-fixture\.woff2)["']?\)/)?.[1]
+      expect(fontRef).toBeDefined()
+      expect(await readFile(join(output, assetPath(fontRef!)))).toEqual(font)
+
+      const parent = createWeChatInstance(consumer.options)
+      runWeChatLifecycle(parent, kind === 'Page' ? 'onLoad' : 'attached')
+      const owner = mount(group.options, { value: parent.data.checked })
+      const inner = mount(group.options, { value: parent.data.nested })
+      const items = ['a', 'b', 'a'].map(value => mount(checkbox.options, { value, label: value }))
+      const links = items.map((item, i) => linkWeChatRelations(item, i < 2 ? [owner] : [inner, owner]))
+      expect(items.map(item => item.data.checked)).toEqual([true, false, false])
+      dispatchWeChatEvent(items[1]!, checkbox.wxml, '.n-checkbox', 'tap')
+      await flushWeChatWatchers()
+      expect(owner.triggerEvent).toHaveBeenLastCalledWith('update:value', ['a', 'b'])
+      dispatchWeChatEvent(parent, consumer.wxml, 'n-checkbox-group', 'update:value', ['a', 'b'])
+      expect(parent.data.checked).toEqual(['a', 'b'])
+      setWeChatProperties(owner, { value: ['b'] })
+      setWeChatProperties(inner, { value: ['a'] })
+      expect(items.map(item => item.data.checked)).toEqual([false, true, true])
+      links[2]!()
+      runWeChatLifecycle(items[2], 'detached')
+      expect(items[2]!.data).toMatchObject({ checked: false, group: null })
+
+      const field = mount(input.options, { value: 'one' })
+      dispatchWeChatEvent(field, input.wxml, '.n-input', 'input', { value: 'edited' })
+      expect(field.triggerEvent).toHaveBeenLastCalledWith('update:value', 'edited')
+      dispatchWeChatEvent(parent, consumer.wxml, 'n-input', 'update:value', 'edited', { index: 1 })
+      expect(parent.data.rows).toEqual([{ id: 0, label: 'zero' }, { id: 1, label: 'edited' }])
+    }
+
+    for (const file of await readdir(output, { recursive: true })) {
+      if (!/\.(?:js|wxml|wxss|wxs)$/.test(file)) continue
+      const content = await read(file)
+      if (file.endsWith('.js')) {
+        expect(() => new Script(content), file).not.toThrow()
+        expect(content, file).not.toMatch(/\bfor\s*\([^;)]*\bin\b/)
+      }
+      if (file.endsWith('.wxss')) expect(content, file).not.toMatch(/(?:^|[\s>+~,])\*(?=[\s>+~,.#:{[])/m)
+      if (file.endsWith('.wxml')) {
+        for (const binding of content.matchAll(/\{\{[\s\S]*?}}/g)) expect(binding[0], file).not.toMatch(/&quot;|\\/)
+      }
+      const modules = file.endsWith('.wxs') ? [content] : [...content.matchAll(/<wxs\b[^>]*>([\s\S]*?)<\/wxs>/g)].map(match => match[1]!)
+      for (const code of modules) {
+        for (const string of code.matchAll(/(["'])(?:\\.|(?!\1)[^\\\r\n])*\1/g)) expect(string[0], file).not.toContain('\\')
+        expect(code, file).not.toMatch(/\bfor\s*\([^;)]*\bin\b/)
+      }
+    }
   })
 
   it('compiles a native package dependency closure in single-file mode', async () => {

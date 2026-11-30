@@ -16,6 +16,7 @@ import { recordUnsupportedTemplateFeatures } from '@/utils/unsupported-template-
 import type { TransformContext } from '@/types/index.js'
 import type { VueTemplateDirective, VueTemplateElement, VueTemplateExpression } from '@/parser/vue-template-ast.js'
 import type { TemplateTransformResult } from './template-transformer.js'
+import { nativeSfcSource } from './sfc-native-events.js'
 import { isCustomComponentTag, toKebabCase } from './vue-template-node-basic-utils.js'
 
 type SlotValue = { code: string } | { prop: string } | null
@@ -379,7 +380,7 @@ export function resolveScopedSlots(node: VueTemplateElement, context: TransformC
     child.type === 1 && child.tag === 'template' && Boolean(findSlotDirective(child)?.exp))
   if (!own?.exp && !templates.length) return
   const source = componentSource(node.tag, context)
-  const file = source ? resolveChildFile(source, context.filename) : undefined
+  const file = nativeSfcSource(context, node.tag) ?? (source ? resolveChildFile(source, context.filename) : undefined)
   const info = file ? loadChildSlots(file) : null
   if (own?.exp) {
     const rest = node.children.filter(child => !templates.includes(child as VueTemplateElement))

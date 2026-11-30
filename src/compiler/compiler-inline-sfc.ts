@@ -10,7 +10,8 @@ import { generateStyleScopeId } from '@/transformer/style-transformer-utils.js'
 import { transformVueStyleBlocks, type CompilerStylePipelineDependencies, type CompilerStylePipelineOptions } from './compiler-style-utils.js'
 
 export async function analyzeInlineSfc(
-  input: ParseResult, context: TransformContext, dependencies: CompilerStylePipelineDependencies, options: CompilerStylePipelineOptions
+  input: ParseResult, context: TransformContext, dependencies: CompilerStylePipelineDependencies, options: CompilerStylePipelineOptions,
+  packageAssets = false
 ): Promise<InlineSfc | undefined> {
   const { descriptor, filename } = input
   if (!descriptor.template || descriptor.template.src || descriptor.template.lang ||
@@ -35,7 +36,8 @@ export async function analyzeInlineSfc(
   }
   if (!canInlineSfcTemplate(definition)) return
   const source = descriptor.styles.map(style => style.content).join('\n')
-  if (/v-bind\s*\(|:deep\b|:slotted\b|:global\b|::v-deep|>>>|\/deep\/|url\s*\(|@/.test(source)) return
+  if (/v-bind\s*\(|:deep\b|:slotted\b|:global\b|::v-deep|>>>|\/deep\/|@/.test(source) ||
+    !packageAssets && /url\s*\(/.test(source)) return
   if (source) {
     const marker = `[data-v-${generateStyleScopeId(filename)}]`
     for (const style of await transformVueStyleBlocks(input.styles, context, dependencies, options)) {
