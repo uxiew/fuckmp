@@ -1,6 +1,8 @@
 import { mkdtemp, readFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { parse } from 'node-html-parser'
 import { expect } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import { createWeChatInstance, flushWeChatWatchers, loadWeChatRegistration, runWeChatLifecycle } from './native-wechat.js'
@@ -14,7 +16,8 @@ export async function withUiForm(
     wxss: string
     path: string
     warnings: Array<{ file: string; message: string; line?: number }>
-  }) => void | Promise<void>
+  }) => void | Promise<void>,
+  { checkboxWxs = false } = {}
 ) {
   const root = await mkdtemp(join(tmpdir(), 'fuckmp-ui-form-'))
   const output = join(root, 'out')
@@ -29,7 +32,7 @@ export async function withUiForm(
     await compiler.compileFile(path, warnings)
     const { options, wxml, js } = await loadWeChatRegistration(output, base, register)
     expect(js).not.toContain('fuckmp/ui')
-    expect(wxml).not.toContain('<wxs')
+    if (!checkboxWxs) expect(wxml).not.toContain('<wxs')
     expect(JSON.parse(await readFile(join(output, base + '.json'), 'utf8')).usingComponents).toEqual({})
     const wxss = await readFile(join(output, base + '.wxss'), 'utf8')
     const instance = createWeChatInstance(options)
@@ -49,4 +52,22 @@ export async function withUiForm(
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+}
+
+export function readGroupChecked(wxml: string, data: Record<string, unknown>, option: string): boolean {
+  const optionNode = parse(wxml).querySelector(option)!
+  const block = optionNode.closest('block')!
+  const forExpression = block.getAttribute('wx:for')!
+  const checked = optionNode.getAttribute('checked')!
+  const scope = { ...data, module: { exports: {} } }
+  const wxs = wxml.match(/<wxs module="(\w+)">([\s\S]*?)<\/wxs>/)
+  if (wxs) {
+    expect(wxs[2]).not.toMatch(/\b(?:let|const)\s|\bfor\s*\([^)]*\bin\b|=>|\.{3}|`/)
+    runInNewContext(wxs[2]!, scope)
+  }
+  return runInNewContext(`(${checked.slice(2, -2)})`, {
+    ...data,
+    ...(wxs && { [wxs[1]!]: scope.module.exports }),
+    [block.getAttribute('wx:for-item')!]: runInNewContext(forExpression.slice(2, -2), data)[0]
+  })
 }

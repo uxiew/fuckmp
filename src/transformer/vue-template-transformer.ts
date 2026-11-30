@@ -12,6 +12,7 @@ import { transformVueTemplateFallbackString } from './vue-template-node-utils.js
 import { nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { transformVueTemplateASTNode } from './vue-template-transformer-utils.js'
 import { resolveUiTag } from './ui/registry.js'
+import { renderCheckboxSelectionWxs } from './ui/group-selection.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -62,6 +63,7 @@ export class VueTemplateTransformer {
       if (compiledTemplate.ast) {
         context.templateWxsModules = collectWxsModules(compiledTemplate.ast)
         result.wxml = transformVueTemplateASTNode(compiledTemplate.ast, result, context)
+        if (result.uiCheckboxModule) result.wxml = renderCheckboxSelectionWxs(result.uiCheckboxModule) + result.wxml
       } else {
         // 如果没有 AST，回退到字符串处理
         logger.warn(`无法获取 AST，使用字符串处理: ${context.filename}`)

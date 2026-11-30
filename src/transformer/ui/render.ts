@@ -3,13 +3,14 @@ import { resolve } from 'node:path'
 import type { VueTemplateElement, VueTemplateNode, VueTemplateProp } from '@/parser/vue-template-ast.js'
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '../template-transformer.js'
-import { extractVueTemplateExpression, isVueTemplateSelfClosingTag, transformVueTemplateTagName } from '../vue-template-node-utils.js'
+import { extractVueTemplateExpression, extractWxmlTemplateExpression, isVueTemplateSelfClosingTag, transformVueTemplateTagName } from '../vue-template-node-utils.js'
 import type { InlineUiComponent, UiMapping, UiNode, UiProp, UiSpacingPair, UiValue } from './contract.js'
 import { resolveUiTag } from './registry.js'
+import { selectionChecked, type UiSelection } from './group-selection.js'
 
 type Value = { literal: UiValue | UiSpacingPair } | { expression: string }
 type Position = Pick<VueTemplateProp, 'loc'> | VueTemplateElement
-type RenderChild = (node: VueTemplateNode) => string
+type RenderChild = (node: VueTemplateNode, selection: UiSelection | null) => string
 export interface UiRootAttributes {
   className: string
   dynamicClass: string
@@ -26,7 +27,8 @@ export function renderUiElement(
   result: TemplateTransformResult,
   renderChild: RenderChild,
   renderRootAttrs: (props: VueTemplateProp[], tag: string, attrs: UiRootAttributes, events?: Readonly<Record<string, string>>) => string,
-  renderNative: (tag: string, events?: Readonly<Record<string, string>>) => string
+  renderNative: (tag: string, events?: Readonly<Record<string, string>>) => string,
+  selection: UiSelection | null
 ): string | undefined {
   const ui = resolveUiTag(node.tag, context)
   if (ui === undefined) return
@@ -36,7 +38,7 @@ export function renderUiElement(
   }
   if (ui.kind === 'inline') {
     if (ui.wxss) (result.uiStyles ??= new Set()).add(ui.wxss)
-    return renderInlineUi(ui, node, context, result, renderChild, renderRootAttrs)
+    return renderInlineUi(ui, node, context, result, renderChild, renderRootAttrs, selection)
   }
   if (!context.uiInputRoot || [...context.components.keys()].some(name => transformVueTemplateTagName(name) === ui.tag)) {
     warnUi(result, node, `无法注册 <${node.tag}>：缺少输入目录或原生标签 ${ui.tag} 已被使用`)
@@ -49,7 +51,7 @@ export function renderUiElement(
     ...ui,
     kind: 'inline',
     root: { ...ui.root, tag: ui.tag, children: (ui.slots ?? ['default']).map(slot => ({ slot })) }
-  }, node, context, result, renderChild, renderRootAttrs, true)
+  }, node, context, result, renderChild, renderRootAttrs, null, true)
 }
 
 function renderInlineUi(
@@ -59,6 +61,7 @@ function renderInlineUi(
   result: TemplateTransformResult,
   renderChild: RenderChild,
   renderAttrs: Parameters<typeof renderUiElement>[4],
+  selection: UiSelection | null,
   nativeSlots = false
 ): string {
   const rules = definition.props ?? {}
@@ -66,8 +69,8 @@ function renderInlineUi(
   const rest: VueTemplateProp[] = []
   const routedNames = new Set(childEventNames(definition.root))
   const routedEvents = new Map<string, VueTemplateProp>()
-  const hasModel = !!definition.events?.['update:modelValue'] &&
-    element.props.some(prop => prop.type === 7 && prop.name === 'model' && !prop.arg)
+  const model = definition.events?.['update:modelValue'] &&
+    element.props.find(prop => prop.type === 7 && prop.name === 'model' && !prop.arg)
   for (const prop of element.props) {
     if (prop.type === 7 && prop.name === 'on' && prop.arg?.type === 4 &&
         prop.arg.isStatic && routedNames.has(prop.arg.content)) {
@@ -86,13 +89,28 @@ function renderInlineUi(
       rest.push(prop)
       continue
     }
-    if (name === 'modelValue' && hasModel) continue
+    if (name === 'modelValue' && model) continue
     const value = readProp(prop, rule, context)
     if (value) bindings.set(name, value)
     else warnUi(result, prop, `<${element.tag}> 的 ${key} 不支持该属性值`)
   }
   for (const [name, rule] of Object.entries(rules)) {
     if (!bindings.has(name) && rule.default !== undefined) bindings.set(name, { literal: rule.default })
+  }
+  const groupTag = definition.root.tag
+  const groupControl = groupTag === 'checkbox-group' ? 'checkbox' : groupTag === 'radio-group' ? 'radio' : null
+  const bound = bindings.get('modelValue')
+  const groupValue = !groupControl ? undefined : model && model.type === 7
+    ? extractWxmlTemplateExpression(model.exp, context)
+    : bound && ('expression' in bound ? bound.expression : JSON.stringify(bound.literal))
+  const alias = `__fmpUiSelected${element.loc.start.offset}`
+  const childSelection: UiSelection | null = groupControl
+    ? (groupValue && groupValue !== 'null' ? { control: groupControl, expression: alias } : null)
+    : selection
+  if (selection && groupTag === selection.control) {
+    const value = bindings.get('value')
+    const expression = value && 'expression' in value ? value.expression : JSON.stringify(value?.literal ?? '')
+    bindings.set('checked', { expression: selectionChecked(selection, expression, result, context) })
   }
   const slots = new Map<string, VueTemplateNode[]>()
   const accepted = new Set(slotNames(definition.root))
@@ -178,15 +196,18 @@ function renderInlineUi(
       if (!('slot' in child)) return render(child)
       let wxml = renderedSlots.get(child.slot)
       if (wxml === undefined) {
-        wxml = (slots.get(child.slot) ?? []).map(renderChild).join('')
+        wxml = (slots.get(child.slot) ?? []).map(value => renderChild(value, childSelection)).join('')
         renderedSlots.set(child.slot, wxml)
       }
       return nativeSlots && child.slot !== 'default' && wxml
         ? `<view slot="${child.slot}">${wxml}</view>`
         : wxml
     }).join('')
-    return isVueTemplateSelfClosingTag(node.tag, children)
-      ? `<${node.tag}${attrs} />` : `<${node.tag}${attrs}>${children}</${node.tag}>`
+    const content = root && groupControl && groupValue && children.includes(alias)
+      ? `<block wx:for="${mustache(`[${groupValue}]`)}" wx:for-item="${alias}" wx:for-index="${alias}Index">${children}</block>`
+      : children
+    return isVueTemplateSelfClosingTag(node.tag, content)
+      ? `<${node.tag}${attrs} />` : `<${node.tag}${attrs}>${content}</${node.tag}>`
   }
 }
 
@@ -294,7 +315,7 @@ function renderStyle(map: Extract<UiMapping, { to: 'style' }>, value: Value, rul
       const size = value.literal
       const numeric = typeof size === 'number' ? size : typeof size === 'string' ? rule.presets[size]?.[axis] :
         typeof size === 'object' ? size[axis] : undefined
-      return numeric === undefined ? undefined : `${numeric * multiply / divide}${unit}`
+      return typeof numeric !== 'number' ? undefined : `${numeric * multiply / divide}${unit}`
     }
     const source = value.expression
     const numeric = Object.entries(rule.presets).reduceRight((fallback, [name, spacing]) =>

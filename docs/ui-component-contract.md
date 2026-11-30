@@ -26,7 +26,7 @@ import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
 - `root` 是一个无条件原生根。用 `children` 描述结构，用 `{ slot: 'default' }` 接收默认内容；用 `{ slot: 'heading' }` 接收 `<template #heading>` 等已声明的静态内容。内联投影不创建真正的 `slot`；不支持插槽作用域、动态命名或投影入口上的条件/循环。把 `v-if/v-for` 写到插槽内容里。
 - `props` 描述类型、默认值、静态枚举/范围。平台支持静态属性和简单的 `:prop` 字面量、变量、点号或简单下标读取（包括循环别名）。`length` 接受非负数或带单位的 CSS 长度（也接受 `auto`）；`spacing` 接受非负数、预设名或用 `:prop="[水平, 垂直]"` 传入的非负数字对。函数调用、复杂表达式、动态键和对象展开不参与映射，给出文件/行号告警，使用声明默认值或省略。动态值的类型、枚举及范围由调用方保证。
 - 节点 `map` 用 `to: 'attr'` 改名/传值（保留布尔类型）、`to: 'class'` 按声明的有限值表选类、`to: 'style'` 设置单个样式值或计算数值样式。数值可指定 `multiply/divide/unit`；间距可指定 `axis: 0` 取水平、`axis: 1` 取垂直，并可用 `fallbackProp` 指定未提供时读取的属性。`text` 把指定 prop 作为纯文本写入节点，不解析标记。`when` 按 prop 真值控制节点，`whenSlot` 按静态插槽是否提供控制节点；静态分支在编译时裁掉。自带根 `class/style` 与用户绑定合并；不得为同一属性重复写静态值与映射值。
-- `events` 把公共事件名映射到根节点的原生事件名，如 `{ click: 'tap' }`。在内联子节点声明 `events` 可把静态事件名绑定到对应子节点而非根；动态分支只由当前渲染的原生节点接收事件。外层条件、循环、修饰符、事件处理和原生 `v-model` 走已有 WXML/JS 生成链；内联本身不增加 JS/WXS，也不生成注册项。若调用者用了原生表单等功能，依然会生成这些功能通常需要的代码。
+- `events` 把公共事件名映射到根节点的原生事件名，如 `{ click: 'tap' }`。在内联子节点声明 `events` 可把静态事件名绑定到对应子节点而非根；动态分支只由当前渲染的原生节点接收事件。外层条件、循环、修饰符、事件处理和原生 `v-model` 走已有 WXML/JS 生成链；纯布局和展示的内联展开不增加 JS/WXS，内联组件不生成注册项。原生表单按需生成模型写回及模板辅助代码。
 - 本组件的 `wxss` 写原生 WXSS，使用 `fmp-ui-*` 命名，只输出到实际使用本组件的页面/组件中，每个 SFC 去重。用户样式跟在库样式之后。公共主题常量在编译时展开；库不要依赖 Vue 主题对象或全局注入。
 
 ### 原生组件（只用于必要的状态/生命周期）
@@ -57,7 +57,7 @@ import { GridRow, GridCol, Icon as MediaIcon } from 'fuckmp/ui'
 | Textarea | `textarea`；`modelValue` → `value`，`placeholder`、`maxlength`、`disabled` 为原生属性。原生多行输入只支持文本，不支持密码遮盖或其他键盘类型；需要密码遮盖时使用 `Input`。 |
 | Switch | `switch`；`modelValue` → `checked`，`disabled`、`color` 透传。 |
 | Checkbox / Radio | `checkbox` / `radio`；`value`、`checked`、`disabled`、`color` 透传。 |
-| CheckboxGroup / RadioGroup | `checkbox-group` / `radio-group`；保留默认内容，`modelValue` 对应原生模型绑定的 `value`，类型分别为字符串数组和单个字符串。与原生控件相同，初始选中及程序化修改选中状态通过子项的 `checked` 控制，可用从模型派生的计算属性绑定。 |
+| CheckboxGroup / RadioGroup | `checkbox-group` / `radio-group`；保留默认内容，模型分别为字符串数组和单个字符串。通过 `v-model` 或 `modelValue` 绑定时，组内编译可见的 Checkbox / Radio 根据模型自动设置 `checked`，包括初始渲染和程序化更新；无需单独绑定。复选组按需生成 WXS 成员检查，单选组直接使用 WXML 比较。独立子项仍可自行绑定 `checked`。 |
 
 Input 和 Textarea 透传 `input`、`confirm`、`focus`、`blur` 原生事件，`update:modelValue` 收到 input 的 `event.detail.value`。Switch 和两个组组件从原生 change 的 `event.detail.value` 读取模型值（分别为布尔值、字符串数组、字符串）。`v-model`（包括循环项）复用同标签的原生写回逻辑；模型写回和显式监听可共用原生事件绑定。
 

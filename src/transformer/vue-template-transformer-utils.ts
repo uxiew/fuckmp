@@ -14,6 +14,7 @@ import {
   isVueTemplateSelfClosingTag,
   mapVueTemplateEventName,
   resolveVueTemplateForKeyExpression,
+  resolveStaticSlotTemplateName,
   transformVueTemplateClassBinding,
   transformVueTemplateEventHandler,
   transformVueTemplateInterpolationNode,
@@ -27,11 +28,12 @@ import { isCustomComponentTag, nativeChangeModelTags } from './vue-template-node
 import { validateWxmlExpression } from './wxml-expression-utils.js'
 import { renderUiElement, type UiRootAttributes } from './ui/render.js'
 import { collectInlineUiEvents } from './ui/events.js'
+import type { UiSelection } from './ui/group-selection.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
  */
-export type VueTemplateChildRenderer = (node: VueTemplateNode) => string
+export type VueTemplateChildRenderer = (node: VueTemplateNode, selection?: UiSelection | null) => string
 
 /**
  * 转换 Vue template AST 节点。
@@ -40,10 +42,11 @@ export function transformVueTemplateASTNode(
   node: VueTemplateNode,
   result: TemplateTransformResult,
   context: TransformContext,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  selection: UiSelection | null = null
 ): string {
   if (!node) return ''
-  const renderChild = (child: VueTemplateNode) => transformVueTemplateASTNode(child, result, context, loops)
+  const renderChild: VueTemplateChildRenderer = (child, scope = selection) => transformVueTemplateASTNode(child, result, context, loops, scope)
 
   switch (node.type) {
     case 1: // ELEMENT
@@ -52,7 +55,7 @@ export function transformVueTemplateASTNode(
         result,
         context,
         renderChild,
-        loops
+        loops, selection
       )
     case 2: // TEXT
       return transformVueTemplateTextNode(node)
@@ -87,14 +90,14 @@ export function transformVueTemplateASTNode(
       return transformVueTemplateForNode(
         node,
         context,
-        child => transformVueTemplateASTNode(child, result, context, nestedLoops)
+        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection)
       )
     }
     case 3: // COMMENT
       return ''
     case 0: // ROOT
     case 10: // IF_BRANCH
-      return node.children.map(renderChild).join('')
+      return node.children.map(child => renderChild(child)).join('')
     default:
       return ''
   }
@@ -129,7 +132,7 @@ export function transformVueTemplateIfNode(
       output += injectAttributeToOpenTag(childWxml, directive)
     } else {
       output += `<block ${directive}>`
-      output += children.map(renderChild).join('')
+      output += children.map(child => renderChild(child)).join('')
       output += '</block>'
     }
   })
@@ -170,7 +173,7 @@ export function transformVueTemplateForNode(
     return injectAttributeToOpenTag(childWxml, forAttrs)
   }
 
-  const childrenWxml = children.map(renderChild).join('')
+  const childrenWxml = children.map(child => renderChild(child)).join('')
   return `<block ${forAttrs}>${childrenWxml}</block>`
 }
 
@@ -200,18 +203,19 @@ export function transformVueTemplateElementNode(
   result: TemplateTransformResult,
   context: TransformContext,
   renderChild: VueTemplateChildRenderer,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  selection: UiSelection | null = null
 ): string {
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
-    const slotChildren = (node.children || []).map(renderChild).join('')
+    const slotChildren = (node.children || []).map(child => renderChild(child)).join('')
     return staticSlotName === 'default'
       ? slotChildren
       : `<view slot="${staticSlotName}">${slotChildren}</view>`
   }
 
   return renderUiElement(node, context, result, renderChild, (props, tag, attrs, events) =>
-    transformVueTemplateElementProps(props, result, context, tag, loops, attrs, events), renderElement
+    transformVueTemplateElementProps(props, result, context, tag, loops, attrs, events), renderElement, selection
   ) ?? renderElement(node.tag)
 
   function renderElement(sourceTag: string, events?: Readonly<Record<string, string>>): string {
@@ -220,30 +224,12 @@ export function transformVueTemplateElementNode(
     const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
     const children = html?.type === 7 && html.exp
       ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
-      : (node.children || []).map(renderChild).join('')
+      : (node.children || []).map(child => renderChild(child,
+        tagName === 'checkbox-group' || tagName === 'radio-group' ? null : selection)).join('')
     return isVueTemplateSelfClosingTag(tagName, children)
       ? `<${tagName}${attributes} />`
       : `<${tagName}${attributes}>${children}</${tagName}>`
   }
-}
-
-/**
- * 解析 `<template #name>` 静态具名 slot 使用。
- *
- * 仅映射微信原生可等价的静态 named/default slot 内容投递；带 slot props 或动态 slot
- * 名的模板仍交给现有 Native-first 降级记录，不在这里生成伪 runtime。
- */
-function resolveStaticSlotTemplateName(node: VueTemplateElement): string | null {
-  if (node.tag !== 'template') return null
-
-  const slotDirective = (node.props || []).find(prop =>
-    prop.type === 7 && prop.name === 'slot'
-  )
-
-  if (slotDirective?.type !== 7 || slotDirective.exp) return null
-  if (isDynamicDirectiveArgument(slotDirective.arg)) return null
-
-  return getSimpleVueExpression(slotDirective.arg) || 'default'
 }
 
 /**
