@@ -6,7 +6,7 @@
       <text class="demo-section-title">主按钮与状态</text>
       <NSpace :size="10" :vertical="true">
         <NButton type="primary" round @click="onClick" data-demo-source>
-          <template #icon><text>＋ </text></template>添加
+          <template #icon><text>＋</text></template>添加
         </NButton>
         <NButton size="small" disabled>不可点击</NButton>
         <NButton loading>处理中</NButton>

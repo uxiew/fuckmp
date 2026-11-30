@@ -1,5 +1,5 @@
 --- WXML ---
-<view bind:tap="onTap" class="{{'fmp-ui-checkbox' + ' ' + (((isChecked ? 'fmp-ui-checkbox--checked' : '') + ' ' + (isDisabled ? 'fmp-ui-checkbox--disabled' : '')))}}" data-v-SCOPE><text class="fmp-ui-checkbox__indicator" data-v-SCOPE>{{isChecked ? '✓' : '○'}}</text><text wx:if="{{label}}" class="fmp-ui-checkbox__label" data-v-SCOPE>{{label}}</text><slot wx:else></slot></view>
+<view bind:tap="onTap" class="{{'fmp-ui-checkbox' + ' ' + (((isChecked ? 'fmp-ui-checkbox--checked' : '') + ' ' + (isDisabled ? 'fmp-ui-checkbox--disabled' : '')))}}" data-v-SCOPE><view class="fmp-ui-checkbox__indicator" data-v-SCOPE><view wx:if="{{isChecked}}" class="fmp-ui-checkbox__mark" data-v-SCOPE></view></view><text wx:if="{{label}}" class="fmp-ui-checkbox__label" data-v-SCOPE>{{label}}</text><slot wx:else></slot></view>
 
 --- WXSS ---
 .fmp-ui-checkbox[data-v-SCOPE] {
@@ -8,7 +8,29 @@
   gap: 16rpx;
   padding: 12rpx 0;
   color: var(--fmp-ui-text-color, #182032);
-}.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE] { color: var(--fmp-ui-primary-color, #2458c6); }.fmp-ui-checkbox--disabled[data-v-SCOPE] { opacity: .5; }
+}.fmp-ui-checkbox__indicator[data-v-SCOPE] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 32rpx;
+  height: 32rpx;
+  border: 2rpx solid var(--fmp-ui-border-color, #a7b1c2);
+  border-radius: 4rpx;
+  background: var(--fmp-ui-surface, #fff);
+}.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE] {
+  border-color: var(--fmp-ui-primary-color, #2458c6);
+  background: var(--fmp-ui-primary-color, #2458c6);
+}.fmp-ui-checkbox__mark[data-v-SCOPE] {
+  box-sizing: border-box;
+  width: 10rpx;
+  height: 18rpx;
+  margin-top: -4rpx;
+  border: solid var(--fmp-ui-on-primary, #fff);
+  border-width: 0 4rpx 4rpx 0;
+  transform: rotate(45deg);
+}.fmp-ui-checkbox--disabled[data-v-SCOPE] { opacity: .5; }
 
 --- JSON ---
 {

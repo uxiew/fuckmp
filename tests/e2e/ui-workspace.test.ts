@@ -132,6 +132,10 @@ describe('workspace UI compiled from its package exports', () => {
 
     const input = await register('input')
     const field = createWeChatInstance(input.options, { value: 'first' })
+    runWeChatLifecycle(field, 'attached')
+    expect(field.data.focused).toBe(false)
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'focus')
+    expect(field.data.focused).toBe(true)
     const inputPage = await loadWeChatRegistration(output, 'pages/input', 'Page', runtime)
     const consumer = createWeChatInstance(inputPage.options)
     runWeChatLifecycle(consumer, 'onLoad')
@@ -139,6 +143,11 @@ describe('workspace UI compiled from its package exports', () => {
     expect(field.triggerEvent).toHaveBeenLastCalledWith('update:value', 'second')
     dispatchWeChatEvent(consumer, inputPage.wxml, 'n-input', 'update:value', 'second')
     expect(consumer.data.search).toBe('second')
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'blur')
+    expect(field.data.focused).toBe(false)
+    setWeChatProperties(field, { disabled: true })
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'focus')
+    expect(field.data.focused).toBe(false)
 
     const group = await register('checkbox-group')
     const checkbox = await register('checkbox')
@@ -211,5 +220,12 @@ import NSpace from 'fuckmp-ui/space'
     expect(invalid.errors).toEqual([expect.objectContaining({
       message: expect.stringContaining('unsupported attribute or slot: unsupported="x"')
     })])
+  })
+
+  it('keeps Space demo labels on one line without disabling wrapping in Space', async () => {
+    expect(await read('app.wxss')).toMatch(/\.demo-tile\s*\{[^}]*flex-shrink:\s*0;\s*white-space:\s*nowrap;/)
+    const space = await read('pages/space.wxml')
+    expect(space).toContain('flex-wrap: wrap; width: 140px')
+    expect(space).toContain('flex-wrap: nowrap; width: 140px')
   })
 })

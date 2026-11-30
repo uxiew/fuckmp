@@ -48,14 +48,11 @@ async function main(): Promise<void> {
 
   // 错误处理
   program.exitOverride((err) => {
-    if (err.code === 'commander.help') {
+    if (err.code === 'commander.help' || err.code === 'commander.helpDisplayed' || err.code === 'commander.version') {
       process.exit(0)
-    } else if (err.code === 'commander.version') {
-      process.exit(0)
-    } else {
-      logger.error('命令执行失败', err)
-      process.exit(1)
     }
+    logger.error('命令执行失败', err)
+    process.exit(1)
   })
 
   // 解析命令行参数

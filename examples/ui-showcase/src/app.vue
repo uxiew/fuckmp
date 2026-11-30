@@ -11,5 +11,5 @@ page { background: #eef3ff; color: #182032; }
 .demo-result { display: block; margin-top: 12px; color: #374e82; }
 .demo-link { display: block; padding: 10px 0; color: #2458c6; }
 .demo-code { display: block; font-family: monospace; font-size: 13px; line-height: 1.6; color: #253759; }
-.demo-tile { padding: 4px 10px; border-radius: 6px; background: #e6eeff; }
+.demo-tile { flex-shrink: 0; white-space: nowrap; padding: 4px 10px; border-radius: 6px; background: #e6eeff; }
 </style>

@@ -51,6 +51,13 @@ module.exports = { classes: classes };
 
 --- WXSS ---
 .fmp-ui-button[data-v-SCOPE] {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  -moz-column-gap: 12rpx;
+       column-gap: 12rpx;
+  white-space: nowrap;
   margin: 0;
   padding: 0 28rpx;
   border-radius: var(--fmp-ui-radius, 16rpx);
