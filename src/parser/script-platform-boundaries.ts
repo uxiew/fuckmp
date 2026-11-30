@@ -77,7 +77,10 @@ export function lowerPlatformBoundaries(ast: t.File, filename: string): Composit
 function routeUrl(arg: t.Node | undefined): t.Expression | undefined {
   const absolutePath = (node: t.Node | undefined): node is t.StringLiteral =>
     t.isStringLiteral(node) && /^\/(?!\/)/.test(node.value)
-  let path: t.Expression | undefined = absolutePath(arg) ? arg : undefined
+  const absoluteTemplate = (node: t.Node | undefined): node is t.TemplateLiteral =>
+    t.isTemplateLiteral(node) && /^\/(?!\/)/.test(node.quasis[0]?.value.cooked ?? '')
+  if (absolutePath(arg) || absoluteTemplate(arg)) return arg
+  let path: t.Expression | undefined
   let query: t.Expression | undefined
   for (const prop of t.isObjectExpression(arg) ? arg.properties : []) {
     if (!t.isObjectProperty(prop) || prop.computed || !t.isExpression(prop.value)) return
@@ -87,15 +90,22 @@ function routeUrl(arg: t.Node | undefined): t.Expression | undefined {
     else return
   }
   if (!path) return
-  if (!query && t.isStringLiteral(path) && !path.value.split('#')[0]?.includes('?')) return path
+  if (!query) return path
   return t.callExpression(parseExpression(`(path, query) => {
     const hashIndex = path.indexOf('#');
     const base = hashIndex < 0 ? path : path.slice(0, hashIndex);
     const hash = hashIndex < 0 ? '' : path.slice(hashIndex);
     const queryIndex = base.indexOf('?');
+    const queryEntries = Object.entries(query ?? {}).filter(([, value]) => value !== undefined);
+    const encodePair = ([key, value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value);
+    if (!queryEntries.some(([, value]) => value === null || Array.isArray(value))) {
+      if (!queryEntries.length) return path;
+      const separator = queryIndex < 0 ? '?' : /[?&]$/.test(base) ? '' : '&';
+      return base + separator + queryEntries.map(encodePair).join('&') + hash;
+    }
     const entries = Object.create(null);
     const decode = value => {
-      const text = value.replace(/\\+/g, ' ');
+      const text = value.replace(/[+]/g, ' ');
       try { return decodeURIComponent(text); } catch { return text; }
     };
     if (queryIndex >= 0) {
@@ -115,8 +125,9 @@ function routeUrl(arg: t.Node | undefined): t.Expression | undefined {
         ? value.filter(item => item !== undefined).map(scalar)
         : scalar(value);
     }
-    if (!Object.keys(entries).length) return (queryIndex < 0 ? base : base.slice(0, queryIndex)) + hash;
+    const plain = Object.entries(entries).filter(([key, value]) =>
+      key !== '__fmpRouteQuery' && value !== null && !Array.isArray(value));
     return (queryIndex < 0 ? base : base.slice(0, queryIndex)) +
-      '?__fmpRouteQuery=' + encodeURIComponent(JSON.stringify(entries)) + hash;
-  }`), query ? [path, query] : [path])
+      '?' + [...plain.map(encodePair), '__fmpRouteQuery=' + encodeURIComponent(JSON.stringify(entries))].join('&') + hash;
+  }`), [path, query])
 }

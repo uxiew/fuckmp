@@ -6,7 +6,7 @@ import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/i
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { refreshNativeAttrs } from './compiler-native-attrs.js'
-import { refreshDeepStyles } from './compiler-deep-styles.js'
+import { collectDeepStyles, refreshDeepStyles } from './compiler-deep-styles.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
@@ -199,9 +199,7 @@ export class Vue3MiniprogramCompiler {
         context,
         generateResult,
         ...(results.template && { template: results.template }),
-        deepStyleLines: parseResult.descriptor.styles.flatMap(style => style.scoped
-          ? [...style.content.matchAll(/:deep\s*\(/g)].map(match =>
-            style.loc.start.line + style.content.slice(0, match.index).split('\n').length - 1) : []),
+        deepStyles: collectDeepStyles(parseResult.descriptor.styles, results.styles.slice(results.template?.uiStyles?.size ?? 0)),
         ...('wxml' in generateResult && {
           renderedWxml: {
             content: generateResult.wxml,

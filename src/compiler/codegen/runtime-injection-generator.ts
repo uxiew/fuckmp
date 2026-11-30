@@ -154,11 +154,14 @@ ${hasNativeWatchers ? nativeWatcherRuntime : ''}
  * 创建页面
  */
 function decodeRouteQuery(options) {
-  if (typeof options?.__fmpRouteQuery !== 'string' || Object.keys(options).length !== 1) return options;
+  if (typeof options?.__fmpRouteQuery !== 'string') return options;
   for (const decode of [value => value, decodeURIComponent]) {
     try {
       const query = JSON.parse(decode(options.__fmpRouteQuery));
-      if (query && typeof query === 'object' && !Array.isArray(query)) return query;
+      if (query && typeof query === 'object' && !Array.isArray(query)) {
+        const { __fmpRouteQuery: _envelope, ...extra } = options;
+        return { ...extra, ...query };
+      }
     } catch {}
   }
   return options;
@@ -170,7 +173,7 @@ function createPage(pageConfig) {
   ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
   const originalOnLoad = pageConfig.onLoad || function() {};
   pageConfig.onLoad = function(...args) {
-    if (args.length) args[0] = decodeRouteQuery(args[0]);
+    if (args.length) this.options = args[0] = decodeRouteQuery(args[0]);
     initializeNativeData(this);
     initializeSetupVariables(this, setup);
     this._fmpPrimeInject?.();

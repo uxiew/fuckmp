@@ -135,6 +135,9 @@ const received = ref({})
 onLoad(options => { received.value = options })
 const go = () => navigate('/pages/index?from=start&repeat=x&repeat=y', { q: 'one & two 百%20+', tags: ['a', 'b'], bare: null, omit: undefined })
 const navigate = (path, query) => router.push({ path, query })
+const visitString = () => router.push('/pages/native?id=1&name=%E4%B8%AD')
+const visitTemplate = id => router.push(\`/pages/native?id=\${id}\`)
+const visitScalar = () => router.push({ path: '/pages/native', query: { id: 1, name: '中 文', flag: false } })
 async function replace() {
   await router.replace('/pages/index')
   return 'done'
@@ -149,14 +152,27 @@ async function replace() {
   const instance = createWeChatInstance(options)
   dispatchWeChatEvent(instance, wxml, 'button', 'tap')
   const url = navigateTo.mock.calls[0]?.[0]?.url
-  expect(url).toMatch(/^\/pages\/index\?__fmpRouteQuery=/)
-  const envelope = url.split('=')[1]
+  expect(url).toMatch(/^\/pages\/index\?from=start&q=one%20%26%20two%20%E7%99%BE%2520%2B&__fmpRouteQuery=/)
+  const envelope = url.split('__fmpRouteQuery=')[1]
   for (const value of [envelope, decodeURIComponent(envelope)]) {
-    runWeChatLifecycle(instance, 'onLoad', { __fmpRouteQuery: value })
+    runWeChatLifecycle(instance, 'onLoad', { __fmpRouteQuery: value, scene: 'share' })
     expect(instance.data.received).toEqual({
-      from: 'start', repeat: ['x', 'y'], q: 'one & two 百%20+', tags: ['a', 'b'], bare: null
+      from: 'start', repeat: ['x', 'y'], q: 'one & two 百%20+', tags: ['a', 'b'], bare: null, scene: 'share'
     })
+    expect(instance.options).toEqual(instance.data.received)
   }
+  const nativeOptions = { id: '9', from: 'share' }
+  runWeChatLifecycle(instance, 'onLoad', nativeOptions)
+  expect(instance.data.received).toEqual(nativeOptions)
+  expect(instance.options).toBe(nativeOptions)
+  instance.visitString()
+  instance.visitTemplate(7)
+  instance.visitScalar()
+  expect(navigateTo.mock.calls.slice(1).map(([options]) => options.url)).toEqual([
+    '/pages/native?id=1&name=%E4%B8%AD',
+    '/pages/native?id=7',
+    '/pages/native?id=1&name=%E4%B8%AD%20%E6%96%87&flag=false'
+  ])
   let finished = false
   const pending = instance.replace().then(() => { finished = true })
   await Promise.resolve()

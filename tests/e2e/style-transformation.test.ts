@@ -99,15 +99,20 @@ const tone = ref('#1e58b2')
 
   it('opens compiler-owned children to scoped deep styles, leaving unrelated children isolated', async () => {
     const files = {
-      'pages/index.vue': `<template><view><Local /><NativeCard /></view></template>
+      'pages/index.vue': `<template><view><view class="target"><Local /><Other /><NativeCard /></view><Outside /></view></template>
 <script setup>
 import Local from '../components/Local.vue'
+import Other from '../components/Other.vue'
+import Outside from '../components/Outside.vue'
 </script>
 <style scoped>
-:deep(.inner) { color: green; }
+.target :deep(.inner) { color: green; }
 </style>`,
-      'components/Local.vue': '<template><text class="inner">Child</text></template>',
+      'components/Local.vue': `<script setup>import Nested from './Nested.vue'</script>
+<template><view><text class="inner">Child</text><Nested /></view></template>`,
       'components/Other.vue': '<template><text>Unrelated</text></template>',
+      'components/Outside.vue': '<template><text class="inner">Outside the anchor</text></template>',
+      'components/Nested.vue': '<template><text class="inner">Grandchild</text></template>',
       'components/NativeCard.js': 'Component({})',
       'components/NativeCard.wxml': '<view />'
     }
@@ -122,8 +127,10 @@ import Local from '../components/Local.vue'
     expect(result.errors).toEqual([])
     expect(JSON.parse(await readTestFile('deep-probe-out/components/Local.json')).styleIsolation).toBe('apply-shared')
     expect(JSON.parse(await readTestFile('deep-probe-out/components/Other.json')).styleIsolation).toBe('isolated')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Outside.json')).styleIsolation).toBe('isolated')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Nested.json')).styleIsolation).toBe('isolated')
     expect(result.warnings).toContainEqual(expect.objectContaining({
-      file: join(input, 'pages/index.vue'), line: 6, message: expect.stringMatching(/:deep\(\).*native-card/)
+      file: join(input, 'pages/index.vue'), line: 8, message: expect.stringMatching(/:deep\(\).*native-card/)
     }))
   })
 
