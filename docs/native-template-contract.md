@@ -2,6 +2,8 @@
 
 以下以默认 Vue AST 编译链路为准。小程序端不加载 Vue renderer、DOM 模拟层或通用模板运行时。
 
+WXML 表达式和实体、WXS 与 WXSS 的实测例子见[微信原生行为与最小复现](acceptance/wechat-native-gotchas.md#wxmlwxswxss)。
+
 | Vue 写法 | 产物和支持边界 |
 | --- | --- |
 | 插值、静态属性、静态参数的 v-bind | WXML 文本及 Mustache 属性；部分 HTML 标签/属性映射到微信原生（如 a/href → navigator/url）。括号参数若是合法属性名或事件名的字符串字面量，按静态参数处理；真正动态的属性名、事件名、模型名及无参数绑定/监听对象明确降级并省略。 |

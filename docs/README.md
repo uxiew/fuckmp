@@ -19,6 +19,8 @@ FuckMP 是面向微信小程序的 Vue 3 SFC 编译器。它把页面和组件�
 | 文档 | 内容 |
 | --- | --- |
 | [自动化测试与验收](automation.md) | 单测、原生产物验收、DevTools 和 npm 打包的可选检查。 |
+| [微信开发者工具验收](acceptance/devtools-acceptance.md) | 原样产物的模拟器复跑、UI / Vue 3 DX 验收及报告格式。 |
+| [微信原生行为与最小复现](acceptance/wechat-native-gotchas.md) | 模拟器和原生编译器中的边界、对照及复现。 |
 | [UI 组件开发指南](../packages/ui/docs/authoring.md) | 维护独立的 `fuckmp-ui` 包并构建展示页。 |
 | [编译器内置 UI 契约](ui-component-contract.md) | 维护编译器内的虚拟入口 `fuckmp/ui`；不是独立 UI 包文档。 |
 | [模板编译契约](native-template-contract.md) | Vue 模板到 WXML 的映射、诊断及编译阶段接口。 |

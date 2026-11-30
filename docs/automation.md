@@ -56,6 +56,8 @@ fuckmp build --input examples/real-miniprogram --output test-output/real-minipro
 
 ## 微信开发者工具集成
 
+自动化冒烟只检查打开流程；逐项 UI、交互与原样产物复验见[微信开发者工具验收](acceptance/devtools-acceptance.md)。
+
 ### 自动化冒烟测试
 
 默认安全跳过 GUI 调用，可安全纳入本地检查：
