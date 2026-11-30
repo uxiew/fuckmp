@@ -14,22 +14,29 @@ import {
   isVueTemplateSelfClosingTag,
   mapVueTemplateEventName,
   resolveVueTemplateForKeyExpression,
+  resolveStaticSlotTemplateName,
   transformVueTemplateClassBinding,
   transformVueTemplateEventHandler,
   transformVueTemplateInterpolationNode,
   transformVueTemplateTextNode,
   transformVueTemplateTagName,
   transformVueTemplateVModel,
+  renderUiModelValue,
   renderVueTemplateModelValue
 } from './vue-template-node-utils.js'
 import { createModelLoop, isLoopAlias, resolveIndexedModel, type ModelLoop } from './vue-template-model-path.js'
 import { isCustomComponentTag, nativeChangeModelTags } from './vue-template-node-basic-utils.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
+import { renderUiElement, type UiRootAttributes } from './ui/render.js'
+import { collectInlineUiEvents, resolveUiEventKey } from './ui/events.js'
+import type { UiSelection } from './ui/group-selection.js'
+import { applyUiItemClass } from './ui/item-class.js'
+import { renderLiteralWxmlText } from './wxml-literals.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
  */
-export type VueTemplateChildRenderer = (node: VueTemplateNode) => string
+export type VueTemplateChildRenderer = (node: VueTemplateNode, selection?: UiSelection | null, itemClass?: string) => string
 
 /**
  * 转换 Vue template AST 节点。
@@ -38,45 +45,44 @@ export function transformVueTemplateASTNode(
   node: VueTemplateNode,
   result: TemplateTransformResult,
   context: TransformContext,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  selection: UiSelection | null = null, itemClass?: string
 ): string {
   if (!node) return ''
-  const renderChild = (child: VueTemplateNode) => transformVueTemplateASTNode(child, result, context, loops)
+  const renderChild: VueTemplateChildRenderer = (child, scope = selection, item) => transformVueTemplateASTNode(child, result, context, loops, scope, item)
+  const renderItem = (child: VueTemplateNode) => renderChild(child, selection, itemClass)
 
   switch (node.type) {
     case 1: // ELEMENT
-      return transformVueTemplateElementNode(
-        node,
-        result,
-        context,
-        renderChild,
-        loops
-      )
+      if (itemClass && node.tag === 'block') {
+        return transformVueTemplateElementNode(node, result, context, renderItem, loops, selection)
+      }
+      return applyUiItemClass(transformVueTemplateElementNode(node, result, context, renderChild, loops, selection), itemClass)
     case 2: // TEXT
-      return transformVueTemplateTextNode(node)
+      return applyUiItemClass(renderLiteralWxmlText(transformVueTemplateTextNode(node), result, context), itemClass)
     case 5: // INTERPOLATION
-      return transformVueTemplateInterpolationNode(node, context)
+      return applyUiItemClass(transformVueTemplateInterpolationNode(node, context), itemClass)
     case 8: // COMPOUND_EXPRESSION - 复合表达式（混合文本+插值）
       if ('children' in node) {
-        return node.children.map(child => {
+        return applyUiItemClass(node.children.map(child => {
           // Vue 编译器用 " + " 字符串表示 JS 拼接，WXML 中不需要
           if (typeof child === 'string') {
             return child === ' + ' ? '' : child
           }
           return typeof child === 'symbol' ? '' : renderChild(child)
-        }).join('')
+        }).join(''), itemClass)
       }
       return ''
     case 12: // TEXT_CALL - compileTemplate 包装的文本节点
       if (node.content) {
-        return renderChild(node.content)
+        return renderItem(node.content)
       }
       return ''
     case 9: // IF
       return transformVueTemplateIfNode(
         node,
         context,
-        renderChild
+        renderItem
       )
     case 11: { // FOR
       const { item, index } = getForAliases(node)
@@ -85,14 +91,14 @@ export function transformVueTemplateASTNode(
       return transformVueTemplateForNode(
         node,
         context,
-        child => transformVueTemplateASTNode(child, result, context, nestedLoops)
+        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection, itemClass)
       )
     }
     case 3: // COMMENT
       return ''
     case 0: // ROOT
     case 10: // IF_BRANCH
-      return node.children.map(renderChild).join('')
+      return node.children.map(renderItem).join('')
     default:
       return ''
   }
@@ -127,7 +133,7 @@ export function transformVueTemplateIfNode(
       output += injectAttributeToOpenTag(childWxml, directive)
     } else {
       output += `<block ${directive}>`
-      output += children.map(renderChild).join('')
+      output += children.map(child => renderChild(child)).join('')
       output += '</block>'
     }
   })
@@ -168,7 +174,7 @@ export function transformVueTemplateForNode(
     return injectAttributeToOpenTag(childWxml, forAttrs)
   }
 
-  const childrenWxml = children.map(renderChild).join('')
+  const childrenWxml = children.map(child => renderChild(child)).join('')
   return `<block ${forAttrs}>${childrenWxml}</block>`
 }
 
@@ -198,47 +204,33 @@ export function transformVueTemplateElementNode(
   result: TemplateTransformResult,
   context: TransformContext,
   renderChild: VueTemplateChildRenderer,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  selection: UiSelection | null = null
 ): string {
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
-    const slotChildren = (node.children || []).map(renderChild).join('')
+    const slotChildren = (node.children || []).map(child => renderChild(child)).join('')
     return staticSlotName === 'default'
       ? slotChildren
       : `<view slot="${staticSlotName}">${slotChildren}</view>`
   }
 
-  const tagName = transformVueTemplateTagName(node.tag)
-  const attributes = transformVueTemplateElementProps(node.props || [], result, context, node.tag, loops)
-  const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
-  const children = html?.type === 7 && html.exp
-    ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
-    : (node.children || []).map(renderChild).join('')
+  return renderUiElement(node, context, result, renderChild, (props, tag, attrs, events) =>
+    transformVueTemplateElementProps(props, result, context, tag, loops, attrs, events), renderElement, selection
+  ) ?? renderElement(node.tag)
 
-  if (isVueTemplateSelfClosingTag(tagName, children)) {
-    return `<${tagName}${attributes} />`
+  function renderElement(sourceTag: string, events?: Readonly<Record<string, string>>): string {
+    const tagName = transformVueTemplateTagName(sourceTag)
+    const attributes = transformVueTemplateElementProps(node.props || [], result, context, sourceTag, loops, undefined, events)
+    const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
+    const children = html?.type === 7 && html.exp
+      ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
+      : (node.children || []).map(child => renderChild(child,
+        tagName === 'checkbox-group' || tagName === 'radio-group' ? null : selection)).join('')
+    return isVueTemplateSelfClosingTag(tagName, children)
+      ? `<${tagName}${attributes} />`
+      : `<${tagName}${attributes}>${children}</${tagName}>`
   }
-
-  return `<${tagName}${attributes}>${children}</${tagName}>`
-}
-
-/**
- * 解析 `<template #name>` 静态具名 slot 使用。
- *
- * 仅映射微信原生可等价的静态 named/default slot 内容投递；带 slot props 或动态 slot
- * 名的模板仍交给现有 Native-first 降级记录，不在这里生成伪 runtime。
- */
-function resolveStaticSlotTemplateName(node: VueTemplateElement): string | null {
-  if (node.tag !== 'template') return null
-
-  const slotDirective = (node.props || []).find(prop =>
-    prop.type === 7 && prop.name === 'slot'
-  )
-
-  if (slotDirective?.type !== 7 || slotDirective.exp) return null
-  if (isDynamicDirectiveArgument(slotDirective.arg)) return null
-
-  return getSimpleVueExpression(slotDirective.arg) || 'default'
 }
 
 /**
@@ -249,13 +241,16 @@ export function transformVueTemplateElementProps(
   result: TemplateTransformResult,
   context: TransformContext,
   tagName?: string,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  uiAttrs?: UiRootAttributes,
+  eventMap?: Readonly<Record<string, string>>
 ): string {
   const attrs: string[] = []
   let staticClass = ''
   let dynamicClass = ''
   let staticStyle = ''
   let dynamicStyle = ''
+  const uiEvents = uiAttrs && (uiAttrs.modelWrite || eventMap && !isCustomComponentTag(tagName)) ? collectInlineUiEvents() : undefined
 
   props.forEach(prop => {
     if (prop.type === 6) {
@@ -287,7 +282,13 @@ export function transformVueTemplateElementProps(
         return
       }
 
-      const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops)
+      const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops, eventMap, uiAttrs?.modelWrite)
+      if (uiEvents && transformed && (prop.name === 'on' || prop.name === 'model')) {
+        const detailValue = prop.name === 'on' && resolveUiEventKey(eventMap, resolveStaticDirectiveArgument(prop.arg) ?? '') === 'update:modelValue' &&
+          !!eventMap?.['update:modelValue']
+        attrs.push(...uiEvents.add(Array.isArray(transformed) ? transformed : [transformed], prop.name === 'model', detailValue))
+        return
+      }
       if (Array.isArray(transformed)) {
         attrs.push(...transformed)
       } else if (transformed) {
@@ -295,16 +296,22 @@ export function transformVueTemplateElementProps(
       }
     }
   })
+  if (uiEvents) attrs.push(...uiEvents.render(result, context))
 
-  if (staticClass || dynamicClass) {
+  if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
+  if (uiAttrs?.dynamicClass) {
+    const staticAndUser = transformVueTemplateClassBinding(staticClass, dynamicClass)
+    const uiClass = `{{${escapeAttributeExpression(uiAttrs.dynamicClass)}}}`
+    attrs.push(staticAndUser ? staticAndUser.slice(0, -1) + ` ${uiClass}"` : `class="${uiClass}"`)
+  } else if (staticClass || dynamicClass) {
     const classAttr = transformVueTemplateClassBinding(staticClass, dynamicClass)
     if (classAttr) {
       attrs.push(classAttr)
     }
   }
 
-  if (staticStyle || dynamicStyle) {
-    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, context)
+  if (staticStyle || dynamicStyle || uiAttrs?.style) {
+    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, context, uiAttrs?.style)
     if (style) attrs.push(style)
   }
 
@@ -319,7 +326,9 @@ export function transformVueTemplateDirective(
   result: TemplateTransformResult,
   context: TransformContext,
   tagName?: string,
-  loops: readonly ModelLoop[] = []
+  loops: readonly ModelLoop[] = [],
+  eventMap?: Readonly<Record<string, string>>,
+  write?: UiRootAttributes['modelWrite']
 ): string | string[] | null {
   const name = directive.name
   const arg = resolveStaticDirectiveArgument(directive.arg)
@@ -355,10 +364,11 @@ export function transformVueTemplateDirective(
         recordUnsupportedTemplateFeatures(context, ...unsupported.map((modifier: string) => `v-on.${modifier}`))
         return null
       }
+      const key = resolveUiEventKey(eventMap, arg)
       const handler = extractVueTemplateExpression(directive.exp?.loc?.source ?? directive.exp, context)
       const nativeHandler = resolveNativeEventHandler(handler, context)
       return nativeHandler
-        ? transformVueTemplateEventHandler(mapVueTemplateEventName(arg), nativeHandler, result, modifiers, isCustomComponentTag(tagName))
+        ? transformVueTemplateEventHandler(eventMap && Object.hasOwn(eventMap, key) ? eventMap[key]! : mapVueTemplateEventName(arg), nativeHandler, result, modifiers, isCustomComponentTag(tagName))
         : null
     }
 
@@ -379,27 +389,27 @@ export function transformVueTemplateDirective(
 
     case 'model': {
       const modifiers = (directive.modifiers || []).map(readModifier)
-      const custom = isCustomComponentTag(tagName)
+      const custom = !write && isCustomComponentTag(tagName)
       const textInput = tagName === 'input' || tagName === 'textarea'
-      if (!custom && !textInput && !nativeChangeModelTags.has(tagName ?? '')) {
+      if (!write && !custom && !textInput && !nativeChangeModelTags.has(tagName ?? '')) {
         return warnModel(result, directive, `不支持标签 <${tagName}>`)
       }
       if ((!custom && arg) || modifiers.some(modifier => !['trim', 'number'].includes(modifier) &&
         !(textInput && modifier === 'lazy'))) {
         warnModel(result, directive, '不支持此参数或修饰符')
-        return exp && exp !== 'null' && !arg ? renderVueTemplateModelValue(exp, tagName) : null
+        return exp && exp !== 'null' && !arg ? (write ? renderUiModelValue(exp, write) : renderVueTemplateModelValue(exp, tagName)) : null
       }
       if (custom && arg && !/^[\w-]+$/.test(arg)) return warnModel(result, directive, '不支持此参数')
       const raw = directive.exp?.loc?.source ?? getSimpleVueExpression(directive.exp) ?? ''
       const rawRoot = raw.trim().match(/^[a-zA-Z_$][\w$]*/)?.[0]
       const target = rawRoot && !isLoopAlias(rawRoot, loops) ? resolveModelTarget(exp, context) : undefined
       const indexed = loops.length ? resolveIndexedModel(exp, loops, context) : undefined
-      if (indexed) return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, indexed.target, indexed)
+      if (indexed) return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, indexed.target, indexed, write)
       if (!target) {
         warnModel(result, directive, '目标不是可写的原生数据路径')
-        return exp && exp !== 'null' ? renderVueTemplateModelValue(exp, tagName, arg) : null
+        return exp && exp !== 'null' ? (write ? renderUiModelValue(exp, write) : renderVueTemplateModelValue(exp, tagName, arg)) : null
       }
-      return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, target)
+      return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, target, undefined, write)
     }
 
     case 'html':
@@ -505,8 +515,9 @@ function restoreLegacyWxAttribute(rawSource: string, attrName: string): string |
 /**
  * 合并静态 style 与 Vue `:style` 对象字面量，避免输出 `style="{{{...}}}"`。
  */
-function transformVueTemplateStyleBinding(staticStyle: string, dynamicStyle: string, context: TransformContext): string {
+function transformVueTemplateStyleBinding(staticStyle: string, dynamicStyle: string, context: TransformContext, leadingStyle?: string): string {
   const segments = [
+    leadingStyle ?? '',
     staticStyle.trim(),
     formatDynamicStyleExpression(dynamicStyle, context)
   ].filter(Boolean)

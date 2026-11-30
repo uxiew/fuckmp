@@ -4,8 +4,30 @@
  * 主编译流程只负责阶段编排；页面/组件 JSON 配置合并和组件路径解析集中在这里，
  * 避免 `compiler.ts` 继续堆积配置细节。
  */
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { UserConfig } from '@/config/user-config.js'
+import type { TemplateTransformResult } from '@/transformer/template-transformer.js'
+import type { TransformContext } from '@/types/index.js'
+import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { getRelativePath, isPageComponent, logger, type PathResolver } from '@/utils/index.js'
+
+export function pruneMissingImplicitComponents(
+  result: TemplateTransformResult | undefined, context: TransformContext, inputRoot: string, userConfig: UserConfig
+): void {
+  if (!result?.implicitComponentLines?.size) return
+  const relative = getRelativePath(inputRoot, context.filename).replace(/\.vue$/, '')
+  const config = context.isPage ? userConfig.pages?.[relative] : userConfig.components?.[relative]
+  for (const [tag, line] of result.implicitComponentLines) {
+    const name = toKebabCase(tag)
+    if (Object.hasOwn(config?.usingComponents ?? {}, name)) continue
+    const path = resolve(inputRoot, 'components', tag)
+    if (existsSync(path + '.vue') || existsSync(path + '.js') && existsSync(path + '.wxml')) continue
+    context.components.delete(tag)
+    result.components.delete(tag)
+    ;(result.uiWarnings ??= []).push({ line, message: `未找到组件 <${tag}>：请显式导入或配置 usingComponents` })
+  }
+}
 
 /**
  * 应用用户配置到 JSON 文件时所需的上下文。

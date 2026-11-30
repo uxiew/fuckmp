@@ -17,6 +17,8 @@ import type { ScriptParser, TemplateParser } from '@/parser/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
+import { collectUiBindings } from '@/transformer/ui/registry.js'
+import { countStyleRules } from '@/transformer/style-transformer-utils.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -89,6 +91,11 @@ export async function parseAndTransformSfcSections(
     if (results.script.context) {
       mergeScriptTransformContext(context, results.script.context)
     }
+    const uiBindings = collectUiBindings(scriptParseResult.ast)
+    if (uiBindings.size) {
+      context.uiBindings = uiBindings
+      if (options.inputRoot) context.uiInputRoot = options.inputRoot
+    }
   }
 
   if (parseResult.template) {
@@ -107,6 +114,10 @@ export async function parseAndTransformSfcSections(
   }
 
   results.styles.push(
+    ...Array.from(results.template?.uiStyles ?? [], wxss => {
+      const rules = countStyleRules(wxss)
+      return { wxss, stats: { originalRules: rules, transformedRules: rules, removedRules: 0 } }
+    }),
     ...(await transformVueStyleBlocks(parseResult.styles, context, dependencies, options)),
     ...(await transformImportedStyleFiles(context.styleImports, context, dependencies, options))
   )

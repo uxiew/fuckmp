@@ -43,7 +43,15 @@ export interface TemplateTransformResult {
   customEventHandlers?: Set<string>
   datasetEventHandlers?: Set<string>
   modelHandlers?: Map<string, NativeModelHandler>
+  inlineUiEventHandlers?: Map<string, string>
   modelWarnings?: Array<{ message: string; line: number }>
+  uiWarnings?: Array<{ message: string; line: number }>
+  uiStyles?: Set<string>
+  uiCheckboxModule?: string
+  wxmlLiterals?: { module: string; values: Map<string, string> }
+  uiSlotTemplates?: string[]
+  implicitComponentLines?: Map<string, number>
+  uiNativeComponents?: Map<string, string>
 }
 
 export interface NativeModelHandler {
@@ -51,6 +59,7 @@ export interface NativeModelHandler {
   indexedSegments?: Array<string | number>
   target: 'ref' | 'reactive' | 'computed' | 'model'
   detailValue: boolean
+  uiValue?: { kind: 'prop' | 'indexInto' } | { kind: 'constant'; value: import('./ui/contract.js').UiValue | null }
   trim: boolean
   number: boolean
 }

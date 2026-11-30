@@ -9,8 +9,11 @@ import type { TransformContext } from '@/types/index.js'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 import type { TemplateParseResult } from '@/parser/index.js'
 import { transformVueTemplateFallbackString } from './vue-template-node-utils.js'
-import { nativeChangeModelTags } from './vue-template-node-basic-utils.js'
+import { nativeChangeModelTags, toKebabCase } from './vue-template-node-basic-utils.js'
 import { transformVueTemplateASTNode } from './vue-template-transformer-utils.js'
+import { resolveUiTag } from './ui/registry.js'
+import { renderCheckboxSelectionWxs } from './ui/group-selection.js'
+import { finalizeWxmlLiterals } from './wxml-literals.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -61,19 +64,32 @@ export class VueTemplateTransformer {
       if (compiledTemplate.ast) {
         context.templateWxsModules = collectWxsModules(compiledTemplate.ast)
         result.wxml = transformVueTemplateASTNode(compiledTemplate.ast, result, context)
+        if (result.uiSlotTemplates?.length) result.wxml = result.uiSlotTemplates.join('\n') + '\n' + result.wxml
+        if (result.uiCheckboxModule) result.wxml = renderCheckboxSelectionWxs(result.uiCheckboxModule) + result.wxml
       } else {
         // 如果没有 AST，回退到字符串处理
         logger.warn(`无法获取 AST，使用字符串处理: ${context.filename}`)
         result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
+        if (context.uiBindings?.size) {
+          result.uiWarnings = [{ message: 'UI 组件降级: 无法获取 Vue AST，不能展开 fuckmp/ui', line: 1 }]
+        }
       }
+
+      result.wxml = finalizeWxmlLiterals(result.wxml, result, context)
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
+        if (resolveUiTag(component, context) !== undefined) return
         result.components.add(component)
         if (!context.components.has(component) && !nativeChangeModelTags.has(component)) {
+          if ([...context.components.keys()].some(name => toKebabCase(name) === component)) return
           context.components.set(component, `./${component}`)
+          if (compiledTemplate.ast && /^[A-Z][\w]*$/.test(component)) {
+            ;(result.implicitComponentLines ??= new Map()).set(component, findTagLine(compiledTemplate.ast, component) ?? 1)
+          }
         }
       })
+      result.uiNativeComponents?.forEach((source, tag) => context.components.set(tag, source))
 
       logger.debug(`Vue AST 模板转换完成: ${context.filename}`)
       return result
@@ -100,8 +116,22 @@ export class VueTemplateTransformer {
     }
 
     result.wxml = transformVueTemplateFallbackString(parseResult.source, result)
+    result.wxml = finalizeWxmlLiterals(result.wxml, result, context)
+    if (context.uiBindings?.size) {
+      result.uiWarnings = [{ message: 'UI 组件降级: Vue AST 转换失败，不能展开 fuckmp/ui', line: 1 }]
+    }
     return result
   }
+}
+
+function findTagLine(node: VueTemplateNode, tag: string): number | undefined {
+  if (node.type === 1 && node.tag === tag) return node.loc.start.line
+  const children = node.type === 9 ? node.branches : 'children' in node && node.type !== 8 ? node.children : []
+  for (const child of children) {
+    const line = findTagLine(child, tag)
+    if (line !== undefined) return line
+  }
+  return undefined
 }
 
 function collectWxsModules(node: VueTemplateNode, modules = new Set<string>()): Set<string> {

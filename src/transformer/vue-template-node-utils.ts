@@ -4,10 +4,11 @@
  * 这些 helper 只依赖传入参数，不持有 `VueTemplateTransformer` 实例状态，
  * 便于让主转换器聚焦 AST 遍历与上下文流转。
  */
-import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
+import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
 import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
+import type { UiRootAttributes } from './ui/render.js'
 import type { TransformContext } from '@/types/index.js'
 import { applyPropAccessMappingsToTemplate } from './prop-access-mapping.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
@@ -23,6 +24,13 @@ import {
 } from './vue-template-node-basic-utils.js'
 
 const SELF_CLOSING_TEMPLATE_TAGS = ['input', 'image', 'icon', 'progress', 'slider', 'switch']
+
+export function resolveStaticSlotTemplateName(node: VueTemplateElement): string | null {
+  if (node.tag !== 'template') return null
+  const slot = node.props.find(prop => prop.type === 7 && prop.name === 'slot')
+  if (slot?.type !== 7 || slot.exp || (slot.arg && 'isStatic' in slot.arg && slot.arg.isStatic === false)) return null
+  return getSimpleVueExpression(slot.arg) || 'default'
+}
 
 /**
  * 将 Vue/HTML 标签名转换为微信小程序目标标签名。
@@ -238,13 +246,17 @@ export function transformVueTemplateVModel(
   elementType?: string,
   modelArg?: string,
   target: NativeModelHandler['target'] = 'ref',
-  indexed?: { segments: Array<string | number>; indices: string[] }
+  indexed?: { segments: Array<string | number>; indices: string[] },
+  write?: UiRootAttributes['modelWrite']
 ): string[] {
-  const custom = isCustomComponentTag(elementType)
+  const custom = !write && isCustomComponentTag(elementType)
   let handlerPrefix = '_handleInput'
   let eventType = modifiers.includes('lazy') ? 'bindblur' : 'bindinput'
 
-  if (custom) {
+  if (write) {
+    handlerPrefix = '_handleUiModel'
+    eventType = `bind:${write.event}`
+  } else if (custom) {
     handlerPrefix = '_handleUpdate'
   } else if (elementType === 'radio-group') {
     handlerPrefix = '_handleRadio'
@@ -264,13 +276,13 @@ export function transformVueTemplateVModel(
   }
 
   const binding = { path: expression, target, detailValue: !custom, ...(indexed && { indexedSegments: indexed.segments }),
-    trim: modifiers.includes('trim'), number: modifiers.includes('number') }
+    trim: modifiers.includes('trim'), number: modifiers.includes('number'), ...(write && { uiValue: write.value }) }
   const handlers = result.modelHandlers ??= new Map()
   const base = `${handlerPrefix}_${expression.replace(/[^\w$]/g, '_')}`
   let inputHandler = base
   for (let suffix = 2; result.eventHandlers.has(inputHandler); suffix++) {
     const existing = handlers.get(inputHandler)
-    if (!indexed && existing && !existing.indexedSegments && existing.path === binding.path && existing.target === target &&
+    if (!write && !indexed && existing && !existing.uiValue && !existing.indexedSegments && existing.path === binding.path && existing.target === target &&
       existing.detailValue === binding.detailValue && existing.trim === binding.trim &&
       existing.number === binding.number) break
     inputHandler = `${base}_${suffix}`
@@ -281,10 +293,15 @@ export function transformVueTemplateVModel(
   result.eventHandlers.set(inputHandler, inputHandler)
 
   return [
-    renderVueTemplateModelValue(expression, elementType),
+    ...(write ? [...renderUiModelValue(expression, write), ...(write.dataAttr ? [write.dataAttr] : [])]
+      : [renderVueTemplateModelValue(expression, elementType)]),
     `${eventType}="${inputHandler}"`,
     ...indexAttrs
   ]
+}
+
+export function renderUiModelValue(expression: string, { attribute }: NonNullable<UiRootAttributes['modelWrite']>): string[] {
+  return attribute ? [`${attribute}="{{${expression.replace(/"/g, '&quot;')}}}"`] : []
 }
 
 export function renderVueTemplateModelValue(expression: string, elementType?: string, modelArg?: string): string {
