@@ -229,6 +229,7 @@ const __fmpComposition = {
       value = defaults.get(variable);
     }
     if (valueAccess && providedObjects.has(value)) value = value.value;
+    else if (valueAccess || forData) value = __fmpComposition.unref(value);
     return forData ? toInjectData(value) : value;
   }
 };

@@ -87,15 +87,16 @@ function renderStaticStyleExpression(
 ): string | undefined {
   const literal = (value: string) => needsWxmlStringBinding(value)
     ? `{{${renderWxmlString(value, result, context)}}}` : value
-  if (node.type === 'StringLiteral') {
+  const text = readStaticStyleScalar(node)
+  if (typeof text === 'string') {
     if (array) {
-      for (const part of node.value.split(';').filter(item => item.trim())) {
+      for (const part of text.split(';').filter(item => item.trim())) {
         const name = part.match(/^\s*([-\w]+)\s*:/)?.[1]
         if (!name || seen.has(cssProperty(name))) return undefined
         seen.add(cssProperty(name))
       }
     }
-    return literal(node.value)
+    return literal(text)
   }
   if (node.type === 'ArrayExpression') {
     const entries: string[] = []
@@ -122,12 +123,10 @@ function renderStaticStyleExpression(
     if (seen.has(name)) return undefined
     seen.add(name)
     const render = (value: Expression): string | undefined => {
-      if (value.type === 'StringLiteral') return literal(value.value)
+      const scalar = readStaticStyleScalar(value)
+      if (typeof scalar === 'string') return literal(scalar)
       if (knownString(value)) return `{{${value.name}}}`
-      if (value.type === 'NumericLiteral') return cssNumber(name, value.value)
-      if (value.type === 'UnaryExpression' && value.operator === '-' && value.argument.type === 'NumericLiteral') {
-        return cssNumber(name, -value.argument.value)
-      }
+      if (typeof scalar === 'number') return cssNumber(name, scalar)
       return undefined
     }
     const value = property.value
@@ -141,6 +140,18 @@ function renderStaticStyleExpression(
     declarations.push(`${name}: ${css};`)
   }
   return declarations.join(' ')
+}
+
+function readStaticStyleScalar(node: Expression): string | number | undefined {
+  const value = readStaticScriptValue(node)
+  if (typeof value === 'string' || typeof value === 'number') return value
+  if (node.type !== 'BinaryExpression' || node.operator !== '+' || !isExpression(node.left)) return undefined
+  const left = readStaticStyleScalar(node.left)
+  const right = readStaticStyleScalar(node.right)
+  if (left === undefined || right === undefined) return undefined
+  if (typeof left === 'string' || typeof right === 'string') return String(left) + String(right)
+  const sum = left + right
+  return Number.isFinite(sum) ? sum : undefined
 }
 
 function joinStyleSegments(segments: string[]): string {

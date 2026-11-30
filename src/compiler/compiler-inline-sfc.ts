@@ -1,4 +1,5 @@
 import { parse } from '@babel/parser'
+import type { Node } from '@babel/types'
 import { compileTemplate } from '@vue/compiler-sfc'
 import postcss from 'postcss'
 import { createHash } from 'node:crypto'
@@ -80,21 +81,25 @@ export function isPropOnlySetup(source: string | undefined): boolean {
       return statement.importKind === 'type' || statement.specifiers.length > 0 && statement.specifiers.every(spec =>
         spec.type === 'ImportSpecifier' && spec.importKind === 'type')
     }
+    if (statement.type === 'ExpressionStatement') return isPropMacro(statement.expression)
     if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') return false
     return statement.declarations.every(({ init, id }) => {
       if (id.type === 'ObjectPattern' && id.properties.some(prop => prop.type !== 'ObjectProperty' ||
         prop.computed || prop.value.type !== 'Identifier' && (prop.value.type !== 'AssignmentPattern' ||
           prop.value.left.type !== 'Identifier' || !isLiteral(prop.value.right)))) return false
-      if (id.type !== 'Identifier' && id.type !== 'ObjectPattern' || init?.type !== 'CallExpression' ||
-        init.callee.type !== 'Identifier') return false
-      if (init.callee.name === 'defineProps') return init.arguments.length === 0
-      const [props, defaults] = init.arguments
-      return init.callee.name === 'withDefaults' && props?.type === 'CallExpression' &&
-        props.callee.type === 'Identifier' && props.callee.name === 'defineProps' && props.arguments.length === 0 &&
-        defaults?.type === 'ObjectExpression' && defaults.properties.every(prop =>
-          prop.type === 'ObjectProperty' && !prop.computed && isLiteral(prop.value))
+      return (id.type === 'Identifier' || id.type === 'ObjectPattern') && isPropMacro(init)
     })
   })
+}
+
+function isPropMacro(init: Node | null | undefined): boolean {
+  if (init?.type !== 'CallExpression' || init.callee.type !== 'Identifier') return false
+  if (init.callee.name === 'defineProps') return init.arguments.length === 0
+  const [props, defaults] = init.arguments
+  return init.callee.name === 'withDefaults' && props?.type === 'CallExpression' &&
+    props.callee.type === 'Identifier' && props.callee.name === 'defineProps' && props.arguments.length === 0 &&
+    defaults?.type === 'ObjectExpression' && defaults.properties.every(prop =>
+      prop.type === 'ObjectProperty' && !prop.computed && isLiteral(prop.value))
 }
 
 function isLiteral(value: { type: string }): boolean {

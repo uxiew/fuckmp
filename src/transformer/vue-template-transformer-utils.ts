@@ -372,10 +372,17 @@ export function transformVueTemplateDirective(
       const key = resolveUiEventKey(eventMap, arg)
       const handler = extractVueTemplateExpression(directive.exp?.loc?.source ?? directive.exp, context)
       const nativeHandler = resolveNativeEventHandler(handler, context)
+      const custom = isCustomComponentTag(tagName)
+      if (!nativeHandler && custom) {
+        ;(result.eventWarnings ??= []).push({
+          line: directive.loc?.start.line ?? 1,
+          message: `事件监听降级: <${tagName}> 的 @${arg} 不支持此内联表达式`
+        })
+      }
       const event = eventMap && Object.hasOwn(eventMap, key) ? eventMap[key]!
         : isNativeSfcEvent(context, tagName, arg) ? arg : mapVueTemplateEventName(arg)
       return nativeHandler
-        ? transformVueTemplateEventHandler(event, nativeHandler, result, modifiers, isCustomComponentTag(tagName))
+        ? transformVueTemplateEventHandler(event, nativeHandler, result, modifiers, custom)
         : null
     }
 

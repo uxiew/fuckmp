@@ -22,7 +22,8 @@ import {
   flushWeChatWatchers,
   linkWeChatRelations,
   loadWeChatRegistration,
-  runWeChatLifecycle
+  runWeChatLifecycle,
+  setWeChatProperties
 } from '../helpers/native-wechat.js'
 
 const dirs: string[] = []
@@ -1404,6 +1405,29 @@ function inc() { n.value++ }
     expect(withDefault.data.initial).toBe('light!')
     expect(withDefault.data.dashed).toBe('auto')
     expect(withDefault.data.underscored).toBe('default')
+  })
+
+  it('reads an injected ref fallback and recomputes when the provider value changes', async () => {
+    const { result, output } = await createTempProject({
+      'components/ColorLeaf.vue': `
+        <template><view>{{ color }} {{ doubled }}</view></template>
+        <script setup lang="ts">
+        import { inject, ref, computed } from 'vue'
+        const color = inject('color', ref('none'))
+        const doubled = computed(() => color.value + color.value)
+        </script>
+      `
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options } = await loadWeChatRegistration(output, 'components/ColorLeaf', 'Component')
+    const leaf = createWeChatInstance(options)
+    runWeChatLifecycle(leaf, 'attached')
+    expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone' })
+    setWeChatProperties(leaf, { fmpInject: { k_color: 'red' } })
+    expect(leaf.data).toMatchObject({ color: 'red', doubled: 'redred' })
+    setWeChatProperties(leaf, { fmpInject: {} })
+    expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone' })
   })
 
   it('拒绝与依赖注入属性命名空间冲突的用户 prop', async () => {

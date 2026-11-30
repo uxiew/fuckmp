@@ -133,6 +133,40 @@ function clicked() {}
     expect(result.errors.map(error => error.message)).toEqual([expect.stringContaining('cannot inline')])
   })
 
+  it('inlines standalone prop defaults and constant styles without a binding helper', async () => {
+    await writeFile(join(root, 'node_modules/fuckmp-ui/src/InlineLabel.vue'), `
+<template fmp-mode="inline"><view :style="{ gap: gap + 'px' }">{{ label }}</view></template>
+<script setup lang="ts">
+withDefaults(defineProps<{ gap?: number; label?: string }>(), { gap: 4, label: 'Default' })
+</script>`)
+    await source('pages/index.vue', `<template><InlineLabel /></template>
+<script setup lang="ts">import InlineLabel from 'fuckmp-ui/inline-label'</script>`)
+    const result = await compiler.compile()
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const wxml = await read('pages/index.wxml')
+    expect(wxml).toContain('style="gap: 4px;"')
+    expect(wxml).toContain("'Default'")
+    expect(wxml).not.toContain('fmpBindings')
+  })
+
+  it('locates a dropped inline listener on a package component', async () => {
+    await source('pages/index.vue', `<template>
+  <NButton @touchstart="n++" />
+</template>
+<script setup lang="ts">
+import { ref } from 'vue'
+import { NButton } from 'fuckmp-ui'
+const n = ref(0)
+</script>`)
+    const result = await compiler.compile()
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      line: 2, message: expect.stringContaining('<NButton> 的 @touchstart')
+    }))
+    expect(await read('pages/index.wxml')).not.toContain('touchstart')
+  })
+
   it('combines package assets, attrs, inline SFCs, and native relations in a Page and Component', async () => {
     const pkg = join(root, 'node_modules/fuckmp-ui/src')
     const naive = new URL('../fixtures/naive-group/components/', import.meta.url)

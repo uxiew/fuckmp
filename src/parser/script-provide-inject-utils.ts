@@ -218,6 +218,14 @@ function parseInjectCall(
   const staticValue = readStaticScriptValue(binding?.kind === 'const' && binding.constant &&
     binding.path.isVariableDeclarator() ? binding.path.node.init : value)
   if (staticValue !== undefined) return { ...spec, defaultValue: staticValue }
+  if (t.isCallExpression(value) && value.arguments.length <= 1 &&
+    ['ref', 'shallowRef'].includes(getVueCallName(value, scope) ?? '')) {
+    const [argument] = value.arguments
+    const initial = readStaticScriptValue(argument)
+    if (argument && initial === undefined) return null
+    const expression = initial === undefined ? 'void 0' : JSON.stringify(initial)
+    return { ...spec, defaultGetter: `{ _isRef: true, value: ${expression} }` }
+  }
   const asFactory = t.isBooleanLiteral(factory, { value: true })
   if (t.isArrowFunctionExpression(value) || t.isFunctionExpression(value)) {
     const code = printNativeFunction(value, filename)

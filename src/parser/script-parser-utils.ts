@@ -81,7 +81,8 @@ export function createVueMacroCall(
       : extractArgumentValue(arg, variables)),
     location: node.loc ? `${node.loc.start.line}:${node.loc.start.column}` : 'unknown',
     typeParameters: node.typeParameters,
-    ...(calleeName === 'defineProps' && node.arguments[0] && { runtimeArgument: node.arguments[0] })
+    ...(calleeName === 'defineProps' && node.arguments[0] && { runtimeArgument: node.arguments[0] }),
+    ...(calleeName === 'withDefaults' && { propDefaults: extractWithDefaultsInfo(node, { variables }).defaults })
   }
 }
 
@@ -234,7 +235,7 @@ function createMacroVariableInit(
 
   if (calleeName === 'withDefaults') {
     return {
-      initValue: extractWithDefaultsInfo(init, result),
+      initValue: undefined,
       isReactive: false,
       macroType: calleeName
     }

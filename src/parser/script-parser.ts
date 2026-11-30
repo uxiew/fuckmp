@@ -15,7 +15,7 @@ import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script
 import { lowerMacroReferences } from './script-native-macro-utils.js'
 import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attrs.js'
 import { collectSetupInitializers } from './script-setup-initializers.js'
-import type { SetupInitializer } from '@/types/compiler.js'
+import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
 import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
 import { omitInjectedWatchSources, omitNestedWatchers } from './script-watcher-utils.js'
@@ -78,6 +78,7 @@ export interface MacroCall {
   location: string
   typeParameters?: CallExpression['typeParameters']
   runtimeArgument?: CallExpression['arguments'][number]
+  propDefaults?: Record<string, SetupStaticValue>
 }
 
 /**

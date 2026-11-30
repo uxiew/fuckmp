@@ -13,6 +13,7 @@ import {
 } from './script-native-boundary-utils.js'
 import { resolveTypeReferenceParameters, type MacroTypeParameters } from './type-reference-resolver.js'
 import { createLiteralNodeFromValue } from './script-value-utils.js'
+import { mergePropDefaults } from './script-transformer-utils.js'
 
 export interface ScriptMacroHandlerNode {
   type: 'CallExpression'
@@ -55,6 +56,11 @@ export function processScriptMacros(
       }
     })
   })
+  for (const call of parseResult.macros?.get('withDefaults') ?? []) {
+    if (!call.propDefaults) continue
+    mergePropDefaults(call.propDefaults, context)
+    handledMacros.add('withDefaults')
+  }
   return handledMacros
 }
 

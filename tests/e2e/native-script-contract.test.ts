@@ -383,6 +383,22 @@ describe('阶段一：脚本原生输出契约', () => {
     await expect(readFile(join(output, 'pages/index/index.js'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('applies standalone withDefaults to native properties', async () => {
+    const path = 'components/DefaultTag'
+    const { result, output } = await compile(path, '<view>{{ type }} {{ round }}</view>', `
+      withDefaults(defineProps<{ type?: string; round?: boolean; items?: string[] }>(), {
+        type: 'default', round: true, items: () => ['a']
+      })
+    `)
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, js } = await readRegistration(output, path, 'Component')
+    expect(options.properties.type.value).toBe('default')
+    expect(options.properties.round.value).toBe(true)
+    expect(options.properties.items.value).toEqual(['a'])
+    expect(js).not.toMatch(/withDefaults|defineProps/)
+  })
+
   it('保留原生 data、响应式初始值和 props 默认值中的字符串类型', async () => {
     const path = 'components/LiteralData'
     const { result, output } = await compile(path, '<view>{{ text }} {{ flag }} {{ label }}</view>', `

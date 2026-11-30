@@ -14,7 +14,7 @@ import * as t from '@babel/types'
 import { generateCode, traverseAST } from '@/utils/ast-utils.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/unsupported-template-utils.js'
 import type { TransformContext } from '@/types/index.js'
-import type { VueTemplateDirective, VueTemplateElement, VueTemplateExpression } from '@/parser/vue-template-ast.js'
+import type { VueTemplateDirective, VueTemplateElement, VueTemplateExpression, VueTemplateNode } from '@/parser/vue-template-ast.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 import { nativeSfcSource } from './sfc-native-events.js'
 import { isCustomComponentTag, toKebabCase } from './vue-template-node-basic-utils.js'
@@ -302,12 +302,13 @@ function resolveSlot(
   info: ChildSlotInfo | null,
   context: TransformContext,
   result: TemplateTransformResult
-): void {
+): boolean {
   const line = directive.loc?.start.line ?? component.loc?.start.line ?? 1
   const arg = directive.arg
   if (arg && !(arg.type === 4 && arg.isStatic)) {
     recordUnsupportedTemplateFeatures(context, 'scoped slots', 'dynamic slots')
-    return
+    ;(result.slotWarnings ??= []).push({ line, message: `作用域插槽降级: <${component.tag}> 不支持动态插槽名` })
+    return false
   }
   const slotName = arg?.type === 4 ? arg.content : 'default'
   const problems = new Set<string>()
@@ -364,10 +365,11 @@ function resolveSlot(
       line,
       message: `作用域插槽降级: <${component.tag}> 的插槽 "${slotName}"：${[...problems].join('；')}（${SLOT_HINT}）`
     })
-    return
+    return false
   }
   edits.forEach(edit => edit())
   directive.exp = undefined
+  return true
 }
 
 /**
@@ -382,9 +384,16 @@ export function resolveScopedSlots(node: VueTemplateElement, context: TransformC
   const source = componentSource(node.tag, context)
   const file = nativeSfcSource(context, node.tag) ?? (source ? resolveChildFile(source, context.filename) : undefined)
   const info = file ? loadChildSlots(file) : null
+  const scoped = new Set<VueTemplateNode>(templates)
   if (own?.exp) {
-    const rest = node.children.filter(child => !templates.includes(child as VueTemplateElement))
-    resolveSlot(node, own, rest, info, context, result)
+    const rest = node.children.filter(child => !scoped.has(child))
+    if (!resolveSlot(node, own, rest, info, context, result)) {
+      node.children = node.children.filter(child => scoped.has(child))
+    }
   }
-  for (const template of templates) resolveSlot(node, findSlotDirective(template)!, template.children, info, context, result)
+  const dropped = new Set<VueTemplateNode>()
+  for (const template of templates) {
+    if (!resolveSlot(node, findSlotDirective(template)!, template.children, info, context, result)) dropped.add(template)
+  }
+  if (dropped.size) node.children = node.children.filter(child => !dropped.has(child))
 }
