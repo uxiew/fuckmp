@@ -28,6 +28,7 @@ describe('create templates', () => {
     const config = JSON.parse(template.files['tsconfig.json']!)
     expect(config.include).toContain('src/**/*')
     expect(config.compilerOptions).not.toHaveProperty('types')
+    expect(config.compilerOptions.allowArbitraryExtensions).toBe(true)
   })
 
   it('高级和电商模板继承基础模板文件并追加业务文件', () => {

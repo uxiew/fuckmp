@@ -11,6 +11,7 @@ import { createCleanCommand } from './commands/clean.js'
 import { createConfigCommand } from './commands/config.js'
 import { createCreateCommand } from './commands/create.js'
 import { createDevCommand } from './commands/dev.js'
+import { createWxsTypesCommand } from './commands/wxs-types.js'
 import { logger } from '@/utils/index.js'
 
 /**
@@ -45,6 +46,7 @@ async function main(): Promise<void> {
   program.addCommand(createConfigCommand())
   program.addCommand(createCleanCommand())
   program.addCommand(createAnalyzeCommand())
+  program.addCommand(createWxsTypesCommand())
 
   // 错误处理
   program.exitOverride((err) => {
