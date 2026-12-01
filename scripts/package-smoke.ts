@@ -62,13 +62,22 @@ export async function runPackageSmoke(env: NodeJS.ProcessEnv = process.env, cwd 
 async function verifyInstalledWxsTypes(cwd: string, packageRoot: string): Promise<void> {
   await Promise.all([
     writeFile(join(packageRoot, 'tsconfig.json'), JSON.stringify({
-      compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true, types: ['fuckmp/wxs'] },
-      include: ['types-probe.ts', 'TypesProbe.vue']
+      compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true },
+      include: ['src/env.d.ts', 'types-probe.ts', 'TypesProbe.vue']
     })),
-    writeFile(join(packageRoot, 'tsconfig.package.json'), JSON.stringify({
+    writeFile(join(packageRoot, 'src/env.d.ts'), '/// <reference types="fuckmp/wxs" />\n'),
+    writeFile(join(packageRoot, 'tsconfig.typed-shim.json'), JSON.stringify({
       extends: './tsconfig.json',
-      compilerOptions: { types: ['fuckmp'], skipLibCheck: true }
+      compilerOptions: { skipLibCheck: true },
+      include: ['typed-probe.ts', 'wxs-shim.d.ts']
     })),
+    writeFile(join(packageRoot, 'typed-probe.ts'), `import { createCompiler } from 'fuckmp'
+import fmt from './fmt.wxs'
+void createCompiler
+const formatted: string = fmt.number(12)
+// @ts-expect-error: importing the compiler must not erase the user's WXS types
+fmt.missingMember(12)`),
+    writeFile(join(packageRoot, 'wxs-shim.d.ts'), "declare module '*.wxs' { const fmt: { number(n: number): string }; export default fmt }"),
     writeFile(join(packageRoot, 'fmt.wxs'), 'module.exports = { number: function (n) { return n + 1; } };'),
     writeFile(join(packageRoot, 'types-probe.ts'), "import fmt from './fmt.wxs'\nconst n: number = fmt.number(12)"),
     writeFile(join(packageRoot, 'TypesProbe.vue'), `<script setup lang="ts">
@@ -78,8 +87,9 @@ import fmt from './fmt.wxs'
   ])
   await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit'], packageRoot)
   await runCommand(join(cwd, 'packages/ui/node_modules/.bin/vue-tsc'), ['--noEmit'], packageRoot)
-  await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit', '-p', 'tsconfig.package.json'], packageRoot)
+  await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit', '-p', 'tsconfig.typed-shim.json'], packageRoot)
   console.log('✅ .wxs 类型：已安装包的 tsc 和 vue-tsc 均通过（无 shim）')
+  console.log('✅ .wxs 自定义类型：导入 fuckmp 根入口后仍检查模块成员')
 }
 
 async function verifyInstalledSfcBuild(packageRoot: string): Promise<void> {

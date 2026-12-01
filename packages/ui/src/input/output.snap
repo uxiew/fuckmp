@@ -1,5 +1,5 @@
 --- WXML ---
-<view class="{{'fmp-ui-input-frame' + ' ' + (((focused && !disabled ? 'fmp-ui-input-frame--focused' : '') + ' ' + (showClear ? 'fmp-ui-input-frame--with-clear' : '')))}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><button wx:if="{{showClear}}" aria-label="清空输入" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE>×</button></view>
+<view class="{{'fmp-ui-input-frame' + ' ' + (((focused && !disabled ? 'fmp-ui-input-frame--focused' : '') + ' ' + (showClear ? 'fmp-ui-input-frame--with-clear' : '')))}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><button wx:if="{{showClear}}" aria-label="清空输入" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE>×</button></view>
 
 --- WXSS ---
 .fmp-ui-input-frame[data-v-SCOPE] {
@@ -55,7 +55,8 @@ const { createComponent, __fmpComposition } = require('../runtime-injection.js')
 // 组件选项
 const componentOptions = {
     data: {
-    focused: false
+    focused: false,
+    focusRequested: false
   },
     properties: {
       placeholder: {
@@ -77,7 +78,8 @@ const componentOptions = {
     },
     methods: {
       clear: function() {
-  if (this.showClear.value) {
+  if (!this.showClear.value) return;
+  {
     const _modelValue = '';
     this.setData({
       'value': _modelValue
@@ -85,12 +87,18 @@ const componentOptions = {
     this._updateComputed();
     this.triggerEvent('update:value', _modelValue);
   }
+  this.triggerEvent('clear');
+  this.focusRequested.value = false;
+  this._nextTick(() => {
+    if (!this.properties.disabled) this.focusRequested.value = true;
+  });
 },
       onFocus: function() {
   if (!this.properties.disabled) this.focused.value = true;
 },
       onBlur: function() {
   this.focused.value = false;
+  this.focusRequested.value = false;
 },
       onInput: function(event) {
   if ('detail' in event && typeof event.detail === 'object') {
@@ -114,6 +122,7 @@ const componentOptions = {
     }
   }
 },
+      _emitClear: function(detail) { this.triggerEvent('clear', detail) },
       _emitUpdateValue: function(detail) { this.triggerEvent('update:value', detail) },
       _computed_showClear: function() {
     return this.properties.clearable && !this.properties.disabled && this.data.value !== ''
@@ -158,6 +167,10 @@ const componentOptions = {
     },
     _reactiveVariables: [{
         name: "focused",
+        type: "ref",
+        initialValue: false
+      }, {
+        name: "focusRequested",
         type: "ref",
         initialValue: false
       }, {

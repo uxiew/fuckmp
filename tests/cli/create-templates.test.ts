@@ -24,6 +24,10 @@ describe('create templates', () => {
     ]))
     expect(template.files['src/pages/index/index.vue']).toContain('<script setup lang="ts">')
     expect(template.files['src/pages/index/index.vue']).toContain('<style lang="scss" scoped>')
+    expect(template.files['src/env.d.ts']).toBe('/// <reference types="fuckmp/wxs" />\n')
+    const config = JSON.parse(template.files['tsconfig.json']!)
+    expect(config.include).toContain('src/**/*')
+    expect(config.compilerOptions).not.toHaveProperty('types')
   })
 
   it('高级和电商模板继承基础模板文件并追加业务文件', () => {
@@ -48,6 +52,7 @@ describe('create templates', () => {
     const packageJson = JSON.parse(files['package.json'] || '{}')
 
     expect(files).not.toHaveProperty('tsconfig.json')
+    expect(files['src/env.d.ts']).toBeUndefined()
     expect(files['src/pages/index/index.vue']).toContain('<script setup lang="js">')
     expect(files['src/pages/index/index.vue']).toContain('<style lang="scss" scoped>')
     expect(packageJson.scripts).toEqual({

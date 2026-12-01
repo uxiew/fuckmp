@@ -28,6 +28,7 @@ export function createBasicTemplateFiles(features: CreateTemplateFeatures): Reco
 
   if (features.typescript) {
     files['tsconfig.json'] = createTSConfig()
+    files['src/env.d.ts'] = '/// <reference types="fuckmp/wxs" />\n'
   }
 
   return files
@@ -223,7 +224,6 @@ function createTSConfig(): string {
       target: 'ES2020',
       module: 'ESNext',
       moduleResolution: 'bundler',
-      types: ['fuckmp/wxs'],
       strict: true,
       jsx: 'preserve',
       esModuleInterop: true,

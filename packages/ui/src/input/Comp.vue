@@ -4,22 +4,31 @@
     'fmp-ui-input-frame--with-clear': showClear
   }">
     <input class="fmp-ui-input" :value="value" :placeholder="props.placeholder"
-      :disabled="props.disabled" @input="onInput" @focus="onFocus" @blur="onBlur" />
+      :disabled="props.disabled" :focus="focusRequested && !props.disabled"
+      @input="onInput" @focus="onFocus" @blur="onBlur" />
     <button v-if="showClear" class="fmp-ui-input-clear" aria-label="清空输入" @tap.stop="clear">×</button>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { InputProps } from './types'
 
 const props = withDefaults(defineProps<InputProps>(), { placeholder: '', disabled: false, clearable: false })
 const value = defineModel<string>('value', { default: '' })
+const emit = defineEmits<{ clear: [] }>()
 const focused = ref(false)
+const focusRequested = ref(false)
 const showClear = computed(() => props.clearable && !props.disabled && value.value !== '')
 
 function clear() {
-  if (showClear.value) value.value = ''
+  if (!showClear.value) return
+  value.value = ''
+  emit('clear')
+  focusRequested.value = false
+  nextTick(() => {
+    if (!props.disabled) focusRequested.value = true
+  })
 }
 
 function onFocus() {
@@ -28,6 +37,7 @@ function onFocus() {
 
 function onBlur() {
   focused.value = false
+  focusRequested.value = false
 }
 
 function onInput(event: Event | { detail: { value: string } }) {

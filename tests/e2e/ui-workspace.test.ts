@@ -147,17 +147,27 @@ describe('workspace UI compiled from its package exports', () => {
     runWeChatLifecycle(consumer, 'onLoad')
 
     expect(input.wxml).toMatch(/<button wx:if="{{showClear}}"[^>]*catch:tap="clear"/)
+    expect(input.wxml).toContain('focus="{{focusRequested && !disabled}}"')
     expect(inputPage.wxml).toContain('clearable="{{true}}"')
     const field = createWeChatInstance(input.options, { value: consumer.data.search, clearable: true })
     runWeChatLifecycle(field, 'attached')
-    expect(field.data.showClear).toBe(true)
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'focus')
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'blur')
+    expect(field.data).toMatchObject({ showClear: true, focusRequested: false })
 
     dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input-clear', 'tap')
     await flushWeChatWatchers()
-    expect(field.triggerEvent.mock.calls).toEqual([['update:value', '']])
+    expect(field.triggerEvent.mock.calls.map(([name]) => name)).toEqual(['update:value', 'clear'])
+    expect(field.triggerEvent.mock.calls[0]).toEqual(['update:value', ''])
     dispatchWeChatEvent(consumer, inputPage.wxml, 'n-input', 'update:value', '')
-    expect(consumer.data.search).toBe('')
-    expect(field.data).toMatchObject({ value: '', showClear: false })
+    dispatchWeChatEvent(consumer, inputPage.wxml, 'n-input', 'clear')
+    expect(consumer.data).toMatchObject({ search: '', clearCount: 1 })
+    expect(field.data).toMatchObject({ value: '', showClear: false, focusRequested: true })
+
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'focus')
+    expect(field.data.focused).toBe(true)
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'blur')
+    expect(field.data).toMatchObject({ focused: false, focusRequested: false })
 
     for (const props of [{ value: 'locked', disabled: true }, { value: 'locked', clearable: false }, { value: '' }]) {
       const inactive = createWeChatInstance(input.options, { clearable: true, ...props })
@@ -165,6 +175,7 @@ describe('workspace UI compiled from its package exports', () => {
       expect(inactive.data.showClear).toBe(false)
       dispatchWeChatEvent(inactive, input.wxml, '.fmp-ui-input-clear', 'tap')
       expect(inactive.triggerEvent).not.toHaveBeenCalled()
+      expect(inactive.data.focusRequested).toBe(false)
     }
     runWeChatLifecycle(consumer, 'onUnload')
   })
