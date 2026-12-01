@@ -41,6 +41,7 @@ import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } fr
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 import { getSfcCssBindings } from './sfc-css-bindings.js'
 import { registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
+import { getDynamicSelectorEvent, isDynamicComponentTag, renderDynamicComponent } from './vue-template-dynamic-components.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -63,6 +64,7 @@ export function transformVueTemplateASTNode(
 
   switch (node.type) {
     case 1: // ELEMENT
+      if (isDynamicComponentTag(node.tag)) return renderDynamicComponent(node, result, context, renderItem)
       if (itemClass && node.tag === 'block') {
         return transformVueTemplateElementNode(node, result, context, renderItem, loops, selection)
       }
@@ -438,7 +440,7 @@ export function transformVueTemplateDirective(
         recordUnsupportedTemplateFeatures(context, 'v-on object spread')
         return null
       }
-      const source = directive.exp?.loc?.source
+      const source = getDynamicSelectorEvent(context, directive.loc?.start?.offset) ?? directive.exp?.loc?.source
       const raw = source ?? getSimpleVueExpression(directive.exp) ?? ''
       const receiver = /^\s*([\w$]+)\s*[.\[]/.exec(raw)?.[1]
       const modifiers = (directive.modifiers || []).map(readModifier)

@@ -3,6 +3,7 @@
  */
 
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
+import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { refreshNativeAttrs } from './compiler-native-attrs.js'
@@ -349,6 +350,9 @@ export class Vue3MiniprogramCompiler {
    */
   private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined, outputSource: string) {
     const { input, output } = this.configManager.getOptions()
+    const config = this.userConfigManager.getConfig()
+    const key = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
+    const usingComponents = (context.isPage ? config.pages?.[key] : config.components?.[key])?.usingComponents
     return parseAndTransformSfcSections(
       parseResult,
       context,
@@ -362,9 +366,11 @@ export class Vue3MiniprogramCompiler {
       },
       {
         inputRoot: input,
+        ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
-        prepareComponents: (script, context, caller) => this.prepareComponents(script, context, caller, outputSource !== context.filename, warnings),
+        prepareComponents: (script, context, caller, dynamicCalls) =>
+          this.prepareComponents(script, context, caller, outputSource !== context.filename, dynamicCalls, warnings),
         compileWxs: declarations => this.wxs.compile(declarations, outputSource, input, output, this.pathResolver,
           !context.isPage && parseResult.descriptor.template?.attrs['fmp-mode'] === 'inline' ? undefined : context.methods,
           (file, line, message) => {
@@ -375,7 +381,8 @@ export class Vue3MiniprogramCompiler {
     )
   }
 
-  private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, packaged: boolean, warnings?: CompileResult['warnings']): Promise<void> {
+  private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, packaged: boolean,
+    dynamicCalls: (name: string) => VueTemplateElement[], warnings?: CompileResult['warnings']): Promise<void> {
     const importer = resolve(context.filename)
     for (const statement of script.ast.program.body) {
       if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
@@ -390,7 +397,8 @@ export class Vue3MiniprogramCompiler {
         const { target, isPackage } = resolved
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
         const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition,
-          ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1) : candidate.issue
+          ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1,
+          dynamicCalls(binding.local.name)) : candidate.issue
         const reportProp = (line: number, message: string) => {
           warnings?.push({ file: importer, message, line })
           logger.warn(`${importer}:${line}: ${message}`)

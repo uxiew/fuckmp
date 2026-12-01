@@ -89,8 +89,9 @@ function componentCalls(caller: ParseResult, name: string): VueTemplateElement[]
   }
 }
 
-export function inlineCallerIssue(caller: ParseResult, name: string, definition: InlineSfc, importLine: number): InlineIssue | undefined {
-  const calls = componentCalls(caller, name)
+export function inlineCallerIssue(caller: ParseResult, name: string, definition: InlineSfc, importLine: number,
+  dynamicCalls: readonly VueTemplateElement[] = []): InlineIssue | undefined {
+  const calls = [...componentCalls(caller, name), ...dynamicCalls]
   if (calls.length === 0) return { file: caller.filename, line: importLine, reason: 'component is not used in the template' }
   for (const call of calls) {
     const issue = inlineSfcCallIssue(call, definition)

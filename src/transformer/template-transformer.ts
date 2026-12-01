@@ -58,6 +58,7 @@ export interface TemplateTransformResult {
   uiSlotTemplates?: string[]
   implicitComponentLines?: Map<string, number>
   uiNativeComponents?: Map<string, string>
+  loweredDynamicComponents?: Set<number>
 }
 
 export interface NativeModelHandler {

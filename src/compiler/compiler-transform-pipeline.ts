@@ -14,6 +14,7 @@ import {
   type CompilerStyleTransformerLike
 } from './compiler-style-utils.js'
 import type { ScriptParser, ScriptParseResult, TemplateParser } from '@/parser/index.js'
+import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
@@ -24,6 +25,7 @@ import { WxsError, type WxsDeclaration } from '@/parser/wxs-declarations.js'
 import { traverseAST } from '@/utils/index.js'
 import { validateWxs, type NamedWxs } from './compiler-wxs.js'
 import { collectInlineWxs, hasInlineSfc, reserveInlineWxsNames } from '@/transformer/sfc-inline.js'
+import { analyzeDynamicComponents, dynamicComponentCalls, prepareDynamicComponentPlans } from './compiler-dynamic-components.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -74,7 +76,9 @@ export interface CompilerTransformPipelineDependencies {
 /** SFC 分段转换选项。 */
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
-  prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult) => Promise<void>
+  prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
+    dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
+  configuredComponentTags?: ReadonlySet<string>
   compileWxs?: (declarations: NamedWxs[]) => Promise<string[]>
 }
 
@@ -117,12 +121,14 @@ export async function parseAndTransformSfcSections(
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
+  const dynamic = analyzeDynamicComponents(parseResult)
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
   let declarations = collectSfcWxs(parseResult)
   let bindings = new Set<string>()
 
   if (parseResult.script) {
-    const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, parseResult.script, context.filename, options.inputRoot, context.isPage)
+    const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
+    const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename, options.inputRoot, context.isPage)
     declarations = collectSfcWxs(parseResult, scriptParseResult)
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,
@@ -133,7 +139,7 @@ export async function parseAndTransformSfcSections(
     if (results.script.context) {
       mergeScriptTransformContext(context, results.script.context)
     }
-    await options.prepareComponents?.(scriptParseResult, context, parseResult)
+    await options.prepareComponents?.(scriptParseResult, context, parseResult, name => dynamicComponentCalls(dynamic.pending, name))
     if (declarations.length || hasInlineSfc(context)) bindings = scriptBindingNames(scriptParseResult)
     const uiBindings = collectUiBindings(scriptParseResult.ast)
     if (uiBindings.size) {
@@ -144,6 +150,7 @@ export async function parseAndTransformSfcSections(
 
   const wxs = validateWxs(declarations, context, bindings)
   if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
+  prepareDynamicComponentPlans(dynamic.pending, dynamic.events, context, options.configuredComponentTags)
   if (parseResult.template) {
     if (hasInlineSfc(context)) reserveInlineWxsNames(context, parseResult.template.content, bindings)
     const templateParseResult = await dependencies.templateParser.parseTemplate(
@@ -154,6 +161,8 @@ export async function parseAndTransformSfcSections(
       templateParseResult,
       context
     )
+    dynamic.pending.find(({ offset }) => !results.template?.loweredDynamicComponents?.has(offset))
+      ?.fail('无法通过 Vue AST 生成原生分支')
     wxs.push(...collectInlineWxs(context))
 
     if (results.script?.context && context.templateUnsupported) {
