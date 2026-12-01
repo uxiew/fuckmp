@@ -12,6 +12,13 @@ import { generateStyleScopeId } from '@/transformer/style-transformer-utils.js'
 import { transformVueStyleBlocks, type CompilerStylePipelineDependencies, type CompilerStylePipelineOptions } from './compiler-style-utils.js'
 
 export type InlineIssue = { file: string; line: number; reason: string }
+export type SfcCandidate = {
+  mode: string | undefined
+  definition?: InlineSfc
+  emits?: readonly string[]
+  issue?: InlineIssue
+  fallbackSlots?: ReadonlySet<string>
+}
 type ReportInlineIssue = (line: number, reason: string) => undefined
 
 export async function analyzeInlineSfc(

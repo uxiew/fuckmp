@@ -40,7 +40,7 @@ import { hasSlotContent, renderNativeSlotPresence, renderSlotOutlet, resolveStat
 import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } from './wxml-binding-normalization.js'
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 import { getSfcCssBindings } from './sfc-css-bindings.js'
-import { registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
+import { isTemplateRefProp, registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
 import { getDynamicSelectorEvent, isDynamicComponentTag, renderDynamicComponent } from './vue-template-dynamic-components.js'
 
 /**
@@ -394,10 +394,6 @@ export function transformVueTemplateElementProps(
   }
 
   return attrs.length > 0 ? ` ${attrs.join(' ')}` : ''
-}
-
-function isTemplateRefProp(prop: VueTemplateProp): boolean {
-  return prop.type === 6 ? prop.name === 'ref' : prop.name === 'bind' && resolveStaticDirectiveArgument(prop.arg) === 'ref'
 }
 
 /**

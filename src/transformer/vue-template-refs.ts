@@ -3,6 +3,11 @@ import type { VueTemplateElement, VueTemplateProp } from '@/parser/vue-template-
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 import { transformVueTemplateTagName } from './vue-template-node-utils.js'
+import { resolveStaticDirectiveArgument } from './vue-template-node-basic-utils.js'
+
+export function isTemplateRefProp(prop: VueTemplateProp): boolean {
+  return prop.type === 6 ? prop.name === 'ref' : prop.name === 'bind' && resolveStaticDirectiveArgument(prop.arg) === 'ref'
+}
 
 export function stripVirtualTemplateRefs(
   node: VueTemplateElement, result: TemplateTransformResult, isRef: (prop: VueTemplateProp) => boolean

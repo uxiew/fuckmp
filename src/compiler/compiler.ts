@@ -43,21 +43,13 @@ import { basename, dirname, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
-import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, nativeInlineDependencyIssue, type InlineIssue } from './compiler-inline-sfc.js'
+import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, nativeInlineDependencyIssue, type SfcCandidate } from './compiler-inline-sfc.js'
 import { normalizeInlineSfcTag, registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
 import { collectSlotFallbackNames } from '@/transformer/vue-template-slot-fallback.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
 import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory } from '@/utils/index.js'
-
-type SfcCandidate = {
-  mode: string | undefined
-  definition?: InlineSfc
-  emits?: readonly string[]
-  issue?: InlineIssue
-  fallbackSlots?: ReadonlySet<string>
-}
 
 /**
  * 主编译器类
