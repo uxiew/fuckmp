@@ -97,6 +97,7 @@ fuckmp build --config vue3mp.config.js --no-sourcemap
 fuckmp dev --config vue3mp.config.js
 fuckmp dev --input src --output dist --sourcemap --no-minify
 fuckmp dev --config vue3mp.config.js --minify --no-sourcemap
+fuckmp wxs-types src/utils/fmt.wxs
 ```
 
 </details>

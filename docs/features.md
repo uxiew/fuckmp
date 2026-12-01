@@ -60,6 +60,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `fuckmp create <name>` | 生成项目；可加 `--typescript` 和 `--scss`。 |
 | `fuckmp build` | 构建原生工程；用 `--input`、`--output`、`--app-id` 或 `--config` 指定输入、输出、AppID 或配置文件。 |
 | `fuckmp dev` | 等价于 `build --watch`，监听输入目录的 `.vue` 新增、修改与删除；不提供浏览器式热替换，也不单独监听 SCSS 等依赖文件。 |
+| `fuckmp wxs-types <files...>` | 为静态 WXS 导出[生成 TypeScript 成员声明](wxs-guide.md#生成-wxs-成员类型)。 |
 | `fuckmp analyze` / `clean` / `config` | 分析项目结构、清理输出、管理配置；用各命令的 `--help` 查看选项。 |
 
 `fmp` 是同一 CLI 的简写。不传配置文件时，CLI 默认开启压缩、关闭 sourcemap；使用 `--config` 时，显式输入的 `--minify` / `--no-minify`、`--sourcemap` / `--no-sourcemap` 可覆盖文件设置。`--clean` 会在构建前删除输出目录。脚手架项目自带 `dev`、`build`、`build:prod` 脚本。详见[配置指南](config-guide.md)。
