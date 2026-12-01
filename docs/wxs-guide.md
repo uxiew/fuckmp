@@ -38,15 +38,15 @@ import fmt from './fmt.wxs'
 module.exports = { number: function (n) { return n + 1; } };
 ```
 
-**TypeScript 项目**：`fuckmp` 已提供 `*.wxs` 的模块声明，无需自行写类型声明文件。新建的 TypeScript 脚手架项目已配置 `fuckmp/wxs`；已有项目可在 `tsconfig.json` 的 `compilerOptions.types` 中加入它（保留数组中的其他项）。如果项目已加载 `fuckmp` 的根入口类型，则无需重复配置。
+**TypeScript 项目**：`fuckmp` 提供了 `*.wxs` 的兜底声明，需显式加载 `fuckmp/wxs`。TypeScript 脚手架已生成 `src/env.d.ts`；已有项目可将下面这行放在 TypeScript 已包含的声明文件顶部（例如 `src/env.d.ts`）：
 
-```json
-{
-  "compilerOptions": {
-    "types": ["fuckmp/wxs"]
-  }
-}
+```ts
+/// <reference types="fuckmp/wxs" />
 ```
+
+这种方式不会影响 `@types/*` 的自动加载。如果已有自己的 `*.wxs` 声明，保留它，不要再加载包内的兜底声明。
+
+也可以在 `tsconfig.json` 的 `compilerOptions.types` 中加入 `"fuckmp/wxs"`。一旦设置该数组，TypeScript 就不会再自动加载未列出的 `@types/*` 全局类型，因此请保留已有项，并补上仍需作为全局类型加载的项。
 
 ```vue
 <script setup lang="ts">
