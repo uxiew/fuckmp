@@ -1,0 +1,6 @@
+function amount(cents) {
+  var remainder = cents % 100;
+  return '¥' + (cents - remainder) / 100 + '.' + (remainder < 10 ? '0' : '') + remainder;
+}
+
+module.exports = { amount: amount };

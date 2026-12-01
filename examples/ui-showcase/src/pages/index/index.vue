@@ -18,5 +18,9 @@
       <navigator class="demo-link" url="/pages/checkbox-group">CheckboxGroup 复选组</navigator>
       <navigator class="demo-link" url="/pages/input">Input 输入框</navigator>
     </view>
+    <view class="demo-card">
+      <text class="demo-section-title">编译器示例</text>
+      <navigator class="demo-link" url="/pages/wxs/index">WXS 视图层交互</navigator>
+    </view>
   </view>
 </template>

@@ -4,7 +4,7 @@
     <text class="demo-heading">Input 输入框</text>
     <view class="demo-card">
       <text class="demo-section-title">双向绑定</text>
-      <NInput v-model:value="search" placeholder="输入关键词" data-demo-source />
+      <NInput v-model:value="search" placeholder="输入关键词" clearable data-demo-source />
       <text class="demo-result">当前输入：{{ search }}</text>
     </view>
     <view class="demo-card"><text class="demo-code" user-select>{{ snippet }}</text></view>
@@ -15,5 +15,5 @@
 import { ref } from 'vue'
 import NInput from 'fuckmp-ui/input'
 
-const search = ref('')
+const search = ref('Vue 3')
 </script>

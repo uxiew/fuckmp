@@ -1,8 +1,9 @@
 --- WXML ---
-<view class="{{'fmp-ui-input-frame' + ' ' + (focused && !disabled ? 'fmp-ui-input-frame--focused' : '')}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /></view>
+<view class="{{'fmp-ui-input-frame' + ' ' + (((focused && !disabled ? 'fmp-ui-input-frame--focused' : '') + ' ' + (showClear ? 'fmp-ui-input-frame--with-clear' : '')))}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><button wx:if="{{showClear}}" aria-label="清空输入" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE>×</button></view>
 
 --- WXSS ---
 .fmp-ui-input-frame[data-v-SCOPE] {
+  position: relative;
   border: 2px solid transparent;
   border-radius: var(--fmp-ui-input-focus-radius, 10px);
 }.fmp-ui-input-frame--focused[data-v-SCOPE] {
@@ -15,6 +16,23 @@
   border: 1px solid var(--fmp-ui-border-color, #a7b1c2);
   border-radius: var(--fmp-ui-radius, 8px);
   color: var(--fmp-ui-text-color, #182032);
+}.fmp-ui-input-frame--with-clear .fmp-ui-input[data-v-SCOPE] {
+  padding-right: 44px;
+}.fmp-ui-input-clear[data-v-SCOPE] {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fmp-ui-primary-color, #2458c6);
+  font-size: 20px;
+  line-height: 40px;
+}.fmp-ui-input-clear[data-v-SCOPE]::after {
+  border: 0;
 }
 
 --- JSON ---
@@ -48,12 +66,26 @@ const componentOptions = {
         type: Boolean,
         value: false
       },
+      clearable: {
+        type: Boolean,
+        value: false
+      },
       value: {
         type: String,
         value: ""
       }
     },
     methods: {
+      clear: function() {
+  if (this.showClear.value) {
+    const _modelValue = '';
+    this.setData({
+      'value': _modelValue
+    });
+    this._updateComputed();
+    this.triggerEvent('update:value', _modelValue);
+  }
+},
       onFocus: function() {
   if (!this.properties.disabled) this.focused.value = true;
 },
@@ -63,34 +95,75 @@ const componentOptions = {
       onInput: function(event) {
   if ('detail' in event && typeof event.detail === 'object') {
     {
-      const _modelValue = event.detail.value;
-      this.setData({
-        'value': _modelValue
-      });
-      this._updateComputed();
-      this.triggerEvent('update:value', _modelValue);
-    }
-  } else if ('target' in event) {
-    const field = event.target;
-    if (field) {
-      const _modelValue2 = field.value;
+      const _modelValue2 = event.detail.value;
       this.setData({
         'value': _modelValue2
       });
       this._updateComputed();
       this.triggerEvent('update:value', _modelValue2);
     }
+  } else if ('target' in event) {
+    const field = event.target;
+    if (field) {
+      const _modelValue3 = field.value;
+      this.setData({
+        'value': _modelValue3
+      });
+      this._updateComputed();
+      this.triggerEvent('update:value', _modelValue3);
+    }
   }
 },
       _emitUpdateValue: function(detail) { this.triggerEvent('update:value', detail) },
-      _updateComputed: function() {
-    // 没有计算属性需要更新
+      _computed_showClear: function() {
+    return this.properties.clearable && !this.properties.disabled && this.data.value !== ''
+  },
+      _updateComputed: function(changes) {
+    const table = [["showClear",["clearable","disabled","value"]]];
+    const writes = changes?.map(key => key.replace(/\[(\d+)\]/g, '.$1'));
+    const affected = deps => !deps || writes.some(write => deps.some(dep =>
+      dep === write || dep.startsWith(write + '.') || write.startsWith(dep + '.')
+    ));
+    if (writes) {
+      for (const [key, deps] of table) {
+        if (this[key]?._isComputed && affected(deps)) this[key]._dirty = true;
+      }
+    }
+    const patch = {};
+    for (const [key, deps] of table) {
+      const computed = this[key];
+      if (computed?._isComputed) {
+        void computed.value;
+      } else if (!writes || affected(deps)) {
+        const value = this['_computed_' + key]();
+        if ((value !== null && typeof value === 'object') || !Object.is(this.data?.[key], value)) patch[key] = value;
+      }
+    }
+    if (Object.keys(patch).length) (this._setComputedData || this.setData).call(this, patch);
+  }
+    },
+    observers: {
+      disabled: function() {
+    if (this.__computedReady) this._updateComputed(["disabled"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  },
+      clearable: function() {
+    if (this.__computedReady) this._updateComputed(["clearable"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  },
+      value: function() {
+    if (this.__computedReady) this._updateComputed(["value"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
   }
     },
     _reactiveVariables: [{
         name: "focused",
         type: "ref",
         initialValue: false
+      }, {
+        name: "showClear",
+        type: "computed",
+        initialValue: function() { return this.properties.clearable && !this.properties.disabled && this.data.value !== '' }
       }]
   };
 
