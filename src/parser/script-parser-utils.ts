@@ -158,7 +158,7 @@ export function createVariableInfoFromDeclarator(
     type: kind,
     init: macroInit.initValue,
     ...(sharedKey && { sharedKey }),
-    ...(calleeName === 'computed' && declarator.loc && { line: declarator.loc.start.line }),
+    ...((calleeName === 'computed' || calleeName === 'useTemplateRef') && declarator.loc && { line: declarator.loc.start.line }),
     ...(nativeComputed?.setter !== undefined && { computedSetter: nativeComputed.setter }),
     ...(nativeComputed?.warning !== undefined && { computedWarning: nativeComputed.warning }),
     ...(typeof staticInitializer === 'string' && { literalStringInitializer: staticInitializer }),
@@ -255,7 +255,7 @@ function createMacroVariableInit(
 
   if (calleeName === 'useTemplateRef') {
     return {
-      initValue: extractUseTemplateRefInfo(init, name, result),
+      initValue: extractUseTemplateRefInfo(init, name),
       isReactive: false,
       macroType: calleeName
     }

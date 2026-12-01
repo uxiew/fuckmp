@@ -22,7 +22,7 @@ import {
 
 type SetupContext = Partial<Pick<TransformContext,
   'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' |
-  'nativeFallthrough' | 'providedValues' | 'injectedValues'
+  'nativeFallthrough' | 'providedValues' | 'injectedValues' | 'nativeTemplateRefBindings'
 >>
 
 /**
@@ -62,7 +62,7 @@ export class MiniProgramOptionsGenerator {
     }
 
     const setup = serializeSetupVariables(context)
-    if (setup.some(variable => 'initialize' in variable) || context.nativeWatcherEntries) {
+    if (setup.some(variable => 'initialize' in variable || variable.type === 'templateRef') || context.nativeWatcherEntries) {
       options._reactiveVariables = setup
     }
     return this.serializer.stringifyWithFunctions(filterInvalidOptions(options))
@@ -97,8 +97,9 @@ export class MiniProgramOptionsGenerator {
         ...createLifecycleOptions(context.lifecycle)
       })
 
-      const setup = serializeSetupVariables(context)
+      const setup = serializeSetupVariables(context, templateResult)
       if (setup.length) options._reactiveVariables = setup
+      if (templateResult?.nativeTemplateRefs?.length) options._fmpTemplateRefs = templateResult.nativeTemplateRefs
       Object.assign(options, createProvideRelationOptions(context, false))
     }
 
@@ -160,8 +161,9 @@ export class MiniProgramOptionsGenerator {
     }
     if (context.nativeFallthrough?.externalClasses.length) options.externalClasses = context.nativeFallthrough.externalClasses
 
-    const setup = serializeSetupVariables(context)
+    const setup = serializeSetupVariables(context, templateResult)
     if (setup.length) options._reactiveVariables = setup
+    if (templateResult?.nativeTemplateRefs?.length) options._fmpTemplateRefs = templateResult.nativeTemplateRefs
     Object.assign(options, createProvideRelationOptions(context, true))
 
     return this.serializer.stringifyWithFunctions(options)
@@ -202,7 +204,7 @@ export class MiniProgramOptionsGenerator {
 
 type SetupVariable = {
   name: string
-  type: ReactiveVariableInfo['type'] | 'data'
+  type: ReactiveVariableInfo['type'] | 'data' | 'templateRef'
   shallowRef?: true
   sharedKey?: string
   initialValue?: unknown
@@ -215,11 +217,13 @@ function createWatcherEntryOptions(context: SetupContext): Record<string, Execut
     : {}
 }
 
-function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariables' | 'setupInitializers'>): SetupVariable[] {
+function serializeSetupVariables(context: SetupContext, template?: TemplateTransformResult): SetupVariable[] {
   const remaining = new Map(context.reactiveVariables)
+  const refNames = new Set([...context.nativeTemplateRefBindings?.keys() ?? [],
+    ...template?.nativeTemplateRefs?.flatMap(ref => ref.names) ?? []])
   const setup: SetupVariable[] = []
   const appendStatic = (variable: ReactiveVariableInfo) => {
-    setup.push(variable.type === 'computed' ? {
+    setup.push(refNames.has(variable.name) ? { name: variable.name, type: 'templateRef' } : variable.type === 'computed' ? {
       ...variable, initialValue: typeof variable.initialValue === 'string'
         ? new ExecutableOptionValue(convertArrowFunctionToRegular(variable.initialValue))
         : variable.initialValue

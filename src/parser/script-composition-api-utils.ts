@@ -339,7 +339,7 @@ function collectBindingKinds(
       const binding = path.scope.getBinding(id.name)
       if (!binding || !apiName) return
 
-      if (apiName === 'ref' || apiName === 'shallowRef' || apiName === 'computed') {
+      if (apiName === 'ref' || apiName === 'shallowRef' || apiName === 'computed' || apiName === 'useTemplateRef') {
         refBindings.add(binding)
       } else if (apiName === 'reactive') {
         reactiveBindings.add(binding)

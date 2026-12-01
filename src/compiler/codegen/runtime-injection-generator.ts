@@ -162,6 +162,10 @@ function initializeSetupVariables(instance, variables) {
   instance._nextTick ||= nativeNextTick;
   for (const variable of variables || []) {
     const { name, type, initialize } = variable;
+    if (type === 'templateRef') {
+      instance[name] = shallowRef(null, undefined, name);
+      continue;
+    }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
     if (variable.sharedKey) {
       attachSharedSetupState(instance, variable, value);
@@ -227,7 +231,7 @@ function decodeRouteQuery(options) {
 }
 
 function createPage(pageConfig) {
-  const { _reactiveVariables: setup, ...options } = pageConfig;
+  const { _reactiveVariables: setup, _fmpTemplateRefs: templateRefs, ...options } = pageConfig;
   pageConfig = options;
   ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
   const originalOnLoad = pageConfig.onLoad || function() {};
@@ -235,6 +239,7 @@ function createPage(pageConfig) {
     if (args.length) this.options = args[0] = decodeRouteQuery(args[0]);
     initializeNativeData(this);
     initializeSetupVariables(this, setup);
+    initializeNativeTemplateRefs(this, templateRefs, true);
     this._fmpPrimeInject?.();
     this.__computedReady = !!setup?.some(variable => variable.type === 'computed');
     if (pageConfig._fmpProvideKeys?.length) {
@@ -253,6 +258,12 @@ function createPage(pageConfig) {
     if (this.__computedReady) this._updateComputed();
   };
   pageConfig._nextTick = nativeNextTick;
+  if (templateRefs?.length) {
+    const originalOnReady = pageConfig.onReady;
+    pageConfig.onReady = function() {
+      return mountWithNativeTemplateRefs(this, originalOnReady, arguments);
+    };
+  }
   const originalOnUnload = pageConfig.onUnload;
   pageConfig.onUnload = function() {
     try {
@@ -307,6 +318,8 @@ function finishNativeMount(state, callback) {
  * 创建组件
  */
 function createComponent(componentConfig) {
+  const { _fmpTemplateRefs: templateRefs, ...options } = componentConfig;
+  componentConfig = options;
   ${hasNativeWatchers ? 'attachNativeWatchers(componentConfig.methods);' : ''}
   __fmpComposition.installProvideRelations(componentConfig);
   const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
@@ -315,6 +328,7 @@ function createComponent(componentConfig) {
   lifetimes.attached = function() {
     initializeNativeData(this);
     initializeSetupVariables(this, componentConfig._reactiveVariables);
+    initializeNativeTemplateRefs(this, templateRefs, false);
     this._fmpPrimeInject?.();
     this.__computedReady = !!componentConfig._reactiveVariables?.some(variable => variable.type === 'computed');
     originalAttached.apply(this, arguments);
@@ -328,6 +342,12 @@ function createComponent(componentConfig) {
     runNativeMount(state);
   };
   (componentConfig.methods || (componentConfig.methods = {}))._nextTick = nativeNextTick;
+  if (templateRefs?.length) {
+    const originalReady = lifetimes.ready || componentConfig.ready;
+    lifetimes.ready = function() {
+      return mountWithNativeTemplateRefs(this, originalReady, arguments);
+    };
+  }
   const originalDetached = lifetimes.detached || componentConfig.detached;
   lifetimes.detached = function() {
     const mount = originalReady && nativeMounts.get(this);

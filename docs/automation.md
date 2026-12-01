@@ -37,7 +37,7 @@ tests/
 - TS + SCSS 基础模板：[脚手架编译测试](../tests/cli/create-templates.test.ts)。
 - 宏与模型：[类型 props](../tests/e2e/define-props-type-based.test.ts)、[类型 emits](../tests/e2e/typed-emits.test.ts)、[原生 v-model](../tests/e2e/native-v-model.test.ts)、[默认值](../tests/e2e/with-defaults-props.test.ts)、[props 解构](../tests/e2e/reactive-props-destructure.test.ts)。
 - 原生映射：[插槽与依赖注入](../tests/e2e/slots-provide-inject-boundary.test.ts)、[组合式 API](../tests/e2e/composition-api-native.test.ts)、[useId](../tests/e2e/use-id-native.test.ts)。
-- 降级边界：[模板](../tests/e2e/unsupported-template-boundary.test.ts)、[watcher](../tests/e2e/watcher-degrade.test.ts)、[defineExpose](../tests/e2e/define-expose-degrade.test.ts)、[defineOptions](../tests/e2e/define-options-degrade.test.ts)、[defineSlots](../tests/e2e/define-slots-degrade.test.ts)、[useTemplateRef](../tests/e2e/use-template-ref-degrade.test.ts)。
+- 降级边界：[模板](../tests/e2e/unsupported-template-boundary.test.ts)、[watcher](../tests/e2e/watcher-degrade.test.ts)、[defineExpose](../tests/e2e/define-expose-degrade.test.ts)、[defineOptions](../tests/e2e/define-options-degrade.test.ts)、[defineSlots](../tests/e2e/define-slots-degrade.test.ts)、[模板 ref 原生映射与降级](../tests/e2e/use-template-ref-native.test.ts)。
 - 可选冒烟：[DevTools](#自动化冒烟测试)（执行 `tsx scripts/real-miniprogram-devtools-smoke.ts`）和 [npm 打包安装](#npm-包发布验收)，两者默认跳过。
 
 ### 真实示例验收

@@ -45,18 +45,16 @@ describe('script-native-boundary-utils', () => {
     expect(context.provideInject?.variables).toEqual(['themeValue'])
   })
 
-  it('合并 useTemplateRef 降级 refs 与 variables', () => {
+  it('记录 useTemplateRef 变量与模板 key 的对应关系', () => {
     const context = createScriptTransformContext('components/card.vue', false)
 
     applyUseTemplateRefVariable({ name: 'panel', init: { ref: 'panelRef', variable: 'panel' } }, context)
     applyUseTemplateRefVariable({ name: 'button', init: { ref: 'buttonRef', variable: 'button' } }, context)
 
-    expect(context.templateRefs).toMatchObject({
-      unsupported: true,
-      strategy: 'degraded',
-      refs: ['panelRef', 'buttonRef'],
-      variables: ['panel', 'button']
-    })
+    expect(context.nativeTemplateRefBindings).toEqual(new Map([
+      ['panel', { key: 'panelRef' }],
+      ['button', { key: 'buttonRef' }]
+    ]))
   })
 
   it('为组件 useId 写入 data 并追加 attached 初始化', () => {

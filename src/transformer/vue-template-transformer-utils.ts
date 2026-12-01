@@ -4,7 +4,7 @@ import { resolveScopedSlots } from './vue-template-scoped-slots.js'
  */
 
 import { parseExpression } from '@babel/parser'
-import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
+import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateFor, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { lowerInlineUpdate } from './vue-template-inline-update.js'
 import type { TransformContext } from '@/types/index.js'
@@ -25,9 +25,10 @@ import {
   renderVueTemplateModelValue
 } from './vue-template-node-utils.js'
 import { createModelLoop, isLoopAlias, resolveIndexedModel, type ModelLoop } from './vue-template-model-path.js'
-import { isCustomComponentTag, nativeChangeModelTags } from './vue-template-node-basic-utils.js'
+import { isCustomComponentTag, isDynamicDirectiveArgument, nativeChangeModelTags, resolveStaticDirectiveArgument } from './vue-template-node-basic-utils.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
 import { renderUiElement, type UiRootAttributes } from './ui/render.js'
+import { resolveUiTag } from './ui/registry.js'
 import { collectInlineUiEvents, resolveUiEventKey } from './ui/events.js'
 import type { UiSelection } from './ui/group-selection.js'
 import { applyUiItemClass } from './ui/item-class.js'
@@ -39,6 +40,7 @@ import { hasSlotContent, renderNativeSlotPresence, renderSlotOutlet, resolveStat
 import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } from './wxml-binding-normalization.js'
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 import { getSfcCssBindings } from './sfc-css-bindings.js'
+import { registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -215,6 +217,10 @@ export function transformVueTemplateElementNode(
   selection: UiSelection | null = null,
   root = false
 ): string {
+  let inline = getInlineSfc(context, node)
+  const isVirtual = /^(?:block|slot|template|component|teleport|router-view|routerview|transition)$/i.test(node.tag) ||
+    Boolean(inline) || resolveUiTag(node.tag, context) !== undefined
+  if (isVirtual) node = stripVirtualTemplateRefs(node, result, isTemplateRefProp)
   if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition)$/.test(node.tag)) {
     const teleport = /^teleport$/i.test(node.tag)
     const transition = /^transition$/i.test(node.tag)
@@ -226,7 +232,6 @@ export function transformVueTemplateElementNode(
     })
     return teleport || transition ? node.children.map(child => renderChild(child)).join('') : ''
   }
-  let inline = getInlineSfc(context, node)
   if (!inline) resolveScopedSlots(node, context, result)
   while (inline) {
     resolveScopedSlots(node, context, result, inline.filename)
@@ -305,7 +310,13 @@ export function transformVueTemplateElementProps(
   const uiEvents = needsEventWrappers || hasModelListener || hasComponentEmit || uiAttrs && (uiAttrs.modelWrite || eventMap && !isCustomComponentTag(tagName))
     ? collectInlineUiEvents() : undefined
 
+  let refClass = ''
   props.forEach(prop => {
+    if (isTemplateRefProp(prop)) {
+      const marker = registerNativeTemplateRef(prop, result, context, tagName, loops.length > 0)
+      if (marker) refClass += ' ' + marker
+      return
+    }
     if (prop.type === 6) {
       if (prop.name === 'class') {
         staticClass = prop.value?.content || ''
@@ -359,6 +370,7 @@ export function transformVueTemplateElementProps(
   })
   if (uiEvents) attrs.push(...uiEvents.render(result, context))
 
+  if (refClass) staticClass = (staticClass + refClass).trim()
   if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
   if (uiAttrs?.dynamicClass) {
     const staticAndUser = transformVueTemplateClassBinding(staticClass, dynamicClass, result, context)
@@ -380,6 +392,10 @@ export function transformVueTemplateElementProps(
   }
 
   return attrs.length > 0 ? ` ${attrs.join(' ')}` : ''
+}
+
+function isTemplateRefProp(prop: VueTemplateProp): boolean {
+  return prop.type === 6 ? prop.name === 'ref' : prop.name === 'bind' && resolveStaticDirectiveArgument(prop.arg) === 'ref'
 }
 
 /**
@@ -539,21 +555,6 @@ function resolveModelTarget(path: string, context: TransformContext): NativeMode
 
 function readModifier(modifier: string | { content: string }): string {
   return typeof modifier === 'string' ? modifier : modifier.content
-}
-
-function isDynamicDirectiveArgument(arg: VueTemplateExpression | undefined): boolean {
-  return Boolean(arg && 'isStatic' in arg && arg.isStatic === false)
-}
-
-function resolveStaticDirectiveArgument(arg: VueTemplateExpression | undefined): string | undefined {
-  if (!isDynamicDirectiveArgument(arg)) return getSimpleVueExpression(arg)
-  const raw = arg?.loc?.source
-  if (typeof raw !== 'string' || !raw.startsWith('[') || !raw.endsWith(']')) return undefined
-  try {
-    const literal = parseExpression(raw.slice(1, -1))
-    if (literal.type === 'StringLiteral' && /^[\w:-]+$/.test(literal.value)) return literal.value
-  } catch {}
-  return undefined
 }
 
 function resolveNativeEventHandler(handler: string, context: TransformContext): string | null {

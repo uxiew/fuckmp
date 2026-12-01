@@ -176,6 +176,7 @@ export interface TransformContext {
   scriptWarnings?: Array<{ message: string; line?: number }>
   /** 原生目标下降级的模板引用 */
   templateRefs?: Record<string, unknown> & { refs?: string[]; variables?: string[] }
+  nativeTemplateRefBindings?: Map<string, { key?: string; line?: number }>
   /** 原生目标下编译为稳定 data id 的 useId 调用 */
   useIds?: Record<string, unknown>
   /** 原生目标下降级的 provide/inject 调用 */

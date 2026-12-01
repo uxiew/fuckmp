@@ -55,7 +55,7 @@
 | 响应式工具 API（`shallowRef`/`triggerRef`/`toRef`/`toRefs`/`readonly`/`shallowReadonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 原生映射 / 不支持 API 明确降级 | 浅 ref 深层修改可用 `triggerRef` 主动刷新；只读视图阻止写入并警告；原始对象工具保留 JavaScript 身份；`customRef`、`shallowReactive` 等无法等价映射的调用报告文件和行号 | `tests/e2e/composition-api-native.test.ts` |
 | 本地 composable 模块（同 SFC + 跨文件相对路径） | 静态展开 | 支持局部状态、模块级共享 `ref`/`reactive`、同步方法、顶层 watcher 和[受支持的生命周期](native-first-runtime-boundary.md)；第三方包或动态实现报错并定位到调用行 | `tests/e2e/composition-api-native.test.ts`、`tests/e2e/native-script-contract.test.ts` |
 | `useId` | 已原生映射 | 非 SSR 微信原生目标下编译为稳定 `data` id；组件实例在 `attached` 中追加实例级唯一后缀，不生成 ID runtime 模块 | `tests/e2e/use-id-native.test.ts` |
-| `useTemplateRef` | 明确降级 | 微信原生目标无 Vue template ref / DOM 或组件实例等价桥接；产物输出降级注释和 template refs，不生成运行时代理 | `tests/e2e/use-template-ref-degrade.test.ts` |
+| `useTemplateRef` | 静态原生映射 / 其他形态明确降级 | 静态模板 ref 返回微信原生组件实例或 SelectorQuery 句柄，不提供 Vue 公开实例或 DOM | `tests/e2e/use-template-ref-native.test.ts` |
 
 ## 原生微信小程序输出约束
 
@@ -80,7 +80,7 @@
 10. 已完成：`Transition` / `KeepAlive` 在微信原生目标下明确降级。
 11. 已完成：`watch/watchEffect/watchPostEffect/watchSyncEffect` 与 `onWatcherCleanup` 在可静态追踪范围内原生映射为 `setData` 依赖比较 + `observers` + `onUnload`/`detached` 清理（不可静态追踪形态保持显式降级）。
 12. 已完成：Vue 3.5 `useId` 在微信原生目标下原生稳定 ID 映射。
-13. 已完成：Vue 3.5 `useTemplateRef` 在微信原生目标下明确降级。
+13. 已完成：Vue 3.5 `useTemplateRef` 与普通静态模板 ref 映射至微信原生查询。
 14. 已完成：跨文件本地 composable 及其 watcher 静态展开，以及浅 ref、手动触发、深浅只读和原始对象工具的原生映射。不支持的组合式 API 保持显式编译警告。
 
 补充约束：不得恢复旧版 `setInterval` 轮询式 `watch` helper，也不得引入完整 Vue 响应式运行时；`runtime-injection.js` 白名单仍保持 `core` 与按需 `reactivity`。

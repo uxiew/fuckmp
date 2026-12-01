@@ -14,6 +14,11 @@ export function collectSetupInitializers(ast: t.File): Map<string, SetupInitiali
       if (!t.isIdentifier(id) || !isSetupDeclaration(path.parentPath) ||
         t.isFunctionExpression(init) || t.isArrowFunctionExpression(init)) return
       const macro = t.isCallExpression(init) ? getVueCallName(init, path.scope) : null
+      if (macro === 'useTemplateRef') {
+        initializers.set(id.name, { kind: 'static', value: null })
+        refKinds.set(id.name, 'ref')
+        return
+      }
       if (macro && macro !== 'ref' && macro !== 'reactive') return
       const value = macro && t.isCallExpression(init) ? init.arguments[0] : init
       const staticValue = readStaticScriptValue(value)

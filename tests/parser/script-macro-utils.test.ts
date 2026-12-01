@@ -100,7 +100,7 @@ describe('script-macro-utils', () => {
   it('提取 useTemplateRef 字符串 ref key', () => {
     const declarator = variableDeclaratorOf(`const panel = useTemplateRef('panelRef')`)
 
-    const info = extractUseTemplateRefInfo(declarator.init as CallExpression, 'panel', parseContext())
+    const info = extractUseTemplateRefInfo(declarator.init as CallExpression, 'panel')
 
     expect(info).toEqual({
       variable: 'panel',

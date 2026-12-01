@@ -96,8 +96,8 @@ const LATEST_MATRIX_ROWS = [
   },
   {
     label: '`useTemplateRef`',
-    status: '明确降级',
-    refs: ['tests/e2e/use-template-ref-degrade.test.ts']
+    status: '静态原生映射 / 其他形态明确降级',
+    refs: ['tests/e2e/use-template-ref-native.test.ts']
   }
 ]
 
@@ -115,7 +115,7 @@ const NATIVE_FIRST_REFS = [
   'tests/e2e/watcher-degrade.test.ts',
   'tests/e2e/composition-api-native.test.ts',
   'tests/e2e/use-id-native.test.ts',
-  'tests/e2e/use-template-ref-degrade.test.ts'
+  'tests/e2e/use-template-ref-native.test.ts'
 ]
 
 describe('Vue 3.5 Native-first 文档一致性', () => {

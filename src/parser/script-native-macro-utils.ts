@@ -58,7 +58,7 @@ export function lowerMacroReferences(ast: t.File, filename: string): Composition
       if (!binding) return
 
       if (t.isIdentifier(id) && (macro === 'reactive' || macro === 'computed')) reactiveBindings.add(binding)
-      if (t.isIdentifier(id) && macro === 'ref') refBindings.add(binding)
+      if (t.isIdentifier(id) && (macro === 'ref' || macro === 'useTemplateRef')) refBindings.add(binding)
       if (macro === 'defineEmits' && t.isIdentifier(id)) emitBindings.add(binding)
       if (macro === 'defineModel') {
         const name = init.arguments[0]

@@ -35,7 +35,8 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `defineProps` / `withDefaults` | 转为 `Component.properties`，支持可解析的内联、本地和相对路径导入类型，以及静态默认值、静态数组／对象工厂和响应式 props 解构。 |
 | `defineEmits` | 提取声明事件并映射到 `this.triggerEvent`；Vue 监听器直接拿到单个 payload。原生标签的事件监听器仍收到事件对象。类型声明支持可解析的调用签名、具名元组和相对导入类型。 |
 | `defineModel` / `v-model` | 默认或静态具名模型映射为属性、`update:*` 事件及写回。支持已覆盖的微信原生控件，以及元组解构配合 `.trim`、`.number` 的用法；不支持动态模型名。 |
-| `defineExpose`、`defineOptions`、`defineSlots`、`useTemplateRef` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。 |
+| `defineExpose`、`defineOptions`、`defineSlots` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。 |
+| 普通模板 ref、`useTemplateRef` | 静态引用返回微信原生组件或 SelectorQuery 句柄；不提供 Vue 公开实例或 DOM。 |
 
 ## 组件、插槽与依赖注入
 

@@ -161,6 +161,16 @@ export async function parseAndTransformSfcSections(
     }
   }
 
+  const renderedRefs = new Set(results.template?.nativeTemplateRefs?.flatMap(ref => ref.names))
+  for (const [name, { key, line }] of context.nativeTemplateRefBindings ?? []) {
+    if (renderedRefs.has(name)) continue
+    ;(context.scriptWarnings ??= []).push({
+      ...(line !== undefined && { line }),
+      message: key ? `useTemplateRef 降级: 没有可用的 ref="${key}"；${name}.value 保持 null，请使用静态模板 ref` :
+        `useTemplateRef 降级: 仅支持一个静态字符串参数；${name}.value 保持 null，请使用 useTemplateRef('名称')`
+    })
+  }
+
   if (wxs.length) results.wxs = await options.compileWxs?.(wxs) ?? []
   results.styles.push(
     ...Array.from(results.template?.uiStyles ?? [], wxss => {

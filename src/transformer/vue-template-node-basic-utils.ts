@@ -1,6 +1,22 @@
 import { parseExpression } from '@babel/parser'
 import { isExpression, type Expression } from '@babel/types'
+import { getSimpleVueExpression, type VueTemplateExpression } from '@/parser/vue-template-ast.js'
 import type { TemplateTransformResult } from './template-transformer.js'
+
+export function isDynamicDirectiveArgument(arg: VueTemplateExpression | undefined): boolean {
+  return Boolean(arg && 'isStatic' in arg && arg.isStatic === false)
+}
+
+export function resolveStaticDirectiveArgument(arg: VueTemplateExpression | undefined): string | undefined {
+  if (!isDynamicDirectiveArgument(arg)) return getSimpleVueExpression(arg)
+  const raw = arg?.loc?.source
+  if (typeof raw !== 'string' || !raw.startsWith('[') || !raw.endsWith(']')) return undefined
+  try {
+    const literal = parseExpression(raw.slice(1, -1))
+    if (literal.type === 'StringLiteral' && /^[\w:-]+$/.test(literal.value)) return literal.value
+  } catch {}
+  return undefined
+}
 
 /**
  * 根据 Vue `:class` 表达式生成 WXML class 表达式片段。

@@ -177,13 +177,14 @@ Vue 3.5 `useId` 用于生成应用内唯一、SSR 与客户端渲染稳定一致
 
 ### `useTemplateRef`
 
-Vue 3.5 `useTemplateRef` 用于获取模板 ref 对应的 DOM 或组件实例引用。微信原生小程序目标没有 Vue DOM/component instance 等价桥接，因此当前处理为**明确降级**：
+静态 `ref="target"` 可绑定 `const target = ref(null)` 或 `const handle = useTemplateRef('target')`。编译器保留用户的 id 和 class，并添加供微信原生查询使用的 class：
 
-- 编译产物输出 `useTemplateRef 降级` 注释和 template refs。
-- 不生成 `__templateRef`、DOM/组件实例代理或额外 runtime 模块。
-- 不把该能力加入 thin runtime 白名单。
+- 对独立小程序组件，`.value` 是 `selectComponent` 的返回值，不是 Vue 公开实例；跨组件数据流优先用 props/emits。
+- 对微信原生元素，`.value` 是带 `selector` 和 `query()` 的句柄。比如用 `handle.value?.query()?.boundingClientRect(callback).exec()` 查询布局，不能调用 DOM API。
+- 初次查询在原生 ready 时执行，有模板 ref 的 SFC 会在查询完成后执行 `onMounted`；`await nextTick()` 等待本批渲染及查询。被 `v-if` 移除的引用及卸载后的引用为 `null`。
+- 句柄只用于脚本，不同步至 WXML data。动态 key、动态或函数引用、`v-for` 引用数组及无独立原生节点的标签会产生带行号的降级诊断；需要这些形态时可直接使用原生选择器。
 
-验证测试：`tests/e2e/use-template-ref-degrade.test.ts`。
+验证测试：`tests/e2e/use-template-ref-native.test.ts`。
 
 ### `Transition` / `KeepAlive`
 
@@ -225,7 +226,7 @@ Vue `<Transition>` 负责进入/离开阶段的 class、hook 与时序管理；`
 - `tests/e2e/watcher-degrade.test.ts`
 - `tests/e2e/composition-api-native.test.ts`
 - `tests/e2e/use-id-native.test.ts`
-- `tests/e2e/use-template-ref-degrade.test.ts`
+- `tests/e2e/use-template-ref-native.test.ts`
 - `tests/e2e/unsupported-template-boundary.test.ts`
 
 ## 后续开发顺序

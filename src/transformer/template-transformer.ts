@@ -50,6 +50,7 @@ export interface TemplateTransformResult {
   slotWarnings?: Array<{ message: string; line: number }>
   hasNativeSlotFallback?: boolean
   eventWarnings?: Array<{ message: string; line: number }>
+  nativeTemplateRefs?: Array<{ names: string[]; selector: string; component: boolean }>
   uiStyles?: Set<string>
   uiCheckboxModule?: string
   wxmlLiterals?: { module: string; values: Map<string, string> }

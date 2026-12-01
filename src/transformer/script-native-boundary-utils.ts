@@ -11,12 +11,10 @@ import {
   createDefineSlotsDegradeRecord,
   createProvideInjectDegradeRecord,
   createUseIdNativeRecord,
-  createUseTemplateRefDegradeRecord,
   createWatcherDegradeRecord,
   generateUseIdComponentInitCode,
   getUseIdEntries,
-  logger,
-  mergeUseTemplateRefDegradeRecord
+  logger
 } from '@/utils/index.js'
 import { appendLifecycleCode } from './script-transformer-utils.js'
 
@@ -76,16 +74,13 @@ function recordMacroWarning(context: TransformContext, macroCall: MacroCall, lab
   })
 }
 
-/**
- * 将 useTemplateRef 变量标记为原生小程序目标降级记录。
- */
 export function applyUseTemplateRefVariable(variable: VariableInfo, context: TransformContext): void {
-  const refInfo = readInitializerRecord(variable.init)
-  const previousRefs = Array.isArray(context.templateRefs?.refs) ? context.templateRefs!.refs : []
-  const record = createUseTemplateRefDegradeRecord(readInitializerString(refInfo.ref), readInitializerString(refInfo.variable) || variable.name, previousRefs)
-  context.templateRefs = mergeUseTemplateRefDegradeRecord(context.templateRefs, record)
-
-  logger.warn(`useTemplateRef 已在原生小程序目标下降级: ${context.filename}`)
+  const key = readInitializerString(readInitializerRecord(variable.init).ref)
+  ;(context.nativeTemplateRefBindings ??= new Map()).set(variable.name, {
+    ...(key !== undefined && { key }),
+    ...(variable.line !== undefined && { line: variable.line })
+  })
+  context.reactiveVariables?.set(variable.name, { name: variable.name, type: 'ref', initialValue: null, shallowRef: true })
 }
 
 /**

@@ -4,7 +4,7 @@
 
 import type { ArrayPattern, CallExpression, Node, ObjectPattern } from '@babel/types'
 import * as t from '@babel/types'
-import { extractArgumentValue, type ScriptCodegenVariables } from './script-codegen-utils.js'
+import type { ScriptCodegenVariables } from './script-codegen-utils.js'
 import { getStaticPropertyKey, readStaticDefault, readStaticScriptValue, type StaticValue } from './script-static-value.js'
 
 /**
@@ -95,15 +95,12 @@ export function extractDefineModelInfo(
  */
 export function extractUseTemplateRefInfo(
   node: CallExpression,
-  variableName: string,
-  result: ScriptMacroParseContext
-): { variable: string; ref: string } {
+  variableName: string
+): { variable: string; ref?: string } {
   const firstArg = node.arguments[0]
-  const refName = firstArg ? extractArgumentValue(firstArg, result.variables) : variableName
-
   return {
     variable: variableName,
-    ref: typeof refName === 'string' ? refName : variableName
+    ...(node.arguments.length === 1 && t.isStringLiteral(firstArg) && firstArg.value && { ref: firstArg.value })
   }
 }
 
