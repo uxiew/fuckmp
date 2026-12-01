@@ -38,6 +38,28 @@ import fmt from './fmt.wxs'
 module.exports = { number: function (n) { return n + 1; } };
 ```
 
+**TypeScript 项目**：`fuckmp` 已提供 `*.wxs` 的模块声明，无需自行写类型声明文件。新建的 TypeScript 脚手架项目已配置 `fuckmp/wxs`；已有项目可在 `tsconfig.json` 的 `compilerOptions.types` 中加入它（保留数组中的其他项）。如果项目已加载 `fuckmp` 的根入口类型，则无需重复配置。
+
+```json
+{
+  "compilerOptions": {
+    "types": ["fuckmp/wxs"]
+  }
+}
+```
+
+```vue
+<script setup lang="ts">
+import fmt from './fmt.wxs'
+</script>
+
+<template>
+  <text>{{ fmt.number(12) }}</text>
+</template>
+```
+
+`vue-tsc` 能识别 SFC 中的导入，`tsc` 也能识别普通 `.ts` 文件中的同样导入。默认导出的类型是 `any`，不会根据 WXS 源码提示成员名或检查调用签名。**能通过类型检查不代表能在逻辑层执行**；实际使用时，WXS 模块仍只在视图层运行。
+
 模块名以英文字母或下划线开头，后续可用英文字母、数字和下划线。同一 SFC 内不能重名，也不能与脚本绑定、props 或编译器保留名（如 `wxsH`、`fmpBindings*`）冲突。
 
 ## require 与语法限制
