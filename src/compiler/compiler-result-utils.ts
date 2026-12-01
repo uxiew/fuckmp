@@ -3,6 +3,13 @@
  */
 
 import type { CompileResult } from '@/types/index.js'
+import { WxsError } from '@/parser/wxs-declarations.js'
+
+export class InlineSfcError extends Error {
+  constructor(readonly file: string, readonly line: number, message: string) {
+    super(`${file}:${line}: ${message}`)
+  }
+}
 
 /**
  * 创建空编译结果。
@@ -72,10 +79,12 @@ export function createCompileError(
   error: unknown
 ): CompileResult['errors'][number] {
   const normalizedError = normalizeError(error)
+  const hasLocation = error instanceof WxsError || error instanceof InlineSfcError
   const compileError: CompileResult['errors'][number] = {
-    file: filePath,
+    file: hasLocation ? error.file : filePath,
     message: normalizedError.message
   }
+  if (hasLocation && error.line !== undefined) compileError.line = error.line
 
   if (normalizedError.stack) {
     compileError.stack = normalizedError.stack

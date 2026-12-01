@@ -6,11 +6,13 @@ import { resolveScopedSlots } from './vue-template-scoped-slots.js'
 import { parseExpression } from '@babel/parser'
 import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/index.js'
+import { lowerInlineUpdate } from './vue-template-inline-update.js'
 import type { TransformContext } from '@/types/index.js'
 import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
 import {
   extractVueTemplateExpression,
   extractWxmlTemplateExpression,
+  renderWxsEvent,
   isVueTemplateSelfClosingTag,
   mapVueTemplateEventName,
   resolveVueTemplateForKeyExpression,
@@ -31,10 +33,12 @@ import { collectInlineUiEvents, resolveUiEventKey } from './ui/events.js'
 import type { UiSelection } from './ui/group-selection.js'
 import { applyUiItemClass } from './ui/item-class.js'
 import { renderLiteralWxmlText } from './wxml-literals.js'
+import { renderHtmlFormModel } from './vue-template-html-forms.js'
 import { expandInlineSfc, getInlineSfc } from './sfc-inline.js'
 import { isNativeSfcEvent } from './sfc-native-events.js'
 import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } from './wxml-binding-normalization.js'
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
+import { getSfcCssBindings } from './sfc-css-bindings.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -49,18 +53,18 @@ export function transformVueTemplateASTNode(
   result: TemplateTransformResult,
   context: TransformContext,
   loops: readonly ModelLoop[] = [],
-  selection: UiSelection | null = null, itemClass?: string
+  selection: UiSelection | null = null, itemClass?: string, root = false
 ): string {
   if (!node) return ''
   const renderChild: VueTemplateChildRenderer = (child, scope = selection, item) => transformVueTemplateASTNode(child, result, context, loops, scope, item)
-  const renderItem = (child: VueTemplateNode) => renderChild(child, selection, itemClass)
+  const renderItem = (child: VueTemplateNode) => transformVueTemplateASTNode(child, result, context, loops, selection, itemClass, root || node.type === 0)
 
   switch (node.type) {
     case 1: // ELEMENT
       if (itemClass && node.tag === 'block') {
         return transformVueTemplateElementNode(node, result, context, renderItem, loops, selection)
       }
-      return applyUiItemClass(transformVueTemplateElementNode(node, result, context, renderChild, loops, selection), itemClass)
+      return applyUiItemClass(transformVueTemplateElementNode(node, result, context, renderChild, loops, selection, root), itemClass)
     case 2: // TEXT
       return applyUiItemClass(renderLiteralWxmlText(transformVueTemplateTextNode(node), result, context), itemClass)
     case 5: // INTERPOLATION
@@ -94,7 +98,7 @@ export function transformVueTemplateASTNode(
       return transformVueTemplateForNode(
         node,
         context,
-        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection, itemClass)
+        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection, itemClass, root)
       )
     }
     case 3: // COMMENT
@@ -208,11 +212,33 @@ export function transformVueTemplateElementNode(
   context: TransformContext,
   renderChild: VueTemplateChildRenderer,
   loops: readonly ModelLoop[] = [],
-  selection: UiSelection | null = null
+  selection: UiSelection | null = null,
+  root = false
 ): string {
-  const inline = getInlineSfc(context, node.tag)
+  if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition)$/.test(node.tag)) {
+    const teleport = /^teleport$/i.test(node.tag)
+    const transition = /^transition$/i.test(node.tag)
+    ;(result.eventWarnings ??= []).push({
+      line: node.loc.start.line,
+      message: teleport ? '模板降级: Teleport 无法跨微信原生节点移动，内容保留在原处' :
+        transition ? '模板降级: 微信原生不支持 Vue Transition 过渡，内容直接渲染' :
+        '模板降级: RouterView 不提供 Vue Router 视图，请在配置中声明微信小程序页面'
+    })
+    return teleport || transition ? node.children.map(child => renderChild(child)).join('') : ''
+  }
+  if (node.tag === 'slot' && node.props.some(prop => prop.type === 7 && prop.name === 'bind' &&
+    getSimpleVueExpression(prop.arg) !== 'name')) {
+    ;(result.slotWarnings ??= []).push({
+      line: node.loc.start.line,
+      message: '作用域插槽声明降级: 微信原生 <slot> 不会传递插槽参数，仅支持编译期可解析的透传'
+    })
+  }
+  let inline = getInlineSfc(context, node)
   if (!inline) resolveScopedSlots(node, context, result)
-  if (inline) node = expandInlineSfc(node, inline, result, context)
+  while (inline) {
+    node = expandInlineSfc(node, inline, result, context)
+    inline = getInlineSfc(context, node)
+  }
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
     const slotChildren = (node.children || []).map(child => renderChild(child)).join('')
@@ -221,13 +247,24 @@ export function transformVueTemplateElementNode(
       : `<view slot="${staticSlotName}">${slotChildren}</view>`
   }
 
+  const form = renderHtmlFormModel(node, result, context, (props, tag, modelWrite, inheritStyle = true) =>
+    transformVueTemplateElementProps(props, result, context, tag, loops, modelWrite && {
+      className: '', dynamicClass: '', style: '', modelWrite
+    }, undefined, root && inheritStyle))
+  if (typeof form === 'string') return form
+  if (form === null) {
+    const model = node.props.find(prop => prop.type === 7 && prop.name === 'model')
+    if (model?.type === 7) warnModel(result, model, `<${node.tag}> 需要布尔 checkbox、静态 radio 值或静态单选 option 列表`)
+    node = { ...node, props: node.props.filter(prop => prop !== model) }
+  }
+
   return renderUiElement(node, context, result, renderChild, (props, tag, attrs, events) =>
-    transformVueTemplateElementProps(props, result, context, tag, loops, attrs, events), renderElement, selection
+    transformVueTemplateElementProps(props, result, context, tag, loops, attrs, events, root), renderElement, selection
   ) ?? renderElement(node.tag)
 
   function renderElement(sourceTag: string, events?: Readonly<Record<string, string>>): string {
     const tagName = transformVueTemplateTagName(sourceTag)
-    const attributes = transformVueTemplateElementProps(node.props || [], result, context, sourceTag, loops, undefined, events)
+    const attributes = transformVueTemplateElementProps(node.props || [], result, context, sourceTag, loops, undefined, events, root)
     const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
     const children = html?.type === 7 && html.exp
       ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`
@@ -237,6 +274,7 @@ export function transformVueTemplateElementNode(
       ? `<${tagName}${attributes} />`
       : `<${tagName}${attributes}>${children}</${tagName}>`
   }
+
 }
 
 /**
@@ -249,14 +287,21 @@ export function transformVueTemplateElementProps(
   tagName?: string,
   loops: readonly ModelLoop[] = [],
   uiAttrs?: UiRootAttributes,
-  eventMap?: Readonly<Record<string, string>>
+  eventMap?: Readonly<Record<string, string>>,
+  root = false
 ): string {
   const attrs: string[] = []
   let staticClass = ''
   let dynamicClass = ''
   let staticStyle = ''
   let dynamicStyle = ''
-  const uiEvents = uiAttrs && (uiAttrs.modelWrite || eventMap && !isCustomComponentTag(tagName)) ? collectInlineUiEvents() : undefined
+  const directives = props.filter(prop => prop.type === 7)
+  const on = directives.filter(prop => prop.name === 'on')
+  const needsEventWrappers = on.some(prop => prop.modifiers?.some(modifier => ['once', 'prevent'].includes(readModifier(modifier))))
+  const hasComponentEmit = on.some(prop => isNativeSfcEvent(context, tagName, resolveStaticDirectiveArgument(prop.arg) ?? ''))
+  const hasModelListener = on.length > 0 && directives.some(prop => prop.name === 'model')
+  const uiEvents = needsEventWrappers || hasModelListener || hasComponentEmit || uiAttrs && (uiAttrs.modelWrite || eventMap && !isCustomComponentTag(tagName))
+    ? collectInlineUiEvents() : undefined
 
   props.forEach(prop => {
     if (prop.type === 6) {
@@ -296,9 +341,11 @@ export function transformVueTemplateElementProps(
 
       const transformed = transformVueTemplateDirective(prop, result, context, tagName, loops, eventMap, uiAttrs?.modelWrite)
       if (uiEvents && transformed && (prop.name === 'on' || prop.name === 'model')) {
-        const detailValue = prop.name === 'on' && resolveUiEventKey(eventMap, resolveStaticDirectiveArgument(prop.arg) ?? '') === 'update:modelValue' &&
-          !!eventMap?.['update:modelValue']
-        attrs.push(...uiEvents.add(Array.isArray(transformed) ? transformed : [transformed], prop.name === 'model', detailValue))
+        const event = resolveStaticDirectiveArgument(prop.arg) ?? ''
+        const payload = prop.name !== 'on' ? false : isNativeSfcEvent(context, tagName, event) ? 'detail' :
+          resolveUiEventKey(eventMap, event) === 'update:modelValue' && !!eventMap?.['update:modelValue']
+        attrs.push(...uiEvents.add(Array.isArray(transformed) ? transformed : [transformed], prop.name === 'model', payload,
+          prop.name === 'on' ? (prop.modifiers || []).map(readModifier) : []))
         return
       }
       if (Array.isArray(transformed)) {
@@ -322,8 +369,11 @@ export function transformVueTemplateElementProps(
     }
   }
 
-  if (staticStyle || dynamicStyle || uiAttrs?.style) {
-    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, result, context, uiAttrs?.style)
+  const leadingStyle = (root ? Array.from(getSfcCssBindings(context) ?? [], ([expression, name]) =>
+    `${name}:{{${escapeAttributeExpression(extractWxmlTemplateExpression(expression, context))}}};`).join('') : '') +
+    (uiAttrs?.style ?? '')
+  if (staticStyle || dynamicStyle || leadingStyle) {
+    const style = transformVueTemplateStyleBinding(staticStyle, dynamicStyle, result, context, leadingStyle)
     if (style) attrs.push(style)
   }
 
@@ -370,26 +420,49 @@ export function transformVueTemplateDirective(
         recordUnsupportedTemplateFeatures(context, 'v-on object spread')
         return null
       }
+      const source = directive.exp?.loc?.source
+      const raw = source ?? getSimpleVueExpression(directive.exp) ?? ''
+      const receiver = /^\s*([\w$]+)\s*[.\[]/.exec(raw)?.[1]
       const modifiers = (directive.modifiers || []).map(readModifier)
-      const unsupported = modifiers.filter((modifier: string) => !['stop', 'capture'].includes(modifier))
+      if (receiver && context.templateWxsModules?.has(receiver)) {
+        const event = eventMap?.[resolveUiEventKey(eventMap, arg)] ?? mapVueTemplateEventName(arg)
+        const binding = renderWxsEvent(raw, tagName, modifiers, event)
+        if (binding) return binding
+        ;(result.eventWarnings ??= []).push({
+          line: directive.loc?.start.line ?? 1,
+          message: `事件监听降级: @${arg} 的 WXS 处理器仅支持原生元素上的模块成员（可用 .stop 或 .capture）：${receiver}`
+        })
+        return null
+      }
+      const unsupported = modifiers.filter(modifier => !['stop', 'capture', 'once', 'prevent'].includes(modifier) ||
+        modifier === 'once' && loops.length > 0)
       if (unsupported.length > 0) {
-        recordUnsupportedTemplateFeatures(context, ...unsupported.map((modifier: string) => `v-on.${modifier}`))
+        recordUnsupportedTemplateFeatures(context, ...modifiers.filter(modifier => !['stop', 'capture'].includes(modifier))
+          .map(modifier => `v-on.${modifier}`))
         return null
       }
       const key = resolveUiEventKey(eventMap, arg)
-      const handler = extractVueTemplateExpression(directive.exp?.loc?.source ?? directive.exp, context)
-      const nativeHandler = resolveNativeEventHandler(handler, context)
+      const handler = extractVueTemplateExpression(source ?? directive.exp, context)
       const custom = isCustomComponentTag(tagName)
-      if (!nativeHandler && custom) {
+      const emitted = isNativeSfcEvent(context, tagName, arg)
+      const nativeHandler = (source && (!custom || emitted) && lowerInlineUpdate(source, context, result, loops)) ||
+        resolveNativeEventHandler(handler, context)
+      if (modifiers.includes('prevent')) {
+        ;(result.eventWarnings ??= []).push({
+          line: directive.loc?.start.line ?? 1,
+          message: '事件监听降级: v-on.prevent 保留处理器；仅在原生事件提供 preventDefault 时可阻止默认行为'
+        })
+      }
+      if (!nativeHandler && (custom || /\b[\w$]+\s*\.\s*(?:push|replace|back)\s*\(/.test(handler))) {
         ;(result.eventWarnings ??= []).push({
           line: directive.loc?.start.line ?? 1,
           message: `事件监听降级: <${tagName}> 的 @${arg} 不支持此内联表达式`
         })
       }
       const event = eventMap && Object.hasOwn(eventMap, key) ? eventMap[key]!
-        : isNativeSfcEvent(context, tagName, arg) ? arg : mapVueTemplateEventName(arg)
+        : emitted ? arg : mapVueTemplateEventName(arg)
       return nativeHandler
-        ? transformVueTemplateEventHandler(event, nativeHandler, result, modifiers, custom)
+        ? transformVueTemplateEventHandler(event, nativeHandler, result, modifiers, custom && !emitted)
         : null
     }
 

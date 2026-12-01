@@ -6,6 +6,7 @@ import type { IndexedModelSegment } from './vue-template-model-path.js'
  * 便于让主转换器聚焦 AST 遍历与上下文流转。
  */
 import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
+import { isMiniprogramNativeComponentTag } from '@/parser/template-parser-utils.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
 import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
@@ -63,7 +64,7 @@ export function transformVueTemplateInterpolationNode(node: VueTemplateInterpola
 
   if (node.content.type === 8) {
     if (node.content.loc?.source) {
-      return `{{${extractWxmlTemplateExpression(node.content.loc.source, context)}}}`
+      return `{{${extractWxmlTemplateExpression(node.content, context)}}}`
     }
 
     if (node.content.children) {
@@ -79,7 +80,7 @@ export function transformVueTemplateInterpolationNode(node: VueTemplateInterpola
   }
 
   if (node.content.loc?.source) {
-    return `{{${extractWxmlTemplateExpression(node.content.loc.source, context)}}}`
+    return `{{${extractWxmlTemplateExpression(node.content, context)}}}`
   }
 
   return ''
@@ -112,7 +113,8 @@ export function extractVueTemplateExpression(exp: VueExpressionSource | string |
 }
 
 export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext): string {
-  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context), context)
+  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context),
+    context, typeof exp === 'string' ? undefined : exp?.loc?.start?.line)
 }
 
 /**
@@ -163,6 +165,14 @@ export function mapVueTemplateEventName(eventName: string): string {
   return EVENT_MAP[eventName as keyof typeof EVENT_MAP] || eventName
 }
 
+export function renderWxsEvent(raw: string, tag: string | undefined, modifiers: readonly string[], event: string): string | undefined {
+  const member = /^\s*([\w$]+)\s*\.\s*([\w$]+)\s*$/.exec(raw)
+  if (!member || !tag || !isMiniprogramNativeComponentTag(transformVueTemplateTagName(tag)) ||
+    modifiers.some(modifier => !['stop', 'capture'].includes(modifier))) return
+  const prefix = getVueTemplateEventBindingPrefix(modifiers)
+  return `${prefix.startsWith('capture-') ? prefix : prefix.slice(0, -1)}${event}="{{${member[1]}.${member[2]}}}"`
+}
+
 /**
  * 转换事件处理器，并把带参数调用转换为 bind + data-arg 属性组合。
  */
@@ -209,7 +219,7 @@ export function transformVueTemplateEventHandler(
 /**
  * 根据 Vue 事件修饰符选择微信原生事件绑定前缀。
  */
-function getVueTemplateEventBindingPrefix(modifiers: string[]): string {
+function getVueTemplateEventBindingPrefix(modifiers: readonly string[]): string {
   const hasCapture = modifiers.includes('capture')
   const hasStop = modifiers.includes('stop')
 
@@ -344,25 +354,11 @@ export function transformVueTemplateFallbackString(source: string, result: Templ
  * - `str.endsWith(val)` → `wxsH.endsWith(str, val)`
  */
 export function transformJSMethodsToWXS(expression: string, context?: TransformContext): string {
-  if (!expression) return expression
-
-  // 匹配 obj.method(args) 模式，obj 可以是链式属性访问如 a.b.c
-  const methodPattern = /(\b[\w.]+)\.(?:includes|indexOf|toString|startsWith|endsWith)\s*\(/g
-
-  if (!methodPattern.test(expression)) return expression
-
-  // 标记需要 WXS 辅助模块
-  if (context) {
-    context._needsWxsHelpers = true
-  }
-
-  // 重置 lastIndex
-  methodPattern.lastIndex = 0
-
-  // 逐个替换方法调用
   return expression.replace(
     /([\w.]+)\.(includes|indexOf|toString|startsWith|endsWith)\s*\(([^)]*)\)/g,
     (match, obj, method, args) => {
+      if (context?.templateWxsModules?.has(obj.split('.')[0])) return match
+      if (context) context._needsWxsHelpers = true
       if (method === 'toString' && !args.trim()) {
         return `wxsH.toString(${obj})`
       }

@@ -3,17 +3,17 @@
 
 --- WXSS ---
 .fmp-ui-input-frame[data-v-SCOPE] {
-  border: 4rpx solid transparent;
-  border-radius: var(--fmp-ui-input-focus-radius, 20rpx);
+  border: 2px solid transparent;
+  border-radius: var(--fmp-ui-input-focus-radius, 10px);
 }.fmp-ui-input-frame--focused[data-v-SCOPE] {
   border-color: var(--fmp-ui-input-focus-ring, rgba(36, 88, 198, .16));
 }.fmp-ui-input-frame--focused .fmp-ui-input[data-v-SCOPE] {
   border-color: var(--fmp-ui-input-focus-border, var(--fmp-ui-primary-color, #2458c6));
 }.fmp-ui-input[data-v-SCOPE] {
-  min-height: 80rpx;
-  padding: 0 24rpx;
-  border: 2rpx solid var(--fmp-ui-border-color, #a7b1c2);
-  border-radius: var(--fmp-ui-radius, 16rpx);
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--fmp-ui-border-color, #a7b1c2);
+  border-radius: var(--fmp-ui-radius, 8px);
   color: var(--fmp-ui-text-color, #182032);
 }
 

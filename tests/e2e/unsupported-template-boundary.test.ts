@@ -152,8 +152,13 @@ const visible = true
     const componentPath = await createTestFile('components/TransitionKeepAliveCard.vue', componentContent)
     testFiles.push('components/TransitionKeepAliveCard.vue')
 
-    await compiler.compileFile(componentPath)
-
+    const warnings: Array<{ file: string; line?: number; message: string }> = []
+    await compiler.compileFile(componentPath, warnings)
+    expect(warnings).toContainEqual(expect.objectContaining({
+      file: componentPath, line: 3, message: expect.stringContaining('微信原生不支持 Vue Transition')
+    }))
+    expect(warnings.some(warning => warning.message.includes('未找到组件 <Transition>'))).toBe(false)
+    expect(await readTestFile('output/components/TransitionKeepAliveCard.wxml')).toContain('Visible')
     const jsContent = await readTestFile('output/components/TransitionKeepAliveCard.js')
 
     expect(() => parse(jsContent, { sourceType: 'script' })).not.toThrow()

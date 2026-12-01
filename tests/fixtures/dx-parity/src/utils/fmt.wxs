@@ -1,0 +1,2 @@
+var dep = require('./dep.wxs')
+module.exports = { money: function (n) { return dep.prefix + n } }

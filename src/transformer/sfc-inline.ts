@@ -2,6 +2,7 @@ import { parseExpression } from '@babel/parser'
 import { VISITOR_KEYS, type Node } from '@babel/types'
 import type { VueTemplateChild, VueTemplateElement, VueTemplateExpression, VueTemplateNode, VueTemplateProp } from '@/parser/vue-template-ast.js'
 import type { TransformContext } from '@/types/index.js'
+import type { NamedWxs } from '@/compiler/compiler-wxs.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 import { toKebabCase } from './vue-template-node-basic-utils.js'
 import { renderWxmlString } from './wxml-literals.js'
@@ -15,9 +16,50 @@ export interface InlineSfc {
   props: ReadonlyMap<string, Prop>
   aliases: ReadonlyMap<string, string>
   namespaces: ReadonlySet<string>
+  children?: ReadonlyMap<string, InlineSfc>
+  wxs?: readonly NamedWxs[]
 }
 
 const bindings = new WeakMap<TransformContext, Map<string, InlineSfc>>()
+const scopedNodes = new WeakMap<VueTemplateElement, InlineSfc | null>()
+const wxsScopes = new WeakMap<TransformContext, {
+  occupied: Set<string>
+  names: Map<InlineSfc, Map<string, string>>
+  declarations: NamedWxs[]
+}>()
+
+export function reserveInlineWxsNames(context: TransformContext, template: string, bindings: ReadonlySet<string>): void {
+  const occupied = new Set([...bindings, ...Array.from(template.matchAll(/[\w$]+/g), match => match[0])])
+  for (const table of [context.props, context.data, context.computed, context.methods]) {
+    Object.keys(table).forEach(name => occupied.add(name))
+  }
+  wxsScopes.set(context, { occupied, names: new Map(), declarations: [] })
+}
+
+export function collectInlineWxs(context: TransformContext): NamedWxs[] {
+  return wxsScopes.get(context)?.declarations ?? []
+}
+
+function moduleNames(context: TransformContext, definition: InlineSfc): ReadonlyMap<string, string> | undefined {
+  if (!definition.wxs?.length) return
+  const scope = wxsScopes.get(context)!
+  const known = scope.names.get(definition)
+  if (known) return known
+  const names = new Map<string, string>()
+  const modules = new Set(context.templateWxsModules)
+  for (const declaration of definition.wxs) {
+    let name = declaration.name
+    for (let index = 2; scope.occupied.has(name) || modules.has(name); index++) {
+      name = `${declaration.name}_${index}`
+    }
+    names.set(declaration.name, name)
+    modules.add(name)
+    scope.declarations.push({ ...declaration, name })
+  }
+  context.templateWxsModules = modules
+  scope.names.set(definition, names)
+  return names
+}
 const plainTags = new Set('view text div span p h1 h2 h3 section article main header footer block image img scroll-view icon slot button'.split(' '))
 const identifier = /^[A-Za-z_$][\w$]*$/
 const nativeAttr = /^(?:class|style|id|data-[\w-]+|aria-[\w-]+|hidden|key)$/
@@ -37,34 +79,59 @@ export function registerInlineSfc(context: TransformContext, tag: string, defini
   bindings.set(context, map)
 }
 
-export function getInlineSfc(context: TransformContext, tag: string): InlineSfc | undefined {
-  return bindings.get(context)?.get(normalizeInlineSfcTag(tag))
+export function hasInlineSfc(context: TransformContext): boolean {
+  return bindings.has(context)
 }
 
-export function canInlineSfcTemplate(definition: InlineSfc): boolean {
+export function getInlineSfc(context: TransformContext, source: VueTemplateElement | string): InlineSfc | undefined {
+  if (typeof source !== 'string') {
+    if (scopedNodes.has(source)) return scopedNodes.get(source) ?? undefined
+    return bindings.get(context)?.get(normalizeInlineSfcTag(source.tag))
+  }
+  return bindings.get(context)?.get(normalizeInlineSfcTag(source))
+}
+
+type InlineTemplateIssue = { line: number; reason: string }
+export function inlineTemplateIssue(definition: InlineSfc): InlineTemplateIssue | undefined {
   return visit(definition.root)
-  function visit(node: VueTemplateNode): boolean {
+  function visit(node: VueTemplateNode): InlineTemplateIssue | undefined {
+    const issue = (reason: string, line = node.loc.start.line) => ({ line, reason })
     if (node.type === 1) {
-      if (!plainTags.has(node.tag) || node.props.some(prop => {
+      const nested = definition.children?.get(normalizeInlineSfcTag(node.tag))
+      if (!plainTags.has(node.tag) && !nested) return issue(`<${node.tag}>`)
+      const callIssue = nested && inlineSfcCallIssue(node, nested)
+      if (callIssue) return callIssue
+      const unsupported = node.props.find(prop => {
         if (prop.type === 6) return prop.name === 'ref' || prop.name === 'slot' || /^(?:bind|catch|capture-|wx:)/.test(prop.name)
+        if (prop.name === 'on') return !isWxsInlineHandler(prop.exp, definition, prop.modifiers)
         return prop.name !== 'bind' || prop.arg?.type !== 4 || !prop.arg.isStatic ||
           prop.arg.content === 'ref' || node.tag === 'slot' || !validExpression(prop.exp)
-      })) return false
-      return node.children.every(visit)
+      })
+      if (unsupported) return issue(unsupported.loc.source, unsupported.loc.start.line)
+      return visitChildren(node.children)
     }
-    if (node.type === 5) return validExpression(node.content)
-    if (node.type === 8) return node.children.every(child => typeof child !== 'object' || visit(child))
+    if (node.type === 5) return validExpression(node.content) ? undefined : issue(node.loc.source)
+    if (node.type === 8) return visitChildren(node.children.filter(child => typeof child === 'object'))
     if (node.type === 12) return visit(node.content)
-    if (node.type === 9) return node.branches.every(visit)
-    if (node.type === 10) return (!node.condition || validExpression(node.condition)) && node.children.every(visit)
-    return node.type === 2 || node.type === 3
+    if (node.type === 9) return visitChildren(node.branches)
+    if (node.type === 10) return node.condition && !validExpression(node.condition)
+      ? issue(node.condition.loc.source, node.condition.loc.start.line) : visitChildren(node.children)
+    if (node.type === 11) return issue('v-for')
+    return node.type === 2 || node.type === 3 ? undefined : issue(node.loc.source)
+  }
+  function visitChildren(children: readonly VueTemplateNode[]): InlineTemplateIssue | undefined {
+    for (const child of children) {
+      const issue = visit(child)
+      if (issue) return issue
+    }
+    return undefined
   }
   function validExpression(exp: VueTemplateExpression | undefined) {
     return Boolean(exp && substitute(exp.loc.source, definition, () => 'null') !== undefined)
   }
 }
 
-export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineSfc): string | undefined {
+export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineSfc): InlineTemplateIssue | undefined {
   const supportedProp = (prop: VueTemplateProp) => {
     if (prop.type === 7 && ['if', 'else', 'else-if', 'for'].includes(prop.name)) return true
     if (prop.type === 7 && prop.name === 'on') {
@@ -78,19 +145,20 @@ export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineS
       name === 'class' && (existing.type === 6 || prop.type === 6))
   }
   const unsupported = node.props.find(prop => !supportedProp(prop))
-  if (unsupported) return unsupported.loc.source
-  const supportedSlots = node.children.every(child => {
-    if (child.type !== 1) return true
+  if (unsupported) return { line: unsupported.loc.start.line, reason: unsupported.loc.source }
+  const unsupportedSlot = node.children.find(child => {
+    if (child.type !== 1) return false
     const slot = child.props.find(prop => prop.type === 7 && prop.name === 'slot')
-    if (!slot) return !child.props.some(prop => prop.type === 6 && prop.name === 'slot')
-    return child.tag === 'template' && child.props.length === 1 && slot.type === 7 && !slot.exp && slot.arg?.type === 4 && slot.arg.isStatic
+    if (!slot) return child.props.some(prop => prop.type === 6 && prop.name === 'slot')
+    return !(child.tag === 'template' && child.props.length === 1 && slot.type === 7 && !slot.exp && slot.arg?.type === 4 && slot.arg.isStatic)
   })
-  return supportedSlots ? undefined : 'slot content'
+  return unsupportedSlot ? { line: unsupportedSlot.loc.start.line, reason: 'unsupported slot content' } : undefined
 }
 
 export function expandInlineSfc(
   node: VueTemplateElement, definition: InlineSfc, result: TemplateTransformResult, context: TransformContext
 ): VueTemplateElement {
+  const names = moduleNames(context, definition)
   for (const css of definition.css) (result.uiStyles ??= new Set()).add(css)
   const values = new Map<string, string>()
   const attrs: VueTemplateProp[] = []
@@ -128,7 +196,7 @@ export function expandInlineSfc(
   return element(definition.root, true)
 
   function expression(exp: VueTemplateExpression): VueTemplateExpression {
-    const source = substitute(exp.loc.source, definition, value)!
+    const source = substitute(exp.loc.source, definition, value, names)!
     return { ...exp, ...(exp.type === 4 && { content: source }), loc: { ...exp.loc, source } }
   }
   function child(item: VueTemplateChild): VueTemplateChild[] {
@@ -180,7 +248,10 @@ export function expandInlineSfc(
       } else if (attr.type === 6 && attr.name === 'class') append(attr.name, attr.value?.content ?? '')
       else props.push(attr)
     }
-    return { ...item, props, children: item.children.flatMap(child) }
+    const expanded = { ...item, props, children: item.children.flatMap(child) }
+    const nested = definition.children?.get(normalizeInlineSfcTag(item.tag))
+    scopedNodes.set(expanded, nested ?? null)
+    return expanded
   }
 }
 
@@ -199,7 +270,18 @@ function isBoolean(prop: Prop | undefined): boolean {
   return prop?.type === Boolean || prop?.type === 'Boolean'
 }
 
-function substitute(source: string, definition: InlineSfc, value: (prop: string) => string): string | undefined {
+function isWxsInlineHandler(
+  exp: VueTemplateExpression | undefined, definition: InlineSfc,
+  modifiers: ReadonlyArray<string | { content: string }>
+): boolean {
+  const member = /^\s*([\w$]+)\s*\.\s*[\w$]+\s*$/.exec(exp?.loc.source ?? '')
+  return Boolean(member && definition.wxs?.some(({ name }) => name === member[1]) &&
+    modifiers.every(modifier => ['stop', 'capture'].includes(typeof modifier === 'string' ? modifier : modifier.content)))
+}
+
+function substitute(
+  source: string, definition: InlineSfc, value: (prop: string) => string, names?: ReadonlyMap<string, string>
+): string | undefined {
   try {
     const ast = parseExpression(source)
     const changes: Array<{ start: number; end: number; replacement: string }> = []
@@ -213,6 +295,11 @@ function substitute(source: string, definition: InlineSfc, value: (prop: string)
       return true
     }
     function visit(node: Node): boolean {
+      if (node.type === 'CallExpression') {
+        const receiver = node.callee.type === 'MemberExpression' ? node.callee.object : undefined
+        return receiver?.type === 'Identifier' && Boolean(definition.wxs?.some(({ name }) => name === receiver.name)) &&
+          visit(node.callee) && node.arguments.every(visit)
+      }
       if (!nativeExpression.has(node.type)) return false
       if (node.type === 'MemberExpression') {
         if (node.object.type === 'Identifier' && definition.namespaces.has(node.object.name)) {
@@ -224,6 +311,11 @@ function substitute(source: string, definition: InlineSfc, value: (prop: string)
       }
       if (node.type === 'Identifier') {
         if (node.name === 'undefined') return true
+        if (definition.wxs?.some(({ name }) => name === node.name)) {
+          const replacement = names?.get(node.name)
+          if (replacement && replacement !== node.name) changes.push({ start: node.start!, end: node.end!, replacement })
+          return true
+        }
         return replace(node, definition.aliases.get(node.name) ?? node.name)
       }
       if (node.type === 'ObjectProperty') {

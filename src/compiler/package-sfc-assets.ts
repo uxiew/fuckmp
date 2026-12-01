@@ -22,7 +22,11 @@ export class PackageSfcAssets {
   private readonly files = new Map<string, string>()
   private readonly wxssDataUris = new Map<string, string>()
 
-  constructor(private readonly source: string, private readonly output: string) {
+  constructor(private readonly source: string, private readonly output: string, private readonly projectRoot?: string) {
+    if (projectRoot) {
+      this.packageRoot = realpathSync(projectRoot)
+      return
+    }
     let dir = dirname(source)
     while (dirname(dir) !== dir && !existsSync(resolve(dir, 'package.json'))) dir = dirname(dir)
     this.packageRoot = dir === dirname(dir) ? dirname(source) : dir
@@ -34,7 +38,7 @@ export class PackageSfcAssets {
       const name = wxs ?? element
       const attrs = wxsAttrs ?? attributes
       const keys = name && sources[name]
-      if (!keys || attrs === undefined) return tag
+      if (!keys || attrs === undefined || this.projectRoot && name === 'wxs') return tag
       return '<' + name + attrs.replace(/(\s+)([\w:-]+)(\s*=\s*)(["'])(.*?)\4/g,
         (attribute, space: string, key: string, equal: string, quote: string, value: string) => {
           if (!keys.has(key)) return attribute
@@ -87,6 +91,7 @@ export class PackageSfcAssets {
   async write(): Promise<void> {
     for (const [source, destination] of this.files) {
       const output = resolve(this.output, destination)
+      if (source === output) continue
       await mkdir(dirname(output), { recursive: true })
       if (extname(source).toLowerCase() !== '.wxs') await copyFile(source, output)
       else {
@@ -105,21 +110,25 @@ export class PackageSfcAssets {
     const { file, suffix } = asset
     const portable = (name: string) => name.replace(/\\/g, '/')
     const key = createHash('sha256').update(portable(file)).digest('hex').slice(0, 16)
-    const target = `__fmp_packages/assets/${key}-${basename(file).replace(/[^\w.-]/g, '-')}`
+    const target = this.projectRoot ? portable(relative(this.packageRoot, file)) :
+      `__fmp_packages/assets/${key}-${basename(file).replace(/[^\w.-]/g, '-')}`
     this.files.set(file, target)
-    if (!destination) return '/' + target + suffix
+    if (!destination || this.projectRoot && value.startsWith('/')) return '/' + target + suffix
     const link = portable(relative(dirname(destination), target))
+    if (this.projectRoot && (value === link + suffix || value === './' + link + suffix)) return value
     return (link.startsWith('.') ? link : './' + link) + suffix
   }
 
   private resolveAsset(value: string, source: string): { file: string; suffix: string; extension: string } | undefined {
-    if (!value || /^(?:[a-z][\w+.-]*:|[\/#])|[{}\\]/i.test(value)) return
+    if (!value || /^(?:[a-z][\w+.-]*:|\/\/|#)|[{}\\]/i.test(value) ||
+      (!this.projectRoot && value.startsWith('/'))) return
     const end = value.search(/[?#]/)
     const path = end < 0 ? value : value.slice(0, end)
     const suffix = end < 0 ? '' : value.slice(end)
     const extension = extname(path).slice(1).toLowerCase()
     if (!extensions.has(extension)) return
-    const file = resolve(dirname(source), path)
+    const file = this.projectRoot && path.startsWith('/') ? resolve(this.packageRoot, path.slice(1)) :
+      resolve(dirname(source), path)
     if (!existsSync(file)) return
     const canonical = realpathSync(file)
     const internal = relative(this.packageRoot, canonical)

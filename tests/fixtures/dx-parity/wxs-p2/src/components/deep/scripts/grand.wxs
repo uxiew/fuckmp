@@ -1,0 +1,15 @@
+var times = require('./times.wxs')
+
+function tap(event, ownerInstance) {
+  ownerInstance.callMethod('onWxsTap')
+}
+
+function move(event) {
+  event.instance.setStyle({ 'background-color': '#ffe678' })
+}
+
+function change(value) {
+  return value
+}
+
+module.exports = { number: times.number, tap: tap, move: move, change: change }

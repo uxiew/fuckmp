@@ -189,14 +189,13 @@ describe('阶段一：脚本原生输出契约', () => {
     const file = join(root, 'src', path + '.vue')
     expect(result.warnings).toEqual([
       { file, line: 6, message: '脚本降级: 已省略不支持的顶层语句 init()' },
-      { file, line: 7, message: '脚本降级: 已省略不支持的顶层语句 onLoad()' },
       { file, line: 8, message: '脚本降级: 已省略不支持的顶层语句 IfStatement' }
     ])
     const { js, options } = await readRegistration(output, path, 'Page')
     result.warnings.forEach(({ message }) => expect(js).toContain(`// ${message}`))
     const instance = createInstance(options)
     runWeChatLifecycle(instance, 'onLoad')
-    expect(instance.data.n).toBe(0)
+    expect(instance.data.n).toBe(9)
     runWeChatLifecycle(instance, 'onShow')
     runWeChatLifecycle(instance, 'onReady')
     expect(instance.data.n).toBe(7)
@@ -276,13 +275,17 @@ describe('阶段一：脚本原生输出契约', () => {
     `)
     expect(result.errors).toEqual([])
     for (const capability of [
-      'v-for destructured alias', 'v-on.prevent', 'v-on.once', 'complex v-on handler',
+      'v-for destructured alias', 'complex v-on handler',
       'non-native WXML expression'
     ]) {
       expect(result.warnings).toContainEqual({ file: join(root, 'src', path + '.vue'), message: `模板降级: ${capability}` })
     }
     const wxml = await readFile(join(output, path + '.wxml'), 'utf8')
-    expect(wxml).not.toMatch(/wx:for|\{\{name\}\}|\{\{base\}\}|bind:tap/)
+    expect(wxml).not.toMatch(/wx:for|\{\{name\}\}|\{\{base\}\}/)
+    expect(wxml.match(/bind:tap/g)).toHaveLength(2)
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: join(root, 'src', path + '.vue'), line: expect.any(Number), message: expect.stringContaining('v-on.prevent')
+    }))
     expect(wxml).toContain(`style="{{fmpBindings.styles([1, [[0, (base)], [2, [['color', color]]]]], true)}}"`)
     expect(wxml).toContain('{{null}}')
   })

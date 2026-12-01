@@ -64,7 +64,7 @@ export class VueTemplateTransformer {
 
       // 从编译结果中提取 AST
       if (compiledTemplate.ast) {
-        context.templateWxsModules = collectWxsModules(compiledTemplate.ast)
+        context.templateWxsModules = collectWxsModules(compiledTemplate.ast, new Set(context.templateWxsModules))
         result.wxml = transformVueTemplateASTNode(compiledTemplate.ast, result, context)
         if (result.uiSlotTemplates?.length) result.wxml = result.uiSlotTemplates.join('\n') + '\n' + result.wxml
         if (result.uiCheckboxModule) result.wxml = renderCheckboxSelectionWxs(result.uiCheckboxModule) + result.wxml
@@ -81,6 +81,7 @@ export class VueTemplateTransformer {
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
+        if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition)$/.test(component)) return
         if (resolveUiTag(component, context) !== undefined || getInlineSfc(context, component)) return
         result.components.add(component)
         if (!context.components.has(component) && !nativeChangeModelTags.has(component)) {

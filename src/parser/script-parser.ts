@@ -11,6 +11,8 @@ import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
+import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
+import { extractWxsImports, type WxsDeclaration } from './wxs-declarations.js'
 import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { lowerMacroReferences } from './script-native-macro-utils.js'
 import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attrs.js'
@@ -32,6 +34,7 @@ import {
  */
 export interface ScriptParseResult {
   filename?: string
+  wxsDeclarations?: WxsDeclaration[]
   /** AST */
   ast: File
   /** 导入的模块 */
@@ -132,12 +135,14 @@ export class ScriptParser {
 
       // 解析为 AST
       const ast = parseScript(content)
+      const wxsDeclarations = extractWxsImports(ast, filename)
       lowerLocalComposables(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
-      const compositionWarnings = [...attrs.warnings, ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
+      const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
+        ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
       compositionWarnings.push(...omitNestedWatchers(ast))
-      lowerMacroReferences(ast, filename)
+      compositionWarnings.push(...lowerMacroReferences(ast, filename))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
       const nativeWatchers = extractNativeWatchers(ast, filename)
@@ -145,6 +150,7 @@ export class ScriptParser {
       // 初始化结果
       const result: ScriptParseResult = {
         filename,
+        ...(wxsDeclarations.length && { wxsDeclarations }),
         ast,
         imports: new Map(),
         macros: new Map(),

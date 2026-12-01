@@ -3,9 +3,11 @@ import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName, isInjectRefDefault, isSetupDeclaration } from './script-binding-utils.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
+import type { CompositionApiWarning } from './script-composition-api-utils.js'
 
-export function lowerMacroReferences(ast: t.File, filename: string): void {
+export function lowerMacroReferences(ast: t.File, filename: string): CompositionApiWarning[] {
   const emitBindings = new Set<Binding>()
+  const warnings: CompositionApiWarning[] = []
   const modelBindings = new Map<Binding, string>()
   const propBindings = new Map<Binding, { property?: string }>()
   const methodBindings = new Set<Binding>()
@@ -89,6 +91,12 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
 
       const binding = path.scope.getBinding(callee.name)
       if (binding && emitBindings.has(binding)) {
+        if (path.node.arguments.length > 2 || path.node.arguments.some(arg => t.isSpreadElement(arg))) {
+          warnings.push({
+            api: 'defineEmits', line: path.node.loc?.start.line,
+            message: '微信自定义事件只接收一个 payload；请将多个参数合并为一个数组或对象'
+          })
+        }
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier('triggerEvent'))
       } else if (binding && methodBindings.has(binding) && isInstanceExpression(path)) {
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier(callee.name))
@@ -118,6 +126,7 @@ export function lowerMacroReferences(ast: t.File, filename: string): void {
       }
     }
   })
+  return warnings
 }
 
 function isInstanceExpression(path: NodePath): boolean {

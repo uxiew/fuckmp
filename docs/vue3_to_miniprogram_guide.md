@@ -129,6 +129,8 @@ helpers.wxs                # WXS 辅助模块（模板使用支持的辅助方�
 
 WXML 模板不能运行任意 JavaScript。下列受支持的方法可转成 WXS 辅助调用；编译器按需生成 `helpers.wxs` 和模板引用。
 
+除了自动生成的辅助模块，也可以[手写 WXS](wxs-guide.md)，供模板表达式或原生事件使用。
+
 ### 自动转换的方法
 
 | Vue3 模板表达式 | 编译后 WXS 调用 |
@@ -252,6 +254,8 @@ Component({
 })
 ```
 
+父级用 `<Child @click="onClick" />` 监听这个声明事件时，`onClick` 直接收到数字 `42`，而不是事件对象；原生标签的事件仍收到微信事件对象。需要传多个值时，把它们组合成一个 payload。
+
 ### 双向绑定 (defineModel)
 
 ```vue
@@ -310,6 +314,8 @@ const count = defineModel<number>('count')
 编译器为每个元素添加 `data-v-xxxxx` 属性，并在样式选择器中添加对应的属性选择器。
 
 **例外**：`<slot>`、`<block>`、`<template>` 等控制标签不添加 scoped 属性。
+
+样式表中的 `px` 默认保留；如需换算为 `rpx`，见[样式单位配置](config-guide.md#样式单位转换csspxtorpx)。
 
 ### SCSS 导入
 

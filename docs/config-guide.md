@@ -40,6 +40,20 @@ Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生
 
 ## 详细配置选项
 
+### 样式单位转换（`css.pxToRpx`）
+
+从第 7 期起，`css.pxToRpx` 默认是 `false`：生成 WXSS 时保留样式表中的 `px`，尺寸不会像 `rpx` 那样随屏宽缩放。需要随屏宽缩放时，可以直接写 `rpx`，也可以在现有项目配置的顶层显式开启转换（`1px → 2rpx`）。例如，使用 `vue3mp.config.json` 的项目可以加入：
+
+```json
+{
+  "css": {
+    "pxToRpx": true
+  }
+}
+```
+
+使用编译器 API 时，也可以传入 `createCompiler({ css: { pxToRpx: true } })`。显式传入的值（包括 `false`）优先于自动查找的项目配置。WXSS 单位转换不会预计算 `calc()`；开启后只换算表达式中的 `px` 字面量，其余单位、百分比和运算保持不变。例如 `calc(100% - 10px)` 变成 `calc(100% - 20rpx)`。
+
 ### 应用配置 (app)
 
 应用配置对应小程序的 `app.json` 文件：
@@ -236,8 +250,10 @@ Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生
 #### styleIsolation 选项
 
 - `isolated` - 表示启用样式隔离，在自定义组件内外，使用 class 指定的样式将不会相互影响
-- `apply-shared` - 表示页面 wxss 样式将影响到自定义组件，但自定义组件 wxss 中指定的样式不会影响页面
+- `apply-shared` - 匹配的 `app.wxss` 和页面非 scoped 样式可作用到自定义组件，但组件自身的样式不会反向影响页面
 - `shared` - 表示页面 wxss 样式将影响到自定义组件，自定义组件 wxss 中指定的样式也会影响页面和其他设置了该选项的自定义组件
+
+只有页面的 scoped `:deep()` 能将静态命中路径上默认的 `isolated` 改为 `apply-shared`；组件中的规则不会触发这项调整。在 `components.<组件路径>.styleIsolation` 或该项的 `options.styleIsolation` 显式设置 `isolated`，可阻止经过该组件的路径触发自动调整。详见[样式隔离迁移说明](migration-guide.md#深层选择器与样式隔离)。
 
 ### 项目配置 (project)
 

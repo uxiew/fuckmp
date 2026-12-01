@@ -11,7 +11,6 @@ import {
   createMiniprogramStylePlugin,
   createStyleParseResult,
   createStyleUnitPlugin,
-  createStyleVariablePlugin,
   getStyleComplexityScore,
   shouldCompileStylePreprocessor
 } from './style-parser-utils.js'
@@ -54,6 +53,8 @@ export interface CSSFeature {
  * Style 解析器类
  */
 export class StyleParser {
+  constructor(private readonly pxToRpx = false) {}
+
   /**
    * 解析样式内容
    */
@@ -85,7 +86,7 @@ export class StyleParser {
       }
 
       // PostCSS 处理
-      const postcssResult = await this.processPostCSS(css, filename, options.sourcemap, options.preserveVariables)
+      const postcssResult = await this.processPostCSS(css, filename, options.sourcemap, options.scoped)
       css = postcssResult.css
       if (postcssResult.map) {
         map = postcssResult.map
@@ -208,15 +209,14 @@ export class StyleParser {
   private async processPostCSS(
     css: string,
     filename: string,
-    sourcemap: boolean = false,
-    preserveVariables = false
+    sourcemap = false,
+    scoped = false
   ): Promise<{ css: string; map?: string }> {
     try {
       const plugins = [
         autoprefixer(),
-        createMiniprogramStylePlugin(),
-        createStyleUnitPlugin(),
-        ...(!preserveVariables ? [createStyleVariablePlugin()] : [])
+        createMiniprogramStylePlugin(scoped),
+        createStyleUnitPlugin(this.pxToRpx)
       ]
 
       const result = await postcss(plugins).process(css, {

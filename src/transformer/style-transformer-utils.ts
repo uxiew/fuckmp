@@ -2,54 +2,22 @@
  * StyleTransformer 纯字符串转换工具。
  */
 
+import postcss from 'postcss'
+import { convertCssLengthUnits } from '@/utils/css-length-units.js'
+
 /**
  * 转换 CSS 长度单位为小程序 rpx 单位。
  */
-export function transformStyleUnits(css: string): string {
-  return css
-    // px 转 rpx (1px = 2rpx)
-    .replace(/(\d+(?:\.\d+)?)px/g, (_match, num) => {
-      const value = parseFloat(num)
-      return `${value * 2}rpx`
-    })
-    // em 转 rpx (假设 1em = 16px = 32rpx)
-    .replace(/(\d+(?:\.\d+)?)em/g, (_match, num) => {
-      const value = parseFloat(num)
-      return `${value * 32}rpx`
-    })
-    // rem 转 rpx (假设 1rem = 16px = 32rpx)
-    .replace(/(\d+(?:\.\d+)?)rem/g, (_match, num) => {
-      const value = parseFloat(num)
-      return `${value * 32}rpx`
-    })
-    // vh 转 rpx (假设屏幕高度 667px)
-    .replace(/(\d+(?:\.\d+)?)vh/g, (_match, num) => {
-      const value = parseFloat(num)
-      return `${(value * 667 / 100) * 2}rpx`
-    })
-    // vw 转 rpx (假设屏幕宽度 375px)
-    .replace(/(\d+(?:\.\d+)?)vw/g, (_match, num) => {
-      const value = parseFloat(num)
-      return `${(value * 375 / 100) * 2}rpx`
-    })
-}
-
-/**
- * 转换 CSS 值表达式。
- */
-export function transformStyleValues(css: string, preserveVariables = false): string {
-  if (!preserveVariables) {
-    // 转换 CSS 变量
-    css = css.replace(/var\((--[^),]+)(?:,\s*([^)]+))?\)/g, (_match, _varName, fallback) => {
-      // 简单的变量替换，实际项目中需要更复杂的处理
-      return fallback || '0'
-    })
-  }
-  // 转换 calc() 函数
-  return css.replace(/calc\(([^)]+)\)/g, (_match, expression) => {
-    // 简单的 calc 计算，实际项目中需要更复杂的处理
-    return evaluateCalcExpression(expression)
+export function transformStyleUnits(css: string, pxToRpx = true): string {
+  const root = postcss.parse(css)
+  const units = { ...(pxToRpx && { px: 2 }), em: 32, rem: 32, vh: 667 / 50, vw: 375 / 50 }
+  root.walkDecls(decl => {
+    decl.value = convertCssLengthUnits(decl.value, units)
   })
+  root.walkAtRules(/^(?:media|container|supports)$/i, rule => {
+    rule.params = convertCssLengthUnits(rule.params, units)
+  })
+  return root.toString()
 }
 
 /**
@@ -70,9 +38,16 @@ export function addScopedStyles(css: string, scopeId: string): string {
 /**
  * 将 scoped 标记追加到选择器末端，同时保留 `:nth-child(...)` 这类函数伪类的括号。
  */
-function addScopeToSelector(selector: string, scopeId: string): string {
+function addScopeToSelector(selector: string, scopeId: string, deepAnchor = false): string {
+  if (selector === ':host' || selector === 'page') return selector
+  const deep = selector.match(/^(.*?):deep\(([^()]*)\)(.*)$/)
+  if (deep) {
+    const [, ancestor, target, suffix] = deep
+    const prefix = ancestor?.trim()
+    return `${prefix ? addScopeToSelector(prefix, scopeId, true) : `.fmp-scope-${scopeId}`} ${target?.trim()}${suffix}`
+  }
   const pseudoIndex = findTrailingPseudoSelectorIndex(selector)
-  const scopeAttr = `[data-v-${scopeId}]`
+  const scopeAttr = deepAnchor ? `.fmp-scope-${scopeId}` : `[data-v-${scopeId}]`
 
   if (pseudoIndex === -1) {
     return `${selector}${scopeAttr}`
@@ -154,18 +129,4 @@ export function generateStyleScopeId(filename: string): string {
 export function countStyleRules(css: string): number {
   const matches = css.match(/{[^}]*}/g)
   return matches ? matches.length : 0
-}
-
-/**
- * 计算简单 calc 表达式。
- */
-export function evaluateCalcExpression(expression: string): string {
-  try {
-    const cleanExpr = expression.replace(/[a-zA-Z%]+/g, '')
-    const result = Function(`"use strict"; return (${cleanExpr})`)()
-
-    return `${result}rpx`
-  } catch {
-    return '0rpx'
-  }
 }

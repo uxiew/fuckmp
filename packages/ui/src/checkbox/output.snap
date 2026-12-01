@@ -5,8 +5,8 @@
 .fmp-ui-checkbox[data-v-SCOPE] {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 12rpx 0;
+  gap: 8px;
+  padding: 6px 0;
   color: var(--fmp-ui-text-color, #182032);
 }.fmp-ui-checkbox__indicator[data-v-SCOPE] {
   display: flex;
@@ -14,21 +14,21 @@
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  width: 32rpx;
-  height: 32rpx;
-  border: 2rpx solid var(--fmp-ui-border-color, #a7b1c2);
-  border-radius: 4rpx;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--fmp-ui-border-color, #a7b1c2);
+  border-radius: 2px;
   background: var(--fmp-ui-surface, #fff);
 }.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE] {
   border-color: var(--fmp-ui-primary-color, #2458c6);
   background: var(--fmp-ui-primary-color, #2458c6);
 }.fmp-ui-checkbox__mark[data-v-SCOPE] {
   box-sizing: border-box;
-  width: 10rpx;
-  height: 18rpx;
-  margin-top: -4rpx;
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
   border: solid var(--fmp-ui-on-primary, #fff);
-  border-width: 0 4rpx 4rpx 0;
+  border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }.fmp-ui-checkbox--disabled[data-v-SCOPE] { opacity: .5; }
 

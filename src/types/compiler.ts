@@ -19,6 +19,7 @@ export interface CompilerOptions {
   appId: string
   /** 框架版本 */
   framework: 'vue3'
+  css?: { pxToRpx?: boolean }
   /** 功能特性配置 */
   features: {
     /** 支持 <script setup> */
@@ -91,6 +92,7 @@ export interface ParseResult {
   filename: string
   /** SFC 描述符 */
   descriptor: SFCDescriptor
+  wxsDeclarations?: import('@/parser/wxs-declarations.js').WxsDeclaration[]
   /** 模板内容 */
   template?: {
     content: string
@@ -198,6 +200,7 @@ export interface TransformContext {
   /** 原生目标下降级的模板能力 */
   templateUnsupported?: Record<string, unknown> & { capabilities?: string[] }
   templateWxsModules?: ReadonlySet<string>
+  templateWxsWarnings?: Array<{ line: number; message: string }>
   _needsWxsHelpers?: boolean
   /** 响应式数据 */
   data: Record<string, unknown>
@@ -271,6 +274,7 @@ export interface CompileResult {
   /** 编译失败的文件 */
   errors: Array<{
     file: string
+    line?: number
     message: string
     stack?: string
   }>

@@ -153,12 +153,43 @@ ${hasNativeWatchers ? nativeWatcherRuntime : ''}
 /**
  * 创建页面
  */
+function decodeScalarRouteQuery(options) {
+  let decoded = options;
+  for (const [key, value] of Object.entries(options)) {
+    if (typeof value !== 'string' || !value.includes('%')) continue;
+    try {
+      const text = decodeURIComponent(value);
+      if (text !== value) {
+        if (decoded === options) decoded = { ...options };
+        decoded[key] = text;
+      }
+    } catch {}
+  }
+  return decoded;
+}
+
+function decodeRouteQuery(options) {
+  if (!options || typeof options !== 'object') return options;
+  if (typeof options.__fmpRouteQuery !== 'string') return decodeScalarRouteQuery(options);
+  for (const decode of [value => value, decodeURIComponent]) {
+    try {
+      const query = JSON.parse(decode(options.__fmpRouteQuery));
+      if (query && typeof query === 'object' && !Array.isArray(query)) {
+        const { __fmpRouteQuery: _envelope, ...extra } = options;
+        return { ...decodeScalarRouteQuery(extra), ...query };
+      }
+    } catch {}
+  }
+  return decodeScalarRouteQuery(options);
+}
+
 function createPage(pageConfig) {
   const { _reactiveVariables: setup, ...options } = pageConfig;
   pageConfig = options;
   ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
   const originalOnLoad = pageConfig.onLoad || function() {};
-  pageConfig.onLoad = function() {
+  pageConfig.onLoad = function(...args) {
+    if (args.length) this.options = args[0] = decodeRouteQuery(args[0]);
     initializeNativeData(this);
     initializeSetupVariables(this, setup);
     this._fmpPrimeInject?.();
@@ -175,7 +206,7 @@ function createPage(pageConfig) {
         };
       }
     }
-    originalOnLoad.apply(this, arguments);
+    originalOnLoad.apply(this, args);
     if (this.__computedReady) this._updateComputed();
   };
   pageConfig._nextTick = nativeNextTick;

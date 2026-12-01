@@ -2,6 +2,8 @@
 
 以下以默认 Vue AST 编译链路为准。小程序端不加载 Vue renderer、DOM 模拟层或通用模板运行时。
 
+WXML 表达式和实体、WXS 与 WXSS 的实测例子见[微信原生行为与最小复现](acceptance/wechat-native-gotchas.md#wxmlwxswxss)。
+
 | Vue 写法 | 产物和支持边界 |
 | --- | --- |
 | 插值、静态属性、静态参数的 v-bind | WXML 文本及 Mustache 属性；部分 HTML 标签/属性映射到微信原生（如 a/href → navigator/url）。括号参数若是合法属性名或事件名的字符串字面量，按静态参数处理；真正动态的属性名、事件名、模型名及无参数绑定/监听对象明确降级并省略。 |
@@ -14,6 +16,10 @@
 | v-model | 已覆盖的原生输入和静态参数组件模型映射到属性、事件、回写；复杂 Vue transform 不应推断为支持。 |
 | v-html | 近似：在宿主中生成 rich-text 的 nodes 绑定，用微信支持的富文本子集渲染；不是 HTML DOM 注入，不执行脚本，内部不能承载 Vue 事件或组件；只传入可信内容。 |
 | 静态 slots、scoped/dynamic slots | 默认/具名静态 slot 使用原生 WXML slot 和 JS Component() 多插槽选项；可静态解析的 scoped slot 参数在编译期替换，其他 scoped slots 和动态插槽名明确降级。`Transition` / `KeepAlive` 也明确降级。 |
+
+对于通过 `defineEmits` 声明的 SFC 事件，生成的微信事件处理器从 `event.detail` 提取 payload，再调用 Vue 监听器；普通原生事件保留事件对象。
+
+手写 WXS 监听是独立的原生绑定：如 `@tap="m.tap"` 生成 `bindtap="{{m.tap}}"`，不经逻辑层 JS 处理器。仅支持原生元素上的静态点号成员及 `.stop`、`.capture` 或二者组合，详见[手写 WXS 指南](wxs-guide.md)。
 
 事件参考：[微信 WXML 事件](https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxml/event.html)。对于省略的指令、修饰符或参数，生成 JS 的 `unsupported template capabilities:` 列出能力名；CLI 和 `CompileResult.warnings` 同时报告源文件和降级能力。这不会引入替代运行时。基础 slot 详见 [native-first runtime boundary](./native-first-runtime-boundary.md)。
 

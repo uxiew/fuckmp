@@ -15,6 +15,8 @@ export type CompiledRuntimeRecord = {
   renderedWxml?: { content: string; source: string; line: number }
   fallthroughWxml?: string
   injectionWxml?: string
+  deepStyles?: { selector: string; line: number }[]
+  deepStyleApplied?: boolean
 }
 
 /**
@@ -32,6 +34,7 @@ export interface CollectCompiledRuntimeRecordOptions {
   /** 模板转换结果。 */
   template?: TemplateTransformResult
   renderedWxml?: CompiledRuntimeRecord['renderedWxml']
+  deepStyles?: CompiledRuntimeRecord['deepStyles']
   /** 应用入口的全局 WXSS。 */
   appStyles?: string
   /** 当前 app 配置记录。 */
@@ -48,6 +51,7 @@ export interface CollectCompiledRuntimeRecordOptions {
 export function collectCompiledRuntimeRecord(options: CollectCompiledRuntimeRecordOptions): AppRuntimeRecord {
   const record = createCompiledRuntimeRecord(options.generateResult, options.context, options.template)
   if (options.renderedWxml) record.renderedWxml = options.renderedWxml
+  if (options.deepStyles?.length) record.deepStyles = options.deepStyles
 
   options.compiledPages.delete(options.filePath)
   options.compiledComponents.delete(options.filePath)

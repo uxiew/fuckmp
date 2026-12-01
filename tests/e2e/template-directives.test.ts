@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import { createTestFile, removeTestFile, getTestDir, readTestFile } from '../setup.js'
 import { join } from 'path'
+import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
 
 describe('Vue 模板指令转换测试', () => {
   let compiler: Vue3MiniprogramCompiler
@@ -24,6 +25,40 @@ describe('Vue 模板指令转换测试', () => {
       await removeTestFile(file)
     }
     testFiles = []
+  })
+
+  it('combines inline Vue listeners with v-model and runs once and prevent handlers', async () => {
+    const path = await createTestFile('pages/event-probe.vue', `<template>
+<view>
+  <input id="field" v-model="text" @input="inputs++" />
+  <button id="toggle" @click.stop="shown = !shown">toggle</button>
+  <button id="once" @click.once="count">once</button>
+  <button id="prevent" @click.prevent="count">prevent</button>
+</view>
+</template>
+<script setup>
+import { ref } from 'vue'
+const text = ref('')
+const inputs = ref(0)
+const shown = ref(false)
+const countValue = ref(0)
+function count() { countValue.value++ }
+</script>`)
+    testFiles.push('pages/event-probe.vue')
+    const warnings: NonNullable<Parameters<typeof compiler.compileFile>[1]> = []
+    await compiler.compileFile(path, warnings)
+    const { options, wxml } = await loadWeChatRegistration(join(getTestDir(), 'output'), 'pages/event-probe', 'Page')
+    expect(wxml.match(/\bbind:?input=/g)).toHaveLength(1)
+    expect(wxml).toContain('catch:tap=')
+    expect(warnings).toContainEqual(expect.objectContaining({ line: 6, message: expect.stringContaining('preventDefault') }))
+    const instance = createWeChatInstance(options)
+    runWeChatLifecycle(instance, 'onLoad')
+    dispatchWeChatEvent(instance, wxml, '#field', 'input', { value: 'Ada' })
+    dispatchWeChatEvent(instance, wxml, '#toggle', 'tap')
+    dispatchWeChatEvent(instance, wxml, '#once', 'tap')
+    dispatchWeChatEvent(instance, wxml, '#once', 'tap')
+    dispatchWeChatEvent(instance, wxml, '#prevent', 'tap')
+    expect(instance.data).toMatchObject({ text: 'Ada', inputs: 1, shown: true, countValue: 2 })
   })
 
   it('输出静态事件、可解析的字面量参数和原生 rich-text，并标注不等价的指令', async () => {

@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+import { createCompiler } from '@/index.js'
 import { createTestFile, removeTestFile, getTestDir, readTestFile } from '../setup.js'
 import { join } from 'path'
 
@@ -33,6 +34,116 @@ describe('样式转换测试', () => {
       await removeTestFile(file)
     }
     testFiles = []
+  })
+
+  it('preserves inherited root tokens and binds scoped CSS to Vue reactive data', async () => {
+    const app = await createTestFile('css-probe/app.vue', '<template><view /></template><style>:root { --brand: #b21e53; }</style>')
+    const source = await createTestFile('css-probe/pages/index.vue', `<template>
+  <view class="root" style="padding: 10px">
+    <text class="inner">CSS binding</text>
+  </view>
+</template>
+<script setup>
+import { ref } from 'vue'
+const tone = ref('#1e58b2')
+</script>
+<style scoped>
+.root { border: 1px solid var(--brand); }
+.root :deep(.inner) { color: v-bind(tone); }
+</style>`)
+    testFiles.push('css-probe/app.vue', 'css-probe/pages/index.vue')
+    const probeCompiler = new Vue3MiniprogramCompiler({
+      input: join(getTestDir(), 'css-probe'), output: join(getTestDir(), 'css-probe-out')
+    })
+    await probeCompiler.compileFile(app)
+    await probeCompiler.compileFile(source)
+    await probeCompiler.refreshProjectOutputs()
+    expect(await readTestFile('css-probe-out/app.wxss')).toMatch(/page\s*\{\s*--brand:\s*#b21e53;/)
+    const wxss = await readTestFile('css-probe-out/pages/index.wxss')
+    expect(wxss).toContain('1px solid var(--brand)')
+    const variable = wxss.match(/\.root\.fmp-scope-\w+ \.inner\s*\{\s*color:\s*var\((--fmp-css-[\w-]+)\)/)?.[1]
+    expect(variable, wxss).toBeDefined()
+    const wxml = await readTestFile('css-probe-out/pages/index.wxml')
+    expect(wxml).toContain(`style="${variable}:{{tone}}; padding: 10px"`)
+    expect(wxml).toMatch(/class="root fmp-scope-\w+"/)
+  })
+
+  it('keeps calc expressions intact and converts only px dimensions when opting in through the public API', async () => {
+    const source = await createTestFile('components/CalcTest.vue', `<template><view class="calc" /></template>
+<script setup>const amount = 3</script>
+<style>
+.calc {
+  width: calc(100% - 10px);
+  height: calc(1px + 2px);
+  min-width: calc(var(--w, 1vw) * 1px);
+  max-width: calc(v-bind(amount) * .5px);
+  padding: 10px 10PX 10Px;
+  margin: calc(10px + 10PX);
+}
+</style>`)
+    testFiles.push('components/CalcTest.vue')
+    for (const pxToRpx of [false, true]) {
+      const instance = createCompiler({ input: getTestDir(), output: join(getTestDir(), 'output'), css: { pxToRpx } })
+      await instance.compileFile(source)
+      const wxss = await readTestFile('output/components/CalcTest.wxss')
+      expect(wxss).toContain(pxToRpx ? 'calc(100% - 20rpx)' : 'calc(100% - 10px)')
+      expect(wxss).toContain(pxToRpx ? 'calc(2rpx + 4rpx)' : 'calc(1px + 2px)')
+      expect(wxss).toContain(pxToRpx ? 'calc(var(--w, 1vw) * 2rpx)' : 'calc(var(--w, 1vw) * 1px)')
+      expect(wxss).toMatch(pxToRpx
+        ? /calc\(var\(--fmp-css-[\w-]+\) \* 1rpx\)/
+        : /calc\(var\(--fmp-css-[\w-]+\) \* \.5px\)/)
+      expect(wxss).toContain(pxToRpx ? 'padding: 20rpx 10PX 10Px' : 'padding: 10px 10PX 10Px')
+      expect(wxss).toContain(pxToRpx ? 'margin: calc(20rpx + 10PX)' : 'margin: calc(10px + 10PX)')
+    }
+  })
+
+  it('opens compiler-owned children to scoped deep styles, leaving unrelated children isolated', async () => {
+    const files = {
+      'pages/index.vue': `<template><view><view class="target"><Local /><Other /><NativeCard /></view><Outside /></view></template>
+<script setup>
+import Local from '../components/Local.vue'
+import Other from '../components/Other.vue'
+import Outside from '../components/Outside.vue'
+</script>
+<style scoped>
+.target :deep(.inner) { color: green; }
+.target :deep(.grand) { color: red; }
+</style>`,
+      'components/Local.vue': `<script setup>
+import Nested from './Nested.vue'
+import GrandTarget from './GrandTarget.vue'
+</script>
+<template><view><text class="inner">Child</text><Nested /><GrandTarget /></view></template>
+<style scoped>
+:deep(.local) { color: blue; }
+</style>`,
+      'components/Other.vue': '<template><text>Unrelated</text></template>',
+      'components/Outside.vue': '<template><text class="inner">Outside the anchor</text></template>',
+      'components/Nested.vue': '<template><text class="local">Component-only target</text></template>',
+      'components/GrandTarget.vue': '<template><text class="grand">Page grandchild target</text></template>',
+      'components/NativeCard.js': 'Component({})',
+      'components/NativeCard.wxml': '<view />'
+    }
+    for (const [file, content] of Object.entries(files)) {
+      const path = `deep-probe/${file}`
+      await createTestFile(path, content)
+      testFiles.push(path)
+    }
+    const input = join(getTestDir(), 'deep-probe')
+    const probe = new Vue3MiniprogramCompiler({ input, output: join(getTestDir(), 'deep-probe-out') })
+    const result = await probe.compile()
+    expect(result.errors).toEqual([])
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Local.json')).styleIsolation).toBe('apply-shared')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Other.json')).styleIsolation).toBe('isolated')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Outside.json')).styleIsolation).toBe('isolated')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/Nested.json')).styleIsolation).toBe('isolated')
+    expect(JSON.parse(await readTestFile('deep-probe-out/components/GrandTarget.json')).styleIsolation).toBe('apply-shared')
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: join(input, 'pages/index.vue'), line: 8, message: expect.stringMatching(/:deep\(\).*native-card/)
+    }))
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: join(input, 'components/Local.vue'), line: 7, message: expect.stringMatching(/组件中的 :deep\(\).*nested/)
+    }))
   })
 
   describe('SCSS 到 WXSS 转换', () => {
@@ -273,6 +384,19 @@ $spacing: 20rpx;
       testFiles.push('components/UnitTest.vue')
 
       await compiler.compileFile(filePath)
+
+      const defaultWxss = await readTestFile('output/components/UnitTest.wxss')
+      expect(defaultWxss).toContain('width: 100px')
+      expect(defaultWxss).toContain('padding: 10px 20px')
+      expect(defaultWxss).toContain('border-radius: 10rpx')
+
+      const configPath = 'vue3mp.config.json'
+      await createTestFile(configPath, JSON.stringify({ css: { pxToRpx: true } }))
+      testFiles.push(configPath)
+      const responsiveCompiler = new Vue3MiniprogramCompiler({
+        input: getTestDir(), output: join(getTestDir(), 'output')
+      })
+      await responsiveCompiler.compileFile(filePath)
 
       // 验证生成的 WXSS 文件中的单位转换
       const wxssContent = await readTestFile('output/components/UnitTest.wxss')
