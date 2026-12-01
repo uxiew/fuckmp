@@ -1,5 +1,5 @@
 --- WXML ---
-<view class="{{'fmp-ui-input-frame' + ' ' + (((focused && !disabled ? 'fmp-ui-input-frame--focused' : '') + ' ' + (showClear ? 'fmp-ui-input-frame--with-clear' : '')))}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><button wx:if="{{showClear}}" aria-label="清空输入" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE>×</button></view>
+<view class="{{'fmp-ui-input-frame' + ' ' + (((focused && !disabled ? 'fmp-ui-input-frame--focused' : '') + ' ' + (showClear ? 'fmp-ui-input-frame--with-clear' : '')))}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><button wx:if="{{showClear}}" aria-label="清空输入" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE><text class="fmp-ui-input-clear-icon" data-v-SCOPE>×</text></button></view>
 
 --- WXSS ---
 .fmp-ui-input-frame[data-v-SCOPE] {
@@ -23,16 +23,25 @@
   top: 50%;
   right: 2px;
   transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 40px;
   height: 40px;
   margin: 0;
   padding: 0;
   background: transparent;
-  color: var(--fmp-ui-primary-color, #2458c6);
-  font-size: 20px;
-  line-height: 40px;
 }.fmp-ui-input-clear[data-v-SCOPE]::after {
   border: 0;
+}.fmp-ui-input-clear-icon[data-v-SCOPE] {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #767676;
+  color: #fff;
+  font-size: 12px;
+  line-height: 14px;
+  text-align: center;
 }
 
 --- JSON ---
