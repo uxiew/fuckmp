@@ -103,10 +103,12 @@ fmt.amount(n)
 // @ts-expect-error: generated types reject an unknown export
 fmt.amonut(n)`),
     writeFile(join(packageRoot, 'TypesProbe.vue'), `<script setup lang="ts">
+import { defineComponent } from 'vue'
 import fmt from './amount.wxs'
+const T = defineComponent({ props: { title: String } })
 </script>
 <template>
-  <text>{{ fmt.amount(12) }}</text>
+  <T v-if="fmt.amount(12) > 1" :title="fmt.amount(12)" />
 </template>`)
   ])
   await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit'], packageRoot)

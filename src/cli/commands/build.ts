@@ -9,6 +9,7 @@ import type { CompilerOptions, CompileResult } from '@/types/index.js'
 import { logger } from '@/utils/index.js'
 import { createBuildFailureDiagnostics } from './build-diagnostics.js'
 import { formatTime } from './build-progress-utils.js'
+import { prepareBuildWxsTypes } from './build-wxs-types.js'
 
 export { BuildProgress, BuildStats } from './build-progress-utils.js'
 
@@ -88,6 +89,7 @@ async function handleBuildCommand(options: BuildOptions, command: Command): Prom
     }
 
     // 执行构建
+    await prepareBuildWxsTypes(compilerOptions.input ?? 'src', compilerOptions.output ?? 'dist', !!options.watch)
     if (options.watch) {
       await compiler.watch()
     } else {
