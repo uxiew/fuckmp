@@ -224,6 +224,7 @@ function createTSConfig(): string {
       target: 'ES2020',
       module: 'ESNext',
       moduleResolution: 'bundler',
+      allowArbitraryExtensions: true,
       strict: true,
       jsx: 'preserve',
       esModuleInterop: true,

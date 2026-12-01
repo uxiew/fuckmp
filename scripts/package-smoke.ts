@@ -62,7 +62,9 @@ export async function runPackageSmoke(env: NodeJS.ProcessEnv = process.env, cwd 
 async function verifyInstalledWxsTypes(cwd: string, packageRoot: string): Promise<void> {
   await Promise.all([
     writeFile(join(packageRoot, 'tsconfig.json'), JSON.stringify({
-      compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true },
+      compilerOptions: {
+        target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true, allowArbitraryExtensions: true
+      },
       include: ['src/env.d.ts', 'types-probe.ts', 'TypesProbe.vue']
     })),
     writeFile(join(packageRoot, 'src/env.d.ts'), '/// <reference types="fuckmp/wxs" />\n'),
@@ -90,6 +92,38 @@ import fmt from './fmt.wxs'
   await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit', '-p', 'tsconfig.typed-shim.json'], packageRoot)
   console.log('✅ .wxs 类型：已安装包的 tsc 和 vue-tsc 均通过（无 shim）')
   console.log('✅ .wxs 自定义类型：导入 fuckmp 根入口后仍检查模块成员')
+
+  await writeFile(join(packageRoot, 'amount.wxs'), 'function amount(n) { return n + 1; }\nmodule.exports = { amount: amount };')
+  await runCommand(join(packageRoot, 'node_modules/.bin/fuckmp'), ['wxs-types', 'amount.wxs'], packageRoot)
+  await Promise.all([
+    writeFile(join(packageRoot, 'types-probe.ts'), `import fmt from './amount.wxs'
+import fallback from './fmt.wxs'
+const n: number = fallback.number(12)
+fmt.amount(n)
+// @ts-expect-error: generated types reject an unknown export
+fmt.amonut(n)`),
+    writeFile(join(packageRoot, 'TypesProbe.vue'), `<script setup lang="ts">
+import { defineComponent } from 'vue'
+import fmt from './amount.wxs'
+const T = defineComponent({ props: { title: String } })
+</script>
+<template>
+  <T v-if="fmt.amount(12) > 1" :title="fmt.amount(12)" />
+</template>`)
+  ])
+  await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit'], packageRoot)
+  const vueTsc = join(cwd, 'packages/ui/node_modules/.bin/vue-tsc')
+  await runCommand(vueTsc, ['--noEmit'], packageRoot)
+  const probe = join(packageRoot, 'TypesProbe.vue')
+  await writeFile(probe, (await readFile(probe, 'utf8')).replace('fmt.amount(12)', 'fmt.amonut(12)'))
+  const typoDiagnostic = await runCommand(vueTsc, ['--noEmit'], packageRoot).then(
+    () => '',
+    (error: Error) => error.message
+  )
+  if (!/TypesProbe\.vue\(\d+,\d+\): error TS2551: Property 'amonut' does not exist/.test(typoDiagnostic)) {
+    throw new Error(`vue-tsc did not diagnose the WXS member typo: ${typoDiagnostic}`)
+  }
+  console.log('✅ .wxs 生成类型：tsc 和 vue-tsc 均拒绝拼错的成员')
 }
 
 async function verifyInstalledSfcBuild(packageRoot: string): Promise<void> {

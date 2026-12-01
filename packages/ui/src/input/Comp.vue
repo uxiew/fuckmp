@@ -6,7 +6,9 @@
     <input class="fmp-ui-input" :value="value" :placeholder="props.placeholder"
       :disabled="props.disabled" :focus="focusRequested && !props.disabled"
       @input="onInput" @focus="onFocus" @blur="onBlur" />
-    <button v-if="showClear" class="fmp-ui-input-clear" aria-label="清空输入" @tap.stop="clear">×</button>
+    <button v-if="showClear" class="fmp-ui-input-clear" aria-label="清空输入" @tap.stop="clear">
+      <text class="fmp-ui-input-clear-icon">×</text>
+    </button>
   </view>
 </template>
 
@@ -77,16 +79,26 @@ function onInput(event: Event | { detail: { value: string } }) {
   top: 50%;
   right: 2px;
   transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 40px;
   height: 40px;
   margin: 0;
   padding: 0;
   background: transparent;
-  color: var(--fmp-ui-primary-color, #2458c6);
-  font-size: 20px;
-  line-height: 40px;
 }
 .fmp-ui-input-clear::after {
   border: 0;
+}
+.fmp-ui-input-clear-icon {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #767676;
+  color: #fff;
+  font-size: 12px;
+  line-height: 14px;
+  text-align: center;
 }
 </style>
