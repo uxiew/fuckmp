@@ -119,11 +119,54 @@ function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false
   return value;
 }
 
+const sharedSetupState = new Map();
+const sharedSetupSubscriptions = new WeakMap();
+
+function attachSharedSetupState(instance, variable, value) {
+  const { name, type, sharedKey } = variable;
+  let state = sharedSetupState.get(sharedKey);
+  if (!state) {
+    const subscribers = new Map();
+    const context = {
+      setData() {
+        for (const [subscriber, names] of subscribers) {
+          for (const alias of names) {
+            subscriber.setData?.({ [alias]: toNativeSetupData(read()) });
+          }
+        }
+      }
+    };
+    const binding = type === 'ref' ? ref(value, context, 'shared') : reactive(value, context, 'shared');
+    function read() { return type === 'ref' ? binding.value : binding; }
+    state = { binding, read, subscribers };
+    sharedSetupState.set(sharedKey, state);
+  }
+  let names = state.subscribers.get(instance);
+  if (!names) state.subscribers.set(instance, names = new Set());
+  names.add(name);
+  let subscriptions = sharedSetupSubscriptions.get(instance);
+  if (!subscriptions) sharedSetupSubscriptions.set(instance, subscriptions = new Set());
+  subscriptions.add(state);
+  instance[name] = type === 'ref' ? new Proxy(state.binding, {
+    get(target, key) { return key === '_key' ? name : Reflect.get(target, key); }
+  }) : state.binding;
+  instance.setData?.({ [name]: toNativeSetupData(state.read()) });
+}
+
+function releaseSharedSetupState(instance) {
+  for (const state of sharedSetupSubscriptions.get(instance) || []) state.subscribers.delete(instance);
+  sharedSetupSubscriptions.delete(instance);
+}
+
 function initializeSetupVariables(instance, variables) {
   instance._nextTick ||= nativeNextTick;
   for (const variable of variables || []) {
     const { name, type, initialize } = variable;
     const value = initialize ? initialize.call(instance) : variable.initialValue;
+    if (variable.sharedKey) {
+      attachSharedSetupState(instance, variable, value);
+      continue;
+    }
     if (type === 'computed') {
       instance[name] = computed(value, instance, name);
       continue;
@@ -216,6 +259,7 @@ function createPage(pageConfig) {
       return originalOnUnload?.apply(this, arguments);
     } finally {
       __fmpComposition.releaseProvider(this);
+      releaseSharedSetupState(this);
       disposeNativeData(this);
     }
   };
@@ -293,6 +337,7 @@ function createComponent(componentConfig) {
     } finally {
       __fmpComposition.releaseInjects(this);
       __fmpComposition.releaseProvider(this);
+      releaseSharedSetupState(this);
       disposeNativeData(this);
     }
   };

@@ -1450,6 +1450,129 @@ function inc() { n.value++ }
     expect(bad.result.errors.some(err => err.message.includes('无法静态编译 composable'))).toBe(true)
   })
 
+  it('跨页共享模块级 ref 和 reactive，并在卸载后停止同步该页面', async () => {
+    const page = (count: string) => `<template><button id="add" @tap="add">{{ ${count} }}:{{ meta.steps }}:{{ doubled }}</button></template>
+<script setup>
+import { useShared } from '../shared'
+const { count: ${count}, meta, doubled, add } = useShared()
+</script>`
+    const { result, output } = await createTempProject({
+      'shared.ts': `import { ref as state, reactive, computed } from 'vue'
+const count = state(0)
+const meta = reactive({ steps: 0 })
+export function useShared() {
+  const doubled = computed(() => count.value * 2)
+  function add() { count.value++; meta.steps++ }
+  return { count, meta, doubled, add }
+}`,
+      'pages/shared.vue': page('countA'),
+      'pages/shared-peer.vue': page('countB')
+    })
+    expect(result.errors).toEqual([])
+    const cache = new Map()
+    const a = await loadWeChatRegistration(output, 'pages/shared', 'Page', cache)
+    const b = await loadWeChatRegistration(output, 'pages/shared-peer', 'Page', cache)
+    expect(a.js).not.toContain('useShared')
+    const first = createWeChatInstance(a.options)
+    runWeChatLifecycle(first, 'onLoad')
+    dispatchWeChatEvent(first, a.wxml, '#add', 'tap')
+    const peer = createWeChatInstance(b.options)
+    runWeChatLifecycle(peer, 'onLoad')
+    expect(peer.data).toMatchObject({ countB: 1, meta: { steps: 1 }, doubled: 2 })
+    dispatchWeChatEvent(peer, b.wxml, '#add', 'tap')
+    expect(first.data).toMatchObject({ countA: 2, meta: { steps: 2 }, doubled: 4 })
+    runWeChatLifecycle(peer, 'onUnload')
+    dispatchWeChatEvent(first, a.wxml, '#add', 'tap')
+    expect(peer.data).toMatchObject({ countB: 2, meta: { steps: 2 }, doubled: 4 })
+    const reopened = createWeChatInstance(b.options)
+    runWeChatLifecycle(reopened, 'onLoad')
+    expect(reopened.data).toMatchObject({ countB: 3, meta: { steps: 3 }, doubled: 6 })
+  })
+
+  it('将 composable 的生命周期编入当前实例的原生 Page 钩子', async () => {
+    const { result, output } = await createTempProject({
+      'page-hooks.ts': `import { ref, onMounted, onUnmounted } from 'vue'
+import { onLoad, onShow as show, onReady, onHide, onPullDownRefresh } from '@dcloudio/uni-app'
+export function usePageHooks() {
+  const log = ref('')
+  function hide() { log.value += ':hide' }
+  onLoad(query => log.value = query.label)
+  onMounted(() => { log.value += ':ready' })
+  onReady(() => { log.value += ':native-ready' })
+  onMounted(() => { log.value += ':mounted' })
+  show(() => { log.value += ':show' })
+  onHide(hide)
+  onPullDownRefresh(() => { log.value += ':refresh' })
+  onUnmounted(() => { log.value += ':unload' })
+  return { log }
+}`,
+      'pages/pagehooks.vue': `<template><view>{{ log }}</view></template>
+<script setup>
+import { usePageHooks } from '../page-hooks'
+const { log } = usePageHooks()
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    const { options, js } = await loadWeChatRegistration(output, 'pages/pagehooks', 'Page')
+    expect(js).not.toMatch(/usePageHooks|@dcloudio/)
+    expect(JSON.parse(await readFile(join(output, 'pages/pagehooks.json'), 'utf8')).enablePullDownRefresh).toBe(true)
+    const first = createWeChatInstance(options)
+    const second = createWeChatInstance(options)
+    runWeChatLifecycle(first, 'onLoad', { label: 'first' })
+    runWeChatLifecycle(second, 'onLoad', { label: 'second' })
+    for (const hook of ['onShow', 'onReady', 'onHide', 'onPullDownRefresh', 'onUnload']) {
+      runWeChatLifecycle(first, hook)
+    }
+    expect(first.data.log).toBe('first:show:ready:native-ready:mounted:hide:refresh:unload')
+    expect(second.data.log).toBe('second')
+  })
+
+  it('在 SFC 实际调用行诊断无法展开的 composable', async () => {
+    const { result } = await createTempProject({
+      'page-hooks.ts': `import { ref, onMounted } from 'vue'
+export function usePageHooks() {
+  const count = ref(0)
+  if (count.value) onMounted(() => count.value++)
+  return { count }
+}`,
+      'pages/unsupported.vue': `<template>
+  <view>{{ count }}</view>
+</template>
+
+<script setup>
+import { usePageHooks } from '../page-hooks'
+
+const { count } = usePageHooks()
+</script>`
+    })
+    expect(result.errors).toHaveLength(1)
+    expect(result.errors[0]?.message).toMatch(/unsupported\.vue:8: 无法静态编译 composable.*构建已停止.*<script setup>/)
+  })
+
+  it('不取返回值的生命周期 composable 编入原生 Component 的 lifetimes', async () => {
+    const { result, output } = await createTempProject({
+      'hooks.ts': `import { onMounted, onUnmounted } from 'vue'
+export function useHooks() {
+  onMounted(() => wx.record('attached'))
+  onUnmounted(() => wx.record('detached'))
+}`,
+      'components/probe.vue': `<template><view /></template>
+<script setup>
+import { useHooks } from '../hooks'
+useHooks()
+</script>`,
+      'pages/index.vue': `<template><Probe /></template>
+<script setup>import Probe from '../components/probe.vue'</script>`
+    })
+    expect(result.errors).toEqual([])
+    const record = vi.fn()
+    const { options } = await loadWeChatRegistration(output, 'components/probe', 'Component', new Map(), { wx: { record } })
+    const instance = createWeChatInstance(options)
+    runWeChatLifecycle(instance, 'attached')
+    runWeChatLifecycle(instance, 'detached')
+    expect(record.mock.calls).toEqual([['attached'], ['detached']])
+  })
+
   it('支持 shallowRef/toRef/toRefs/readonly/unref/toValue/isRef/markRaw/toRaw/nextTick 原生映射', async () => {
     const { result, output } = await createTempProject({
       'pages/helpers/index.vue': `

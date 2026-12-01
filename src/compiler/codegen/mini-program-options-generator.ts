@@ -204,6 +204,7 @@ type SetupVariable = {
   name: string
   type: ReactiveVariableInfo['type'] | 'data'
   shallowRef?: true
+  sharedKey?: string
   initialValue?: unknown
   initialize?: ExecutableOptionValue
 }

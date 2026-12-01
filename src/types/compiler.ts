@@ -130,6 +130,7 @@ export interface ReactiveVariableInfo {
   /** 响应式类型 */
   type: 'ref' | 'reactive' | 'computed'
   shallowRef?: true
+  sharedKey?: string
   /** 初始值 */
   initialValue: unknown
 }

@@ -49,7 +49,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 | 响应式 props 解构 | `Component.properties.value` + 模板别名 / computed getter / 生命周期回调 / setup 方法访问静态还原 | 不注入 props runtime |
 | `defineModel` | `Component.properties` + `update:*` 事件；tuple 解构配合原生 input 修饰符 handler | 不注入 v-model runtime |
 | `defineEmits` | 运行时声明 / TypeScript call signature / named tuple / 本地类型 / 相对 import type 事件名提取 + `this.triggerEvent` | 不注入 event runtime |
-| 本地静态 composable（同 SFC + 跨文件相对路径） | 顶层 `const { count, increment } = useCounter(0)` 展开为独立的原生状态、方法与静态 watcher | 复用原有响应式薄桥，无 composable 专用运行时 |
+| 本地静态 composable（同 SFC + 跨文件相对路径） | 展开为原生状态、方法、静态 watcher 和支持的生命周期；模块级状态可跨实例共享 | 复用响应式薄桥，通过 `setData` 同步仍存活的实例 |
 | 响应式工具 API（`shallowRef`/`triggerRef`/`toRef`/`toRefs`/`readonly`/`shallowReadonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 浅 ref 整体替换或手动刷新；深浅只读写入警告；原始对象、ref 工具和 `wx.nextTick`（含 Promise 回退） | 复用原生薄桥，不加载 Vue 运行时 |
 | 生命周期 | Page/Component 原生生命周期 | 不注入 lifecycle runtime |
 | 样式与 SCSS | `wxss` | 不注入 style runtime |
@@ -60,7 +60,9 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 ### 静态 composable 边界
 
-支持同一 SFC 内或通过相对路径导入的本地 `.ts`/`.js` 模块中以 `useXxx` 命名的顶层同步函数/箭头函数。实参是静态标量，函数体只允许简单 `const` 声明、具名同步函数声明、顶层静态 watcher 注册和末尾返回局部绑定的对象。局部绑定支持静态初始值的 `ref`/`shallowRef`/`reactive`、无参箭头 `computed` 和同步方法；不支持捕获外部状态、第三方包 composable 或保留运行时调用，违反契约直接报错。每次静态调用拥有独立状态和 watcher。
+支持同一 SFC 内或通过相对路径导入的本地 `.ts`/`.js` 模块中以 `useXxx` 命名的顶层同步函数/箭头函数。实参是静态标量，函数体只允许简单 `const` 声明、具名同步函数声明和顶层静态 watcher 或生命周期注册。解构调用必须以返回静态对象结束；不取返回值时可直接在 setup 顶层调用。局部状态与 watcher 仍按调用隔离。同一模块中以静态字面量初始化的模块级 `const ref` / `const reactive` 可跨实例共享；模块不会作为任意 JS 执行。
+
+`onMounted` / `onUnmounted` 编入当前原生实例的生命周期；Page 还可静态映射 `onLoad`、`onShow`、`onReady`、`onHide`、`onUnload`、`onPullDownRefresh`（包括从 `@dcloudio/uni-app` 具名导入这些 Page hooks 的写法，不引入其运行时）。不支持动态注册、任意外部捕获或第三方 composable；编译会在调用点给出文件与行号以及替代方案。
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
 

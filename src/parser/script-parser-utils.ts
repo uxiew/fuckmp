@@ -7,8 +7,10 @@ import { VUE3_MACROS } from '@/types/index.js'
 import { isCallExpression, isIdentifier } from '@/utils/index.js'
 import { extractArgumentValue, generateCodeString } from './script-codegen-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
-import { printNativeFunction } from './native-function-codegen.js'
+import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { readNativeComputed } from './script-native-computed.js'
+import { loweredComposableApis } from './script-binding-utils.js'
+import { ComposableCodegenError, loweredLifecycleHooks, loweredSharedState } from './script-composable-utils.js'
 import {
   extractDefineModelInfo,
   extractDefinePropsDestructureInfo,
@@ -70,15 +72,23 @@ export function createVueMacroCall(
   calleeName = isIdentifier(node.callee) ? node.callee.name : null,
   filename?: string
 ): MacroCall | undefined {
-  if (!calleeName || !Object.values(VUE3_MACROS).some(name => name === calleeName)) {
+  if (!calleeName || (!Object.values(VUE3_MACROS).some(name => name === calleeName) &&
+    !loweredComposableApis.has(node))) {
     return undefined
   }
 
   return {
     name: calleeName,
-    arguments: node.arguments.map(arg => filename && (isArrowFunctionExpression(arg) || isFunctionExpression(arg))
-      ? printNativeFunction(arg, filename, calleeName === 'computed')
-      : extractArgumentValue(arg, variables)),
+    arguments: node.arguments.map(arg => {
+      if (!filename || (!isArrowFunctionExpression(arg) && !isFunctionExpression(arg))) return extractArgumentValue(arg, variables)
+      if (!loweredLifecycleHooks.has(node)) return printNativeFunction(arg, filename, calleeName === 'computed')
+      try {
+        return `(${printNativeFunction(arg, filename)}).call(this, ...arguments);`
+      } catch (error) {
+        if (!(error instanceof NativeFunctionCodegenError)) throw error
+        throw new ComposableCodegenError(filename, node, `生命周期回调不受支持：${error.detail}`, error)
+      }
+    }),
     location: node.loc ? `${node.loc.start.line}:${node.loc.start.column}` : 'unknown',
     typeParameters: node.typeParameters,
     ...(calleeName === 'defineProps' && node.arguments[0] && { runtimeArgument: node.arguments[0] }),
@@ -139,6 +149,7 @@ export function createVariableInfoFromDeclarator(
     ? { initValue: nativeComputed.getter, isReactive: true, macroType: 'computed' }
     : createMacroVariableInit(declarator.init, name, result, calleeName)
   const initializer = declarator.init
+  const sharedKey = initializer && isCallExpression(initializer) ? loweredSharedState.get(initializer) : undefined
   const staticInitializer = initializer && isCallExpression(initializer)
     ? calleeName === 'ref' || calleeName === 'reactive' ? readStaticScriptValue(initializer.arguments[0]) : undefined
     : readStaticScriptValue(initializer)
@@ -146,6 +157,7 @@ export function createVariableInfoFromDeclarator(
     name,
     type: kind,
     init: macroInit.initValue,
+    ...(sharedKey && { sharedKey }),
     ...(calleeName === 'computed' && declarator.loc && { line: declarator.loc.start.line }),
     ...(nativeComputed?.setter !== undefined && { computedSetter: nativeComputed.setter }),
     ...(nativeComputed?.warning !== undefined && { computedWarning: nativeComputed.warning }),

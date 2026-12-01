@@ -3,8 +3,11 @@ import * as t from '@babel/types'
 import { VUE3_MACROS } from '@/types/index.js'
 
 const vueNames = new Set<string>(Object.values(VUE3_MACROS))
+export const loweredComposableApis = new WeakMap<t.CallExpression, string>()
 
 export function getVueCallName(call: t.CallExpression, scope: Scope): string | null {
+  const lowered = loweredComposableApis.get(call)
+  if (lowered) return lowered
   const callee = call.callee
   if (!t.isIdentifier(callee)) return null
 

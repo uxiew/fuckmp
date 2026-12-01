@@ -30,10 +30,10 @@ export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
-  filename: string, inputRoot?: string
+  filename: string, inputRoot?: string, isPage = false
 ): Promise<ScriptParseResult> {
   try {
-    const result = await parser.parseScript(script.content, filename, ...(inputRoot === undefined ? [] : [inputRoot]))
+    const result = await parser.parseScript(script.content, filename, inputRoot, isPage)
     if (!script.setup && result.wxsDeclarations?.length) {
       throw new WxsError(filename, result.wxsDeclarations[0]!.line, '.wxs 导入仅支持 <script setup>')
     }
@@ -122,7 +122,7 @@ export async function parseAndTransformSfcSections(
   let bindings = new Set<string>()
 
   if (parseResult.script) {
-    const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, parseResult.script, context.filename, options.inputRoot)
+    const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, parseResult.script, context.filename, options.inputRoot, context.isPage)
     declarations = collectSfcWxs(parseResult, scriptParseResult)
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,

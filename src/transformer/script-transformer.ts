@@ -86,7 +86,7 @@ export class ScriptTransformer {
     const lifecycleHooks = [
       'onBeforeMount', 'onMounted', 'onBeforeUpdate', 'onUpdated',
       'onBeforeUnmount', 'onUnmounted', 'onActivated', 'onDeactivated',
-      'onLoad', 'onShow', 'onReady', 'onHide', 'onUnload'
+      'onLoad', 'onShow', 'onReady', 'onHide', 'onUnload', 'onPullDownRefresh'
     ]
 
     lifecycleHooks.forEach(hook => {
@@ -257,6 +257,7 @@ export class ScriptTransformer {
             name,
             type: variable.macroType as 'ref' | 'reactive',
             ...(variable.shallowRef && { shallowRef: true }),
+            ...(variable.sharedKey && { sharedKey: variable.sharedKey }),
             initialValue
           })
         }

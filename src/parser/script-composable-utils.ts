@@ -1,27 +1,62 @@
 import type { NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
+import { VUE3_MACROS } from '@/types/index.js'
 import { traverseAST } from '@/utils/index.js'
-import { getVueCallName } from './script-binding-utils.js'
-import { loadExternalComposable, toFunctionDeclaration } from './script-composable-resolver.js'
+import { getVueCallName, loweredComposableApis } from './script-binding-utils.js'
+import { loadExternalComposable, nativeComposablePageHooks, toFunctionDeclaration, type ResolvedExternalComposable } from './script-composable-resolver.js'
+import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
 type ComposableKind = 'ref' | 'shallowRef' | 'reactive' | 'computed' | 'method' | 'watcher'
 
 interface ComposableTarget {
   fnNode: t.FunctionDeclaration
-  vueAliases?: Map<string, string>
+  external?: ResolvedExternalComposable
   localPath?: NodePath
   importSpecifierPath?: NodePath<t.ImportSpecifier | t.ImportDefaultSpecifier>
-  bindingName: string
 }
 
-export function lowerLocalComposables(ast: t.File, filename: string): void {
+export const loweredSharedState = new WeakMap<t.CallExpression, string>()
+export const loweredLifecycleHooks = new WeakSet<t.CallExpression>()
+
+export class ComposableCodegenError extends NativeFunctionCodegenError {
+  constructor(filename: string, node: t.Node, reason: string, cause?: unknown) {
+    super(node.loc?.start.line,
+      `无法静态编译 composable：${reason}；构建已停止。请将不支持的逻辑移到 <script setup> 顶层，或改用微信原生 Page/Component API。`,
+      filename, cause)
+  }
+}
+
+export function lowerLocalComposables(ast: t.File, filename: string, isPage: boolean, inputRoot: string): void {
   traverseAST(ast, {
     Program(program) {
       const loweredLocal = new Map<NodePath, Set<t.Node>>()
       const loweredImports = new Map<NodePath<t.ImportSpecifier | t.ImportDefaultSpecifier>, Set<t.Node>>()
+      const rememberCall = (target: ComposableTarget, call: t.CallExpression) => {
+        if (target.localPath) {
+          const calls = loweredLocal.get(target.localPath) ?? new Set<t.Node>()
+          calls.add(call.callee)
+          loweredLocal.set(target.localPath, calls)
+        }
+        if (target.importSpecifierPath) {
+          const calls = loweredImports.get(target.importSpecifierPath) ?? new Set<t.Node>()
+          calls.add(call.callee)
+          loweredImports.set(target.importSpecifierPath, calls)
+        }
+      }
 
       for (const statement of program.get('body')) {
+        if (statement.isExpressionStatement() && t.isCallExpression(statement.node.expression)) {
+          const call = statement.node.expression
+          if (t.isIdentifier(call.callee) && /^use[A-Z]/.test(call.callee.name) && !getVueCallName(call, program.scope)) {
+            const target = resolveComposableTarget(call.callee.name, call, program, filename, inputRoot)
+            if (target) {
+              statement.replaceWithMultiple(expandComposable(target, null, call, program, filename, isPage))
+              rememberCall(target, call)
+            }
+          }
+          continue
+        }
         if (!statement.isVariableDeclaration()) continue
         const declarations: t.Statement[] = []
         let modified = false
@@ -38,32 +73,22 @@ export function lowerLocalComposables(ast: t.File, filename: string): void {
             continue
           }
 
-          const target = resolveComposableTarget(init.callee.name, init, program, filename)
+          const target = resolveComposableTarget(init.callee.name, init, program, filename, inputRoot)
           if (!target) {
             if (t.isObjectPattern(id) && program.scope.getBinding(init.callee.name)) {
-              throw composableError(filename, init, '只支持同 SFC 或相对路径本地模块导出的静态 composable，不支持第三方包或动态实现')
+              throw new ComposableCodegenError(filename, init, '只支持同 SFC 或相对路径本地模块导出的静态 composable，不支持第三方包或动态实现')
             }
             declarations.push(t.variableDeclaration(statement.node.kind, [node]))
             continue
           }
 
           if (!t.isObjectPattern(id) || statement.node.kind !== 'const') {
-            throw composableError(filename, init, '必须用 const 对返回对象进行静态解构')
+            throw new ComposableCodegenError(filename, init, '必须用 const 对返回对象进行静态解构')
           }
 
-          declarations.push(...expandComposable(target, id, init, program, filename))
+          declarations.push(...expandComposable(target, id, init, program, filename, isPage))
           modified = true
-
-          if (target.localPath) {
-            const calls = loweredLocal.get(target.localPath) ?? new Set<t.Node>()
-            calls.add(init.callee)
-            loweredLocal.set(target.localPath, calls)
-          }
-          if (target.importSpecifierPath) {
-            const calls = loweredImports.get(target.importSpecifierPath) ?? new Set<t.Node>()
-            calls.add(init.callee)
-            loweredImports.set(target.importSpecifierPath, calls)
-          }
+          rememberCall(target, init)
         }
 
         if (modified) {
@@ -78,8 +103,9 @@ export function lowerLocalComposables(ast: t.File, filename: string): void {
             ? fnPath.node.id.name
             : undefined
         const binding = name ? program.scope.getBinding(name) : undefined
-        if (binding?.referencePaths.some(path => !calls.has(path.node))) {
-          throw composableError(filename, fnPath.node, '函数只可在顶层静态调用，不可作为值传递或在运行时调用')
+        const unsupported = binding?.referencePaths.find(path => !calls.has(path.node))
+        if (unsupported) {
+          throw new ComposableCodegenError(filename, unsupported.node, '函数只可在顶层静态调用，不可作为值传递或在运行时调用')
         }
         fnPath.remove()
       }
@@ -87,8 +113,9 @@ export function lowerLocalComposables(ast: t.File, filename: string): void {
       for (const [specPath, calls] of loweredImports) {
         const name = specPath.node.local.name
         const binding = program.scope.getBinding(name)
-        if (binding?.referencePaths.some(path => !calls.has(path.node))) {
-          throw composableError(filename, specPath.node, '导入的 composable 只可在顶层静态调用，不可作为值传递或在运行时调用')
+        const unsupported = binding?.referencePaths.find(path => !calls.has(path.node))
+        if (unsupported) {
+          throw new ComposableCodegenError(filename, unsupported.node, '导入的 composable 只可在顶层静态调用，不可作为值传递或在运行时调用')
         }
         const importDecl = specPath.parentPath
         specPath.remove()
@@ -107,21 +134,22 @@ function resolveComposableTarget(
   calleeName: string,
   call: t.CallExpression,
   program: NodePath<t.Program>,
-  filename: string
+  filename: string,
+  inputRoot: string
 ): ComposableTarget | null {
   const binding = program.scope.getBinding(calleeName)
   const bindingPath = binding?.path
   if (!bindingPath) return null
 
   if (bindingPath.isFunctionDeclaration() && bindingPath.parentPath?.isProgram()) {
-    return { fnNode: bindingPath.node, localPath: bindingPath, bindingName: calleeName }
+    return { fnNode: bindingPath.node, localPath: bindingPath }
   }
 
   if (bindingPath.isVariableDeclarator() && bindingPath.parentPath?.isVariableDeclaration({ kind: 'const' }) &&
     bindingPath.parentPath.parentPath?.isProgram() && bindingPath.node.init) {
     const converted = toFunctionDeclaration(calleeName, bindingPath.node.init)
     if (converted) {
-      return { fnNode: converted, localPath: bindingPath, bindingName: calleeName }
+      return { fnNode: converted, localPath: bindingPath }
     }
   }
 
@@ -136,15 +164,19 @@ function resolveComposableTarget(
       : t.isIdentifier(bindingPath.node.imported)
         ? bindingPath.node.imported.name
         : bindingPath.node.imported.value
-    const resolved = loadExternalComposable(filename, source, exportName)
+    let resolved: ResolvedExternalComposable | null
+    try {
+      resolved = loadExternalComposable(filename, source, exportName, inputRoot)
+    } catch (error) {
+      throw new ComposableCodegenError(filename, call, `无法读取或解析本地模块 ${source}`, error)
+    }
     if (!resolved) {
-      throw composableError(filename, call, `无法从本地模块 ${source} 解析静态 composable ${exportName}`)
+      throw new ComposableCodegenError(filename, call, `无法从本地模块 ${source} 解析静态 composable ${exportName}`)
     }
     return {
       fnNode: resolved.fnNode,
-      vueAliases: resolved.vueAliases,
-      importSpecifierPath: bindingPath,
-      bindingName: calleeName
+      external: resolved,
+      importSpecifierPath: bindingPath
     }
   }
 
@@ -154,10 +186,10 @@ function resolveComposableTarget(
 function getComposableVueCallKind(
   call: t.CallExpression,
   scope: Scope,
-  vueAliases?: Map<string, string>
+  external?: ResolvedExternalComposable
 ): Exclude<ComposableKind, 'method' | 'watcher'> | null {
   if (!t.isIdentifier(call.callee)) return null
-  const name = getComposableVueApi(call, scope, vueAliases)
+  const name = getComposableVueApi(call, scope, external)
 
   if (name === 'ref' || name === 'shallowRef') return name
   if (name === 'reactive') return 'reactive'
@@ -166,20 +198,38 @@ function getComposableVueCallKind(
 }
 
 const watcherNames = new Set(['watch', 'watchEffect', 'watchPostEffect', 'watchSyncEffect'])
+const componentHooks = new Set(['onMounted', 'onUnmounted'])
+const vueApis = new Set<string>(Object.values(VUE3_MACROS))
 
-function getComposableVueApi(call: t.CallExpression, scope: Scope, aliases?: Map<string, string>): string | null {
+function getComposableVueApi(call: t.CallExpression, scope: Scope, external?: ResolvedExternalComposable): string | null {
   if (!t.isIdentifier(call.callee)) return null
-  return aliases ? aliases.get(call.callee.name) ?? getVueCallName(call, scope) : getVueCallName(call, scope)
+  const name = call.callee.name
+  if (!external) {
+    const binding = scope.getBinding(name)?.path
+    if (binding?.isImportSpecifier() && binding.node.importKind !== 'type' &&
+      binding.parentPath.isImportDeclaration() && binding.parentPath.node.importKind !== 'type' &&
+      binding.parentPath.node.source.value === '@dcloudio/uni-app') {
+      const imported = binding.node.imported
+      const hook = t.isIdentifier(imported) ? imported.name : imported.value
+      return nativeComposablePageHooks.has(hook) ? hook : null
+    }
+    return getVueCallName(call, scope) ?? (nativeComposablePageHooks.has(name) && !binding ? name : null)
+  }
+  const pageHook = external.pageHookAliases.get(name)
+  return external.vueAliases.get(name) ??
+    (pageHook && nativeComposablePageHooks.has(pageHook) ? pageHook : null) ??
+    (!external.moduleBindings.has(name) && (nativeComposablePageHooks.has(name) || vueApis.has(name)) ? name : null)
 }
 
 function expandComposable(
   target: ComposableTarget,
-  pattern: t.ObjectPattern,
+  pattern: t.ObjectPattern | null,
   call: t.CallExpression,
   program: NodePath<t.Program>,
-  filename: string
+  filename: string,
+  isPage: boolean
 ): t.Statement[] {
-  const fail = (reason: string): never => { throw composableError(filename, call, reason) }
+  const fail = (reason: string): never => { throw new ComposableCodegenError(filename, call, reason) }
   const { params, body, generator, async } = target.fnNode
   if (generator || async || params.length !== call.arguments.length ||
     !params.every(param => t.isIdentifier(param)) ||
@@ -190,24 +240,29 @@ function expandComposable(
     return fail('参数必须是简单标识符，调用时必须传入对应的静态标量')
   }
 
-  const returnStatement = body.body.at(-1)
-  if (!t.isReturnStatement(returnStatement) || !t.isObjectExpression(returnStatement.argument)) {
+  const last = body.body.at(-1)
+  const returnStatement = t.isReturnStatement(last) ? last : undefined
+  const returnObject = t.isObjectExpression(returnStatement?.argument) ? returnStatement.argument : undefined
+  if (pattern ? !returnObject : returnStatement?.argument && !returnObject) {
     return fail('必须以返回静态对象的 return 语句结束')
   }
+  const setup = body.body.slice(0, returnStatement ? -1 : undefined)
 
   const locals = new Map<string, ComposableKind>()
-  for (const statement of body.body.slice(0, -1)) {
+  for (const statement of setup) {
     if (t.isFunctionDeclaration(statement) && statement.id && !statement.async && !statement.generator) {
       locals.set(statement.id.name, 'method')
       continue
     }
-    if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression) &&
-      watcherNames.has(getComposableVueApi(statement.expression, program.scope, target.vueAliases) ?? '')) continue
-    if (!t.isVariableDeclaration(statement, { kind: 'const' })) return fail('函数体只允许 const 声明、同步函数声明、顶层 watcher 注册和最终 return')
+    if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression)) {
+      const api = getComposableVueApi(statement.expression, program.scope, target.external) ?? ''
+      if (watcherNames.has(api) || componentHooks.has(api) || nativeComposablePageHooks.has(api)) continue
+    }
+    if (!t.isVariableDeclaration(statement, { kind: 'const' })) return fail('函数体只允许 const 声明、同步函数声明、顶层 watcher 或受支持的生命周期注册和最终 return')
     for (const { id, init } of statement.declarations) {
       if (!t.isIdentifier(id) || !init) return fail('局部声明必须是简单标识符')
       const kind = t.isCallExpression(init)
-        ? getComposableVueCallKind(init, program.scope, target.vueAliases)
+        ? getComposableVueCallKind(init, program.scope, target.external)
         : null
       if (kind === 'ref' || kind === 'shallowRef' || kind === 'reactive' || kind === 'computed') {
         if (!t.isCallExpression(init) || init.arguments.length !== 1 ||
@@ -217,7 +272,7 @@ function expandComposable(
         locals.set(id.name, kind)
       } else if (t.isArrowFunctionExpression(init) && !init.async) {
         locals.set(id.name, 'method')
-      } else if (t.isCallExpression(init) && watcherNames.has(getComposableVueApi(init, program.scope, target.vueAliases) ?? '')) {
+      } else if (t.isCallExpression(init) && watcherNames.has(getComposableVueApi(init, program.scope, target.external) ?? '')) {
         locals.set(id.name, 'watcher')
       } else {
         return fail('局部值只支持响应式状态、同步箭头函数或 watcher 停止句柄')
@@ -226,9 +281,10 @@ function expandComposable(
   }
 
   const returned = new Map<string, string>()
-  for (const prop of returnStatement.argument.properties) {
-    if (!t.isObjectProperty(prop) || !t.isIdentifier(prop.value) || !locals.has(prop.value.name)) {
-      return fail('返回对象的每个值必须是已声明的局部绑定')
+  for (const prop of returnObject?.properties ?? []) {
+    if (!t.isObjectProperty(prop) || !t.isIdentifier(prop.value) ||
+      (!locals.has(prop.value.name) && !target.external?.sharedState.has(prop.value.name))) {
+      return fail('返回对象的每个值必须是局部绑定或模块级、以静态值初始化的 const ref/reactive')
     }
     const key = getStaticPropertyKey(prop)
     if (key === undefined || returned.has(key)) return fail('返回对象的键必须为唯一的静态名称')
@@ -236,7 +292,7 @@ function expandComposable(
   }
 
   const outputs = new Map<string, string>()
-  for (const prop of pattern.properties) {
+  for (const prop of pattern?.properties ?? []) {
     if (!t.isObjectProperty(prop) || !t.isIdentifier(prop.value)) return fail('解构不支持嵌套、默认值或 rest')
     const key = getStaticPropertyKey(prop)
     const source = key === undefined ? undefined : returned.get(key)
@@ -248,24 +304,38 @@ function expandComposable(
   const result: t.Statement[] = []
   traverseAST(isolated, {
     FunctionDeclaration(copy) {
-      const lastStatement = copy.get('body').get('body').at(-1)
-      if (!lastStatement) return fail('必须以返回静态对象的 return 语句结束')
       const vueCallees = new Set<t.Node>()
       const watcherCalls = new Set<t.CallExpression>()
+      const hookCalls = new Set<t.CallExpression>()
       const initializers = new Map<string, t.Expression>()
-      const registerWatcher = (watcher: t.CallExpression) => {
-        const api = getComposableVueApi(watcher, program.scope, target.vueAliases)
-        if (!api || !t.isIdentifier(watcher.callee) || copy.scope.getBinding(watcher.callee.name)) {
-          return fail('watcher 必须是来自 Vue 的静态调用')
+      const registerCall = (registration: t.CallExpression) => {
+        let api = getComposableVueApi(registration, program.scope, target.external)
+        if (!api || !t.isIdentifier(registration.callee) || copy.scope.getBinding(registration.callee.name)) {
+          return fail('watcher 或生命周期必须是静态调用')
         }
-        watcher.callee = t.identifier(api)
-        vueCallees.add(watcher.callee)
-        watcherCalls.add(watcher)
+        if (watcherNames.has(api)) {
+          watcherCalls.add(registration)
+        } else {
+          if (nativeComposablePageHooks.has(api) && !isPage) return fail(`${api} 仅支持原生 Page`)
+          const callback = registration.arguments[0]
+          if (registration.arguments.length !== 1 || (!t.isFunctionExpression(callback) &&
+            !t.isArrowFunctionExpression(callback) && !(t.isIdentifier(callback) && locals.get(callback.name) === 'method'))) {
+            return fail(`${api} 需要一个内联函数或本地同步方法作为回调`)
+          }
+          hookCalls.add(registration)
+          loweredLifecycleHooks.add(registration)
+          registration.loc = call.loc ?? null
+          if (isPage && api === 'onMounted') api = 'onReady'
+          else if (isPage && api === 'onUnmounted') api = 'onUnload'
+        }
+        registration.callee = t.identifier(api)
+        loweredComposableApis.set(registration, api)
+        vueCallees.add(registration.callee)
       }
-      for (const statement of copy.node.body.body.slice(0, -1)) {
+      for (const statement of copy.node.body.body.slice(0, setup.length)) {
         if (t.isFunctionDeclaration(statement)) continue
         if (t.isExpressionStatement(statement) && t.isCallExpression(statement.expression)) {
-          registerWatcher(statement.expression)
+          registerCall(statement.expression)
           continue
         }
         if (!t.isVariableDeclaration(statement)) return fail('函数体只允许 const 声明和最终 return')
@@ -273,12 +343,14 @@ function expandComposable(
           if (!t.isIdentifier(id) || !init) return fail('局部声明必须是简单标识符')
           initializers.set(id.name, init)
           if (t.isCallExpression(init)) {
-            if (locals.get(id.name) === 'watcher') registerWatcher(init)
-            else vueCallees.add(init.callee)
+            if (locals.get(id.name) === 'watcher') registerCall(init)
+            else if (!t.isIdentifier(init.callee) || copy.scope.getBinding(init.callee.name)) {
+              return fail('响应式 API 必须是静态调用')
+            } else vueCallees.add(init.callee)
           }
         }
       }
-      lastStatement.remove()
+      if (returnStatement) copy.get('body').get('body').at(-1)?.remove()
 
       const ids = new Map<string, t.Identifier>()
       for (const name of locals.keys()) {
@@ -288,6 +360,24 @@ function expandComposable(
         if (!local || local.constantViolations.length) {
           return fail('不支持重绑局部值')
         }
+      }
+      const sharedIds = new Map<string, t.Identifier>()
+      const getSharedId = (name: string) => {
+        const state = target.external?.sharedState.get(name)
+        if (!state) return undefined
+        const previous = sharedIds.get(name)
+        if (previous) return previous
+        const label = outputs.get(name)
+        const id = label ? t.identifier(label) : program.scope.generateUidIdentifier(name)
+        const init = t.callExpression(t.identifier(state.kind), [t.valueToNode(state.value)])
+        loweredComposableApis.set(init, state.kind)
+        loweredSharedState.set(init, state.key)
+        sharedIds.set(name, id)
+        result.push(t.variableDeclaration('const', [t.variableDeclarator(id, init)]))
+        return id
+      }
+      for (const name of outputs.keys()) {
+        if (!locals.has(name)) getSharedId(name)
       }
 
       const argumentValues = new Map(params.map((param, index) => [
@@ -300,32 +390,40 @@ function expandComposable(
       copy.traverse({
         CallExpression(path) {
           if (!t.isIdentifier(path.node.callee) || path.scope.getBinding(path.node.callee.name)) return
-          if (getComposableVueApi(path.node, program.scope, target.vueAliases) === 'onWatcherCleanup') {
+          if (getComposableVueApi(path.node, program.scope, target.external) === 'onWatcherCleanup') {
             path.node.callee = t.identifier('onWatcherCleanup')
             vueCallees.add(path.node.callee)
           }
         },
         ReferencedIdentifier(path) {
+          if (vueCallees.has(path.node)) return
           const { name } = path.node
           const binding = path.scope.getBinding(name)
-          if (!binding) {
-            if (!vueCallees.has(path.node) && !['Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'JSON'].includes(name)) {
-              fail(`不能捕获外部绑定：${name}`)
-            }
-            return
-          }
-          if (binding.scope !== copy.scope) return
-          const arg = argumentValues.get(name)
+          if (binding && binding.scope !== copy.scope) return
+          const arg = binding ? argumentValues.get(name) : undefined
           if (arg) {
             path.replaceWith(t.cloneNode(arg, true))
             return
           }
-          const id = ids.get(name)
-          const localKind = locals.get(name)
+          const id = binding ? ids.get(name) : getSharedId(name)
+          const localKind = binding ? locals.get(name) : target.external?.sharedState.get(name)?.kind
+          if (!id && !binding) {
+            if (target.external?.moduleBindings.has(name) ||
+              !['Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'JSON', 'wx'].includes(name)) {
+              fail(`不能捕获外部绑定：${name}`)
+            }
+            return
+          }
           const parent = path.parentPath
           const source = parent.isArrayExpression() ? parent : path
           const watchCall = source.parentPath
-          if (id && watchCall?.isCallExpression() && watcherCalls.has(watchCall.node) &&
+          if (id && localKind === 'method' && parent.isCallExpression() && hookCalls.has(parent.node) &&
+            parent.node.arguments[0] === path.node) {
+            const args = path.scope.generateUidIdentifier('args')
+            const methodCall = t.callExpression(t.memberExpression(t.thisExpression(), t.cloneNode(id)), [t.spreadElement(args)])
+            path.replaceWith(t.arrowFunctionExpression([t.restElement(args)], methodCall))
+            path.skip()
+          } else if (id && watchCall?.isCallExpression() && watcherCalls.has(watchCall.node) &&
             watchCall.node.arguments[0] === source.node && localKind !== 'method' && localKind !== 'watcher') {
             if (id.name !== name) path.replaceWith(t.cloneNode(id))
             path.skip()
@@ -373,18 +471,21 @@ function expandComposable(
               fail('composable 的 ref 初始值必须是静态字面量')
             }
             declaration.init = t.callExpression(t.identifier(kind), [t.valueToNode(value)])
+            loweredComposableApis.set(declaration.init, kind)
           } else if (kind === 'reactive') {
             const value = t.isCallExpression(init) ? readStaticScriptValue(init.arguments[0]) : undefined
             if (value === undefined || value === null || typeof value !== 'object') {
               fail('composable 的 reactive 初始值必须是静态对象或数组')
             }
             declaration.init = t.callExpression(t.identifier('reactive'), [t.valueToNode(value)])
+            loweredComposableApis.set(declaration.init, 'reactive')
           } else if (kind === 'computed' && t.isCallExpression(init)) {
             const getterArg = init.arguments[0]
             if (!getterArg || !t.isArrowFunctionExpression(getterArg) || getterArg.params.length !== 0) {
               return fail('computed getter 必须是无参箭头函数')
             }
             declaration.init = t.callExpression(t.identifier('computed'), [getterArg])
+            loweredComposableApis.set(declaration.init, 'computed')
           }
           const id = ids.get(name)
           if (!id) return fail('局部声明必须是简单标识符')
@@ -397,8 +498,4 @@ function expandComposable(
   })
 
   return result
-}
-
-function composableError(filename: string, node: t.Node, reason: string): Error {
-  return new Error(`${filename}:${node.loc?.start.line ?? '?'}: 无法静态编译 composable：${reason}`)
 }

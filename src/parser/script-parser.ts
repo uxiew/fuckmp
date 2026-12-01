@@ -10,7 +10,7 @@ import type { NodePath } from '@babel/traverse'
 import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
-import { lowerLocalComposables } from './script-composable-utils.js'
+import { ComposableCodegenError, lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
 import { extractWxsImports, type WxsDeclaration } from './wxs-declarations.js'
 import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
@@ -95,6 +95,7 @@ export interface VariableInfo {
   computedSetter?: string
   computedWarning?: string
   shallowRef?: true
+  sharedKey?: string
   type: 'const' | 'let' | 'var'
   init?: ScriptVariableInitializer | undefined
   literalStringInitializer?: string
@@ -129,14 +130,14 @@ export class ScriptParser {
   /**
    * 解析脚本内容
    */
-  async parseScript(content: string, filename: string, inputRoot = process.cwd()): Promise<ScriptParseResult> {
+  async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
       // 解析为 AST
       const ast = parseScript(content)
       const wxsDeclarations = extractWxsImports(ast, filename)
-      lowerLocalComposables(ast, filename)
+      lowerLocalComposables(ast, filename, isPage, inputRoot)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
@@ -208,7 +209,7 @@ export class ScriptParser {
       return result
 
     } catch (error) {
-      logger.error(`脚本解析失败: ${filename}`, error as Error)
+      if (!(error instanceof ComposableCodegenError)) logger.error(`脚本解析失败: ${filename}`, error as Error)
       throw error
     }
   }

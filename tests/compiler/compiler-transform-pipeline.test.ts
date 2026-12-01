@@ -48,7 +48,9 @@ describe('compiler transform pipeline', () => {
 
     expect(dependencies.scriptParser.parseScript).toHaveBeenCalledWith(
       'const count = ref(0)',
-      context.filename
+      context.filename,
+      undefined,
+      context.isPage
     )
     expect(dependencies.scriptTransformer.transformScript).toHaveBeenCalledWith(
       scriptParseResult,
