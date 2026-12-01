@@ -223,6 +223,42 @@ function createPage(pageConfig) {
   return pageConfig;
 }
 
+const nativeMounts = new WeakMap();
+
+function trackNativeMount(instance) {
+  const state = { instance, waiting: 0, parent: null, ready: null };
+  // Native ready can arrive parent first. Wait for already attached Vue descendants.
+  for (let owner = instance.selectOwnerComponent?.(); owner; owner = owner.selectOwnerComponent?.()) {
+    const parent = nativeMounts.get(owner);
+    if (parent) {
+      parent.waiting++;
+      state.parent = parent;
+      break;
+    }
+  }
+  nativeMounts.set(instance, state);
+}
+
+function runNativeMount(state) {
+  if (state.ready && !state.waiting && nativeMounts.get(state.instance) === state) {
+    finishNativeMount(state, state.ready);
+  }
+}
+
+function finishNativeMount(state, callback) {
+  nativeMounts.delete(state.instance);
+  try {
+    callback?.();
+  } finally {
+    const { parent } = state;
+    if (parent && --parent.waiting === 0 && parent.ready) {
+      if (callback) runNativeMount(parent);
+      // During teardown the parent may receive detached later in this same turn.
+      else Promise.resolve().then(() => runNativeMount(parent));
+    }
+  }
+}
+
 /**
  * 创建组件
  */
@@ -231,6 +267,7 @@ function createComponent(componentConfig) {
   __fmpComposition.installProvideRelations(componentConfig);
   const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
   const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
+  const originalReady = lifetimes.ready;
   lifetimes.attached = function() {
     initializeNativeData(this);
     initializeSetupVariables(this, componentConfig._reactiveVariables);
@@ -238,10 +275,19 @@ function createComponent(componentConfig) {
     this.__computedReady = !!componentConfig._reactiveVariables?.some(variable => variable.type === 'computed');
     originalAttached.apply(this, arguments);
     if (this.__computedReady) this._updateComputed();
+    if (originalReady) trackNativeMount(this);
+  };
+  if (originalReady) lifetimes.ready = function(...args) {
+    const state = nativeMounts.get(this);
+    if (!state) return;
+    state.ready = () => originalReady.apply(this, args);
+    runNativeMount(state);
   };
   (componentConfig.methods || (componentConfig.methods = {}))._nextTick = nativeNextTick;
   const originalDetached = lifetimes.detached || componentConfig.detached;
   lifetimes.detached = function() {
+    const mount = originalReady && nativeMounts.get(this);
+    if (mount) finishNativeMount(mount);
     try {
       return originalDetached?.apply(this, arguments);
     } finally {

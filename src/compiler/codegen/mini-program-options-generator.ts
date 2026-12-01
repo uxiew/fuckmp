@@ -244,21 +244,17 @@ function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariab
 /**
  * 将已映射的小程序生命周期归一为 App 可调用选项。
  *
- * App 没有 Component.lifetimes；当 app.vue 因非 page 上下文把 `onMounted`
- * 映射为 `attached` 时，需要在 App 生成路径收敛为微信原生 `onLaunch`，
- * 否则回调会停留在不可调用的 `lifetimes.attached` 中。
+ * App 没有组件的 attached/ready；初始化和 onMounted 都在 onLaunch 同步运行。
  */
 function createAppLifecycleOptions(lifecycle: SetupContext['lifecycle']): ReturnType<typeof createLifecycleOptions> {
   const options = createLifecycleOptions(lifecycle)
-  const attached = options.lifetimes?.attached
+  const { attached, ready, ...lifetimes } = options.lifetimes ?? {}
 
-  if (!attached) {
+  if (!attached && !ready) {
     return options
   }
 
   const normalized = { ...options }
-  const lifetimes = { ...normalized.lifetimes }
-  delete lifetimes.attached
 
   if (Object.keys(lifetimes).length > 0) {
     normalized.lifetimes = lifetimes
@@ -266,13 +262,13 @@ function createAppLifecycleOptions(lifecycle: SetupContext['lifecycle']): Return
     delete normalized.lifetimes
   }
 
-  normalized.onLaunch = mergeLifecycleFunctionStrings(attached, normalized.onLaunch)
+  normalized.onLaunch = mergeLifecycleFunctionStrings(attached, ready, normalized.onLaunch)
   return normalized
 }
 
 /** 合并两个生命周期函数字符串，保持 App onLaunch 原生可调用。 */
-function mergeLifecycleFunctionStrings(first: string, second?: string): string {
-  const bodies = [first, second]
+function mergeLifecycleFunctionStrings(...hooks: Array<string | undefined>): string {
+  const bodies = hooks
     .filter((value): value is string => Boolean(value && value.trim()))
     .map(extractFunctionBody)
     .filter(Boolean)

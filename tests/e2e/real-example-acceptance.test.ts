@@ -161,7 +161,7 @@ describe('真实示例工程验收', () => {
     expect(userCardWxml).toContain('bind:error="handleAvatarError"')
     expect(userCardWxml).not.toContain('<img')
     expect(userCardJs).toContain('lifetimes: {')
-    expect(userCardJs).toContain('attached: function()')
+    expect(userCardJs).toContain('ready: function()')
     expect(userCardJs).toContain('detached: function()')
     expect(userCardJs).toContain("console.log('UserCard attached', this.properties.user.name)")
     expect(userCardJs).toContain("console.log('UserCard detached', this.properties.user.id)")

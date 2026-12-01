@@ -61,8 +61,6 @@ export function resolveMiniprogramLifecycleHook(vueHook: string, isPage: boolean
   switch (vueHook) {
     case 'onBeforeMount':
       return 'created'
-    case 'onMounted':
-      return 'attached'
     case 'onBeforeUnmount':
     case 'onUnmounted':
       return 'detached'

@@ -137,7 +137,7 @@ export function createLifecycleOptions(lifecycle?: Record<string, string>): Nati
       const pageLifetimeName = hookName.replace('pageLifetimes.', '')
       result.pageLifetimes ??= {}
       result.pageLifetimes[pageLifetimeName] = `function() {\n    ${handler.trim()}\n  }`
-    } else if (['created', 'attached', 'detached', 'moved'].includes(hookName)) {
+    } else if (['created', 'attached', 'ready', 'detached', 'moved'].includes(hookName)) {
       result.lifetimes ??= {}
       result.lifetimes[hookName] = `function() {\n    ${handler.trim()}\n  }`
     } else {

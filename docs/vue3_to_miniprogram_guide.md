@@ -356,8 +356,10 @@ import '../assets/global.scss'
 
 | Vue3 | 小程序 Component | 说明 |
 |------|-----------------|------|
-| `onMounted` | `attached` | 组件挂载 |
+| `onMounted` | `ready` | `attached` 初始化状态，`ready` 再执行挂载回调 |
 | `onUnmounted` | `detached` | 组件卸载 |
+
+能通过原生归属关系找到的嵌套组件，已接入的子组件先执行 `onMounted`；已移除的实例不会补跑迟到的 `ready`。跨原生组件边界的顺序仍受宿主回调和组件归属关系限制。
 
 ### App 生命周期
 
