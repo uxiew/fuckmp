@@ -48,6 +48,7 @@ export interface TemplateTransformResult {
   modelWarnings?: Array<{ message: string; line: number }>
   uiWarnings?: Array<{ message: string; line: number }>
   slotWarnings?: Array<{ message: string; line: number }>
+  hasNativeSlotFallback?: boolean
   eventWarnings?: Array<{ message: string; line: number }>
   uiStyles?: Set<string>
   uiCheckboxModule?: string

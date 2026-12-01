@@ -375,14 +375,14 @@ function resolveSlot(
 /**
  * 在渲染组件标签前解析其作用域插槽；成功时清除 slot 参数，使后续按普通（具名）slot 输出。
  */
-export function resolveScopedSlots(node: VueTemplateElement, context: TransformContext, result: TemplateTransformResult): void {
+export function resolveScopedSlots(node: VueTemplateElement, context: TransformContext, result: TemplateTransformResult, inlineFile?: string): void {
   if (!isCustomComponentTag(node.tag)) return
   const own = findSlotDirective(node)
   const templates = node.children.filter((child): child is VueTemplateElement =>
     child.type === 1 && child.tag === 'template' && Boolean(findSlotDirective(child)?.exp))
   if (!own?.exp && !templates.length) return
   const source = componentSource(node.tag, context)
-  const file = nativeSfcSource(context, node.tag) ?? (source ? resolveChildFile(source, context.filename) : undefined)
+  const file = inlineFile ?? nativeSfcSource(context, node.tag) ?? (source ? resolveChildFile(source, context.filename) : undefined)
   const info = file ? loadChildSlots(file) : null
   const scoped = new Set<VueTemplateNode>(templates)
   if (own?.exp) {

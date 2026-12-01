@@ -44,10 +44,19 @@ import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
 import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, nativeInlineDependencyIssue, type InlineIssue } from './compiler-inline-sfc.js'
 import { normalizeInlineSfcTag, registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
+import { collectSlotFallbackNames } from '@/transformer/vue-template-slot-fallback.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
 import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory } from '@/utils/index.js'
+
+type SfcCandidate = {
+  mode: string | undefined
+  definition?: InlineSfc
+  emits?: readonly string[]
+  issue?: InlineIssue
+  fallbackSlots?: ReadonlySet<string>
+}
 
 /**
  * 主编译器类
@@ -71,7 +80,7 @@ export class Vue3MiniprogramCompiler {
   private packageResolver = new PackageSfcResolver()
   private wxs = new CompilerWxs()
   private packageCompilations = new Set<string>()
-  private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc; emits?: readonly string[]; issue?: InlineIssue }>()
+  private inlineCandidates = new Map<string, SfcCandidate>()
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
@@ -397,7 +406,7 @@ export class Vue3MiniprogramCompiler {
           throw new InlineSfcError(file, line, `<${binding.local.name}> cannot inline ${target}: ${reason}`)
         }
         if (!isPackage) {
-          registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [])
+          registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [], candidate.fallbackSlots)
           continue
         }
         const input = this.configManager.getOptions().input
@@ -417,7 +426,7 @@ export class Vue3MiniprogramCompiler {
         }
         const compiled = this.compiledComponents.get(virtual)?.context
         if (compiled) checkComponentStringProps(caller, binding.local.name, new Map(Object.entries(compiled.props)), reportProp)
-        registerNativeSfc(context, binding.local.name, target, compiled?.emits ?? [])
+        registerNativeSfc(context, binding.local.name, target, compiled?.emits ?? [], candidate.fallbackSlots)
       }
     }
   }
@@ -438,7 +447,7 @@ export class Vue3MiniprogramCompiler {
     logger.warn(`${file}: ${message}`)
   }
 
-  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings'], ancestors: readonly string[] = []): Promise<{ mode: string | undefined; definition?: InlineSfc; emits?: readonly string[]; issue?: InlineIssue }> {
+  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings'], ancestors: readonly string[] = []): Promise<SfcCandidate> {
     if (ancestors.includes(target)) return { mode: undefined }
     const key = (packaged ? 'package:' : 'project:') + target
     const cached = this.inlineCandidates.get(key)
@@ -498,7 +507,8 @@ export class Vue3MiniprogramCompiler {
       const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
       emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
     }
-    const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }) }
+    const fallbackSlots = collectSlotFallbackNames(parsed.descriptor.template?.ast)
+    const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }), fallbackSlots }
     this.inlineCandidates.set(key, result)
     return result
   }

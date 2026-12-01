@@ -16,7 +16,6 @@ import {
   isVueTemplateSelfClosingTag,
   mapVueTemplateEventName,
   resolveVueTemplateForKeyExpression,
-  resolveStaticSlotTemplateName,
   transformVueTemplateEventHandler,
   transformVueTemplateInterpolationNode,
   transformVueTemplateTextNode,
@@ -36,6 +35,7 @@ import { renderLiteralWxmlText } from './wxml-literals.js'
 import { renderHtmlFormModel } from './vue-template-html-forms.js'
 import { expandInlineSfc, getInlineSfc } from './sfc-inline.js'
 import { isNativeSfcEvent } from './sfc-native-events.js'
+import { hasSlotContent, renderNativeSlotPresence, renderSlotOutlet, resolveStaticSlotTemplateName, staticSlotOutletName } from './vue-template-slot-fallback.js'
 import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } from './wxml-binding-normalization.js'
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 import { getSfcCssBindings } from './sfc-css-bindings.js'
@@ -226,21 +226,22 @@ export function transformVueTemplateElementNode(
     })
     return teleport || transition ? node.children.map(child => renderChild(child)).join('') : ''
   }
-  if (node.tag === 'slot' && node.props.some(prop => prop.type === 7 && prop.name === 'bind' &&
-    getSimpleVueExpression(prop.arg) !== 'name')) {
-    ;(result.slotWarnings ??= []).push({
-      line: node.loc.start.line,
-      message: '作用域插槽声明降级: 微信原生 <slot> 不会传递插槽参数，仅支持编译期可解析的透传'
-    })
-  }
   let inline = getInlineSfc(context, node)
   if (!inline) resolveScopedSlots(node, context, result)
   while (inline) {
+    resolveScopedSlots(node, context, result, inline.filename)
     node = expandInlineSfc(node, inline, result, context)
     inline = getInlineSfc(context, node)
   }
+  if (node.tag === 'slot') {
+    const name = staticSlotOutletName(node)
+    const props = name === 'default' ? node.props.filter(prop => prop.type !== 6 || prop.name !== 'name') : node.props
+    const attributes = transformVueTemplateElementProps(props, result, context, 'slot', loops, undefined, undefined, root)
+    return renderSlotOutlet(node, `<slot${attributes}></slot>`, name, context, result, renderChild)
+  }
   const staticSlotName = resolveStaticSlotTemplateName(node)
   if (staticSlotName) {
+    if (!hasSlotContent(node.children)) return ''
     const slotChildren = (node.children || []).map(child => renderChild(child)).join('')
     return staticSlotName === 'default'
       ? slotChildren
@@ -264,7 +265,8 @@ export function transformVueTemplateElementNode(
 
   function renderElement(sourceTag: string, events?: Readonly<Record<string, string>>): string {
     const tagName = transformVueTemplateTagName(sourceTag)
-    const attributes = transformVueTemplateElementProps(node.props || [], result, context, sourceTag, loops, undefined, events, root)
+    const attributes = transformVueTemplateElementProps(node.props || [], result, context, sourceTag, loops, undefined, events, root) +
+      renderNativeSlotPresence(node, sourceTag, context)
     const html = node.props?.find(prop => prop.type === 7 && prop.name === 'html')
     const children = html?.type === 7 && html.exp
       ? `<rich-text nodes="{{${escapeAttributeExpression(extractWxmlTemplateExpression(html.exp, context))}}}"></rich-text>`

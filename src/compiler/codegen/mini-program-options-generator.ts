@@ -6,6 +6,7 @@ import { ObjectLiteralSerializer } from './object-serializer'
 import { ExecutableOptionValue, LiteralOptionValue, convertArrowFunctionToRegular } from './object-serializer-utils.js'
 import type { ReactiveVariableInfo, TransformContext } from '@/types/compiler.js'
 import type { TemplateTransformResult } from '@/transformer/index.js'
+import { slotPresenceProperty } from '@/transformer/vue-template-slot-fallback.js'
 import {
   createComputedOptions,
   createLifecycleOptions,
@@ -128,7 +129,9 @@ export class MiniProgramOptionsGenerator {
 
       // Vue 组件属性
       properties: Object.fromEntries(Object.entries<{ type: string; value: unknown }>(
-        createPropertyOptions({ ...context.props, ...context.nativeFallthrough?.props })
+        createPropertyOptions({ ...context.props, ...context.nativeFallthrough?.props,
+          ...(templateResult?.hasNativeSlotFallback && { [slotPresenceProperty]: { type: Object, default: {} } })
+        })
       ).map(([name, prop]) => [name, {
         type: new ExecutableOptionValue(prop.type),
         value: new LiteralOptionValue(prop.value)

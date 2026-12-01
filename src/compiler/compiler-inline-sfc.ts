@@ -42,6 +42,7 @@ export async function analyzeInlineSfc(
     return report(start + (root?.loc.start.line ?? 1) - 1, reason)
   }
   const definition: InlineSfc = {
+    filename,
     root,
     scope: descriptor.styles.length ? `fmp-sfc-${createHash('sha256').update(filename).digest('hex').slice(0, 12)}` : '',
     css: [],
