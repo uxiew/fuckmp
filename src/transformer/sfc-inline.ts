@@ -7,7 +7,7 @@ import type { TemplateTransformResult } from './template-transformer.js'
 import { toKebabCase } from './vue-template-node-basic-utils.js'
 import { renderWxmlString } from './wxml-literals.js'
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
-import { collectSuppliedSlots, staticSlotOutletName } from './vue-template-slot-fallback.js'
+import { collectSuppliedSlots, expandSuppliedSlot, staticSlotOutletName } from './vue-template-slot-fallback.js'
 
 type Prop = { default?: unknown; type?: unknown; stringLiterals?: string[] }
 export interface InlineSfc {
@@ -154,7 +154,7 @@ export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineS
     if (child.type !== 1) return false
     const slot = child.props.find(prop => prop.type === 7 && prop.name === 'slot')
     if (!slot) return child.props.some(prop => prop.type === 6 && prop.name === 'slot')
-    return !(child.tag === 'template' && child.props.length === 1 && slot.type === 7 &&
+    return !(child.tag === 'template' && child.props.every(prop => prop === slot || prop.type === 7 && prop.name === 'if') && slot.type === 7 &&
       (!slot.arg || slot.arg.type === 4 && slot.arg.isStatic))
   })
   return unsupportedSlot ? { line: unsupportedSlot.loc.start.line, reason: 'unsupported slot content' } : undefined
@@ -199,7 +199,7 @@ export function expandInlineSfc(
   function child(item: VueTemplateChild): VueTemplateChild[] {
     if (item.type === 1) {
       if (item.tag !== 'slot') return [element(item)]
-      return slots.get(staticSlotOutletName(item) ?? 'default') ?? item.children.flatMap(child)
+      return expandSuppliedSlot(slots.get(staticSlotOutletName(item) ?? 'default'), () => item.children.flatMap(child))
     }
     if (item.type === 5) return [{ ...item, content: expression(item.content) }]
     if (item.type === 8) return [{ ...item, children: item.children.map(part =>

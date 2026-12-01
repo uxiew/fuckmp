@@ -25,7 +25,7 @@ async function compile(files: Record<string, string>) {
   return { output, result }
 }
 
-it('resolves plain and Vue 3.5 refs after rendering and before nextTick', async () => {
+it.each(['ref(null)', 'ref()'])('resolves plain (%s) and Vue 3.5 refs after rendering and before nextTick', async initializer => {
   const { output, result } = await compile({
     'pages/index.vue': `<template>
   <view id="kept" class="control" ref="target">Plain</view>
@@ -34,7 +34,7 @@ it('resolves plain and Vue 3.5 refs after rendering and before nextTick', async 
 </template>
 <script setup lang="ts">
 import { nextTick, onMounted, ref, useTemplateRef as useRef } from 'vue'
-const target = ref(null)
+const target = ${initializer}
 const modernRef = useRef<unknown>('modern')
 const show = ref(true)
 const status = ref('')
@@ -53,9 +53,8 @@ async function toggle() {
   const markers = wxml.match(/fmp-template-ref-\d+/g)!
   expect(markers).toHaveLength(2)
   expect(js).not.toContain('useRef(')
-  expect(result.warnings).toEqual(expect.arrayContaining([
-    expect.objectContaining({ line: 2, message: expect.stringContaining('SelectorQuery') }),
-    expect.objectContaining({ line: 3, message: expect.stringContaining('SelectorQuery') })
+  expect(result.warnings).not.toEqual(expect.arrayContaining([
+    expect.objectContaining({ message: expect.stringContaining('模板 ref 降级') })
   ]))
 
   const page = createWeChatInstance(options)
@@ -100,7 +99,7 @@ it('exposes the native child instance in component onMounted without serializing
   const { output } = await compile({
     'pages/index.vue': '<template><Outer /></template><script setup>import Outer from "../components/Outer.vue"</script>',
     'components/Child.vue': '<template><view>Child</view></template>',
-    'components/Outer.vue': `<template><Child ref="child" /></template>
+    'components/Outer.vue': `<template><Child class="authored" :class="{ active: status }" ref="child" /></template>
 <script setup>
 import { onMounted, ref, useTemplateRef } from 'vue'
 import Child from './Child.vue'
@@ -110,7 +109,10 @@ onMounted(() => { status.value = childRef.value?.ping() || 'missing' })
 </script>`
   })
   const { options, wxml } = await loadWeChatRegistration(output, 'components/Outer', 'Component')
-  const marker = wxml.match(/fmp-template-ref-\d+/)![0]
+  const tag = wxml.match(/<child\b[^>]*>/)![0]
+  const marker = tag.match(/\sclass="(fmp-template-ref-\d+)"/)![1]
+  expect(tag).toMatch(/fmp-attrs-class="[^"]*authored[^"]*active/)
+  expect(tag.match(/fmp-attrs-class="[^"]*"/)?.[0]).not.toContain(marker)
   const instance = createWeChatInstance(options)
   const child = { ping: () => 'pong' }
   Object.assign(instance, { selectComponent: vi.fn(selector => selector === '.' + marker ? child : null) })

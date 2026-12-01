@@ -32,18 +32,25 @@ export function registerNativeTemplateRef(
   }
   const names = [...context.nativeTemplateRefBindings ?? []].flatMap(([binding, { key }]) => key === name ? [binding] : [])
   const plain = context.reactiveVariables?.get(name)
-  if (plain?.type === 'ref' && plain.initialValue === null && !context.nativeTemplateRefBindings?.has(name)) names.push(name)
+  if (plain?.type === 'ref' && plain.initialValue == null && !context.nativeTemplateRefBindings?.has(name) &&
+    context.setupInitializers?.get(name)?.kind !== 'deferred') names.push(name)
   if (!names.length) {
-    warnTemplateRef(result, prop, `未找到 ${name} 对应的 ref(null) 或 useTemplateRef('名称')；请声明对应的 setup 引用`)
+    warnTemplateRef(result, prop, `未找到 ${name} 对应的 ref()、ref(null) 或 useTemplateRef('名称')；请声明对应的 setup 引用`)
     return
   }
   const refs = result.nativeTemplateRefs ??= []
   const marker = `fmp-template-ref-${refs.length + 1}`
   const component = !isMiniprogramNativeComponentTag(transformVueTemplateTagName(tagName))
   refs.push({ names, selector: '.' + marker, component })
-  warnTemplateRef(result, prop, component ? '返回微信原生组件实例，不是 Vue 公开实例；请使用原生方法或 props/emits' :
-    '返回 SelectorQuery 句柄（.value.query() 返回已选中节点的查询），不支持 DOM API')
   return marker
+}
+
+export function addTemplateRefClass(attrs: string[], refClass: string): void {
+  const marker = refClass.trim()
+  if (!marker) return
+  const index = attrs.findIndex(attr => attr.startsWith('class="'))
+  if (index < 0) attrs.push(`class="${marker}"`)
+  else attrs[index] = `class="${marker} ${attrs[index]!.slice(7)}`
 }
 
 function warnTemplateRef(result: TemplateTransformResult, prop: VueTemplateProp, message: string): void {

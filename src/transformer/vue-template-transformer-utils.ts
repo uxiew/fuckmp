@@ -36,11 +36,11 @@ import { renderLiteralWxmlText } from './wxml-literals.js'
 import { renderHtmlFormModel } from './vue-template-html-forms.js'
 import { expandInlineSfc, getInlineSfc } from './sfc-inline.js'
 import { isNativeSfcEvent } from './sfc-native-events.js'
-import { hasSlotContent, renderNativeSlotPresence, renderSlotOutlet, resolveStaticSlotTemplateName, staticSlotOutletName } from './vue-template-slot-fallback.js'
+import { renderNativeSlotPresence, renderSlotOutlet, renderStaticSlotTemplate, resolveStaticSlotTemplateName, staticSlotOutletName } from './vue-template-slot-fallback.js'
 import { transformVueTemplateClassBinding, transformVueTemplateStyleBinding } from './wxml-binding-normalization.js'
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 import { getSfcCssBindings } from './sfc-css-bindings.js'
-import { isTemplateRefProp, registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
+import { addTemplateRefClass, isTemplateRefProp, registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
 import { getDynamicSelectorEvent, isDynamicComponentTag, renderDynamicComponent } from './vue-template-dynamic-components.js'
 
 /**
@@ -247,13 +247,7 @@ export function transformVueTemplateElementNode(
     return renderSlotOutlet(node, `<slot${attributes}></slot>`, name, context, result, renderChild)
   }
   const staticSlotName = resolveStaticSlotTemplateName(node)
-  if (staticSlotName) {
-    if (!hasSlotContent(node.children)) return ''
-    const slotChildren = (node.children || []).map(child => renderChild(child)).join('')
-    return staticSlotName === 'default'
-      ? slotChildren
-      : `<view slot="${staticSlotName}">${slotChildren}</view>`
-  }
+  if (staticSlotName) return renderStaticSlotTemplate(node, staticSlotName, context, child => renderChild(child))
 
   const form = renderHtmlFormModel(node, result, context, (props, tag, modelWrite, inheritStyle = true) =>
     transformVueTemplateElementProps(props, result, context, tag, loops, modelWrite && {
@@ -372,7 +366,6 @@ export function transformVueTemplateElementProps(
   })
   if (uiEvents) attrs.push(...uiEvents.render(result, context))
 
-  if (refClass) staticClass = (staticClass + refClass).trim()
   if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
   if (uiAttrs?.dynamicClass) {
     const staticAndUser = transformVueTemplateClassBinding(staticClass, dynamicClass, result, context)
@@ -385,6 +378,7 @@ export function transformVueTemplateElementProps(
     }
   }
 
+  addTemplateRefClass(attrs, refClass)
   const leadingStyle = (root ? Array.from(getSfcCssBindings(context) ?? [], ([expression, name]) =>
     `${name}:{{${escapeAttributeExpression(extractWxmlTemplateExpression(expression, context))}}};`).join('') : '') +
     (uiAttrs?.style ?? '')
