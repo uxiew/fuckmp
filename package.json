@@ -22,6 +22,7 @@
   },
   "files": [
     "dist",
+    "wxs.d.ts",
     "README.md"
   ],
   "engines": {

@@ -1,17 +1,35 @@
 <template fmp-mode="native">
-  <view class="fmp-ui-input-frame" :class="{ 'fmp-ui-input-frame--focused': focused && !props.disabled }">
+  <view class="fmp-ui-input-frame" :class="{
+    'fmp-ui-input-frame--focused': focused && !props.disabled,
+    'fmp-ui-input-frame--with-clear': showClear
+  }">
     <input class="fmp-ui-input" :value="value" :placeholder="props.placeholder"
-      :disabled="props.disabled" @input="onInput" @focus="onFocus" @blur="onBlur" />
+      :disabled="props.disabled" :focus="focusRequested && !props.disabled"
+      @input="onInput" @focus="onFocus" @blur="onBlur" />
+    <button v-if="showClear" class="fmp-ui-input-clear" aria-label="清空输入" @tap.stop="clear">×</button>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { InputProps } from './types'
 
-const props = withDefaults(defineProps<InputProps>(), { placeholder: '', disabled: false })
+const props = withDefaults(defineProps<InputProps>(), { placeholder: '', disabled: false, clearable: false })
 const value = defineModel<string>('value', { default: '' })
+const emit = defineEmits<{ clear: [] }>()
 const focused = ref(false)
+const focusRequested = ref(false)
+const showClear = computed(() => props.clearable && !props.disabled && value.value !== '')
+
+function clear() {
+  if (!showClear.value) return
+  value.value = ''
+  emit('clear')
+  focusRequested.value = false
+  nextTick(() => {
+    if (!props.disabled) focusRequested.value = true
+  })
+}
 
 function onFocus() {
   if (!props.disabled) focused.value = true
@@ -19,6 +37,7 @@ function onFocus() {
 
 function onBlur() {
   focused.value = false
+  focusRequested.value = false
 }
 
 function onInput(event: Event | { detail: { value: string } }) {
@@ -33,6 +52,7 @@ function onInput(event: Event | { detail: { value: string } }) {
 
 <style scoped fmp-css-vars="preserve">
 .fmp-ui-input-frame {
+  position: relative;
   border: 2px solid transparent;
   border-radius: var(--fmp-ui-input-focus-radius, 10px);
 }
@@ -48,5 +68,25 @@ function onInput(event: Event | { detail: { value: string } }) {
   border: 1px solid var(--fmp-ui-border-color, #a7b1c2);
   border-radius: var(--fmp-ui-radius, 8px);
   color: var(--fmp-ui-text-color, #182032);
+}
+.fmp-ui-input-frame--with-clear .fmp-ui-input {
+  padding-right: 44px;
+}
+.fmp-ui-input-clear {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fmp-ui-primary-color, #2458c6);
+  font-size: 20px;
+  line-height: 40px;
+}
+.fmp-ui-input-clear::after {
+  border: 0;
 }
 </style>

@@ -1,0 +1,17 @@
+var format = require('./format.wxs');
+
+function tap(event, ownerInstance) {
+  ownerInstance.callMethod('onWxsTap');
+}
+
+function move(event) {
+  event.instance.setStyle({ 'background-color': '#ffe678' });
+}
+
+function change(newValue, oldValue, ownerInstance) {
+  if (typeof oldValue === 'number' && newValue !== oldValue) {
+    ownerInstance.callMethod('onWxsChange', format.amount(oldValue) + ' → ' + format.amount(newValue));
+  }
+}
+
+module.exports = { amount: format.amount, tap: tap, move: move, change: change };

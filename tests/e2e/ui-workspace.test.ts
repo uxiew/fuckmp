@@ -7,7 +7,7 @@ import ts from 'typescript'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import {
-  createWeChatInstance, dispatchWeChatEvent, linkWeChatRelations, loadWeChatRegistration,
+  createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, linkWeChatRelations, loadWeChatRegistration,
   runWeChatLifecycle, setWeChatProperties
 } from '../helpers/native-wechat.js'
 
@@ -112,6 +112,73 @@ describe('workspace UI compiled from its package exports', () => {
   })
 
   afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }) })
+
+  it('links the WXS showcase and lowers both inline layers and their native event bindings', async () => {
+    const page = 'pages/wxs/index'
+    expect(JSON.parse(await read('app.json')).pages).toContain(page)
+    expect(await read('pages/index/index.wxml')).toContain(`url="/${page}"`)
+    const { usingComponents, navigationBarTitleText } = JSON.parse(await read(page + '.json'))
+    expect(navigationBarTitleText).toBe('WXS 视图层交互')
+    expect(usingComponents ?? {}).toEqual({})
+
+    const wxml = await read(page + '.wxml')
+    expect(wxml).toContain('fmt.amount(cents)')
+    expect(wxml).toContain('fmt_2.amount((cents))')
+    expect(wxml).toContain('fmt_3.amount(((cents)))')
+    expect(wxml).toContain('bindtap="{{fmt_3.tap}}"')
+    expect(wxml).toContain('catchtouchmove="{{fmt_3.move}}"')
+    expect(wxml).toContain('change:prop="{{fmt_3.change}}" prop="{{((cents))}}"')
+
+    const pageRuntime = await loadWeChatRegistration(output, page, 'Page', runtime)
+    const instance = createWeChatInstance(pageRuntime.options)
+    runWeChatLifecycle(instance, 'onLoad')
+    instance.addYuan()
+    expect(instance.data.cents).toBe(1334)
+    instance.onWxsTap()
+    instance.onWxsChange('¥12.34 → ¥13.34')
+    expect(instance.data).toMatchObject({ tapStatus: 'WXS 已通知页面', changeStatus: '¥12.34 → ¥13.34' })
+    runWeChatLifecycle(instance, 'onUnload')
+  })
+
+  it('clears a nonempty enabled Input through its native button and writes back to the parent', async () => {
+    const input = await loadWeChatRegistration(output, await nativePath('input'), 'Component', runtime)
+    const inputPage = await loadWeChatRegistration(output, 'pages/input', 'Page', runtime)
+    const consumer = createWeChatInstance(inputPage.options)
+    runWeChatLifecycle(consumer, 'onLoad')
+
+    expect(input.wxml).toMatch(/<button wx:if="{{showClear}}"[^>]*catch:tap="clear"/)
+    expect(input.wxml).toContain('focus="{{focusRequested && !disabled}}"')
+    expect(inputPage.wxml).toContain('clearable="{{true}}"')
+    const field = createWeChatInstance(input.options, { value: consumer.data.search, clearable: true })
+    runWeChatLifecycle(field, 'attached')
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'focus')
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'blur')
+    expect(field.data).toMatchObject({ showClear: true, focusRequested: false })
+
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input-clear', 'tap')
+    await flushWeChatWatchers()
+    expect(field.triggerEvent.mock.calls.map(([name]) => name)).toEqual(['update:value', 'clear'])
+    expect(field.triggerEvent.mock.calls[0]).toEqual(['update:value', ''])
+    dispatchWeChatEvent(consumer, inputPage.wxml, 'n-input', 'update:value', '')
+    dispatchWeChatEvent(consumer, inputPage.wxml, 'n-input', 'clear')
+    expect(consumer.data).toMatchObject({ search: '', clearCount: 1 })
+    expect(field.data).toMatchObject({ value: '', showClear: false, focusRequested: true })
+
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'focus')
+    expect(field.data.focused).toBe(true)
+    dispatchWeChatEvent(field, input.wxml, '.fmp-ui-input', 'blur')
+    expect(field.data).toMatchObject({ focused: false, focusRequested: false })
+
+    for (const props of [{ value: 'locked', disabled: true }, { value: 'locked', clearable: false }, { value: '' }]) {
+      const inactive = createWeChatInstance(input.options, { clearable: true, ...props })
+      runWeChatLifecycle(inactive, 'attached')
+      expect(inactive.data.showClear).toBe(false)
+      dispatchWeChatEvent(inactive, input.wxml, '.fmp-ui-input-clear', 'tap')
+      expect(inactive.triggerEvent).not.toHaveBeenCalled()
+      expect(inactive.data.focusRequested).toBe(false)
+    }
+    runWeChatLifecycle(consumer, 'onUnload')
+  })
 
   it('dispatches native button and input events and updates checkbox group selections', async () => {
     const register = async (name: string) =>
