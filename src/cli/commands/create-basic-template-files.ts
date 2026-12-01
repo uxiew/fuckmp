@@ -223,6 +223,7 @@ function createTSConfig(): string {
       target: 'ES2020',
       module: 'ESNext',
       moduleResolution: 'bundler',
+      types: ['fuckmp/wxs'],
       strict: true,
       jsx: 'preserve',
       esModuleInterop: true,

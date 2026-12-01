@@ -6,7 +6,7 @@ export default defineConfig({
     'src/cli/index.ts'
   ],
   format: ['esm'],
-  dts: true,
+  dts: { banner: '/// <reference types="fuckmp/wxs" />' },
   clean: true,
   sourcemap: true,
   minify: false,

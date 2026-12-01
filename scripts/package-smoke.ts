@@ -51,11 +51,35 @@ export async function runPackageSmoke(env: NodeJS.ProcessEnv = process.env, cwd 
     await verifyCliBins(packageRoot)
     await verifyCliBuild(cwd, packageRoot)
     await verifyInstalledSfcBuild(packageRoot)
+    await verifyInstalledWxsTypes(cwd, packageRoot)
   } finally {
     await rm(packageRoot, { recursive: true, force: true })
   }
 
   return { status: 'passed' }
+}
+
+async function verifyInstalledWxsTypes(cwd: string, packageRoot: string): Promise<void> {
+  await Promise.all([
+    writeFile(join(packageRoot, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true, types: ['fuckmp/wxs'] },
+      include: ['types-probe.ts', 'TypesProbe.vue']
+    })),
+    writeFile(join(packageRoot, 'tsconfig.package.json'), JSON.stringify({
+      extends: './tsconfig.json',
+      compilerOptions: { types: ['fuckmp'], skipLibCheck: true }
+    })),
+    writeFile(join(packageRoot, 'fmt.wxs'), 'module.exports = { number: function (n) { return n + 1; } };'),
+    writeFile(join(packageRoot, 'types-probe.ts'), "import fmt from './fmt.wxs'\nconst n: number = fmt.number(12)"),
+    writeFile(join(packageRoot, 'TypesProbe.vue'), `<script setup lang="ts">
+import fmt from './fmt.wxs'
+</script>
+<template>{{ fmt.number(12) }}</template>`)
+  ])
+  await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit'], packageRoot)
+  await runCommand(join(cwd, 'packages/ui/node_modules/.bin/vue-tsc'), ['--noEmit'], packageRoot)
+  await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit', '-p', 'tsconfig.package.json'], packageRoot)
+  console.log('✅ .wxs 类型：已安装包的 tsc 和 vue-tsc 均通过（无 shim）')
 }
 
 async function verifyInstalledSfcBuild(packageRoot: string): Promise<void> {
@@ -97,6 +121,7 @@ function assertPackFiles(files: string[]): void {
     'package.json',
     'dist/index.js',
     'dist/index.d.ts',
+    'wxs.d.ts',
     'dist/cli/index.js'
   ]) {
     if (!files.includes(expectedFile)) {
