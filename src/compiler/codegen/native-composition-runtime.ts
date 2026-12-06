@@ -1,5 +1,6 @@
 export const nativeCompositionRuntime = `
 const rawObjects = new WeakSet();
+let hasMarkedRaw = false;
 const proxyTargets = new WeakMap();
 const readonlyViews = [new WeakMap(), new WeakMap()];
 const readonlyValues = new WeakSet();
@@ -106,7 +107,10 @@ const __fmpComposition = {
     return __fmpComposition.readonly(value, true);
   },
   markRaw(value) {
-    if (value && typeof value === 'object') rawObjects.add(value);
+    if (value && typeof value === 'object') {
+      rawObjects.add(value);
+      hasMarkedRaw = true;
+    }
     return value;
   },
   toRaw(value) {

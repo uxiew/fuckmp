@@ -7,6 +7,23 @@ import { getVueCallName, getVueImportName, isSetupCall, isSetupDeclaration, lowe
 export function lowerNativeCompositionBoundaries(ast: t.File, filename: string): WeakSet<t.CallExpression> {
   const shallowReactive = new WeakSet<t.CallExpression>()
   traverseAST(ast, {
+    ReferencedIdentifier(path) {
+      const name = path.node.name
+      const declaration = path.scope.getBinding(name)?.path
+      if (!declaration?.isVariableDeclarator() || !isSetupDeclaration(declaration.parentPath)) return
+      const method = path.findParent(parent => parent.isObjectMethod())
+      if (!method || path.findParent(parent => parent.isTSType())) return
+      let container = method.parentPath
+      while (container && (container.isObjectExpression() || container.isObjectProperty() ||
+        container.isArrayExpression() || container.isTSAsExpression() || container.isTSSatisfiesExpression() ||
+        container.isTSTypeAssertion() || container.isTSNonNullExpression() || container.isParenthesizedExpression())) {
+        if (container.node === declaration.node.init) {
+          throw new NativeFunctionCodegenError(path.node.loc?.start.line,
+            `原生实例不支持对象方法引用自身的 setup 绑定 ${name}；请将该方法拆成 setup 顶层函数`, filename)
+        }
+        container = container.parentPath
+      }
+    },
     CallExpression(path) {
       const api = getVueCallName(path.node, path.scope) ?? namespaceApi(path)
       const declaration = path.parentPath

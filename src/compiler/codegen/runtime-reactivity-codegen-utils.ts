@@ -119,6 +119,7 @@ function createRefProxy(value, context, name, shallow) {
   });
 
   if (context && typeof context.setData === 'function') {
+    nativeDataBatches.get(context)?.setupSources.set(key, () => target._value);
     context.setData({ [key]: toNativeSetupData(value) });
   }
 
@@ -265,6 +266,7 @@ function createNativeReactive(obj, context, name, shallow) {
   const result = createReactiveDataProxy(obj, context, key, undefined, undefined, undefined, undefined, shallow);
 
   if (context && typeof context.setData === 'function') {
+    nativeDataBatches.get(context)?.setupSources.set(key, () => obj);
     context.setData({ [key]: toNativeSetupData(obj) });
   }
 

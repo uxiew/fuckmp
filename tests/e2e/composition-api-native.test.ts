@@ -296,6 +296,22 @@ function open() { return new Box() }
   ])
 })
 
+it('reports self-referential setup object methods before emitting handlers', async () => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ api.n }}</button></template>
+<script setup>
+const api = {
+  n: 0,
+  inc() { return ++api.n }
+}
+function tap() { api.inc() }
+</script>`
+  })
+  expect(result.errors.map(error => error.message)).toEqual([
+    expect.stringMatching(/pages\/index\.vue:5: .*对象方法引用自身的 setup 绑定 api.*setup 顶层函数/)
+  ])
+})
+
 it('publishes only top-level writes from a shallowReactive setup binding', async () => {
   const { output, result } = await createTempProject({
     'pages/index.vue': `<template><view>
@@ -1364,6 +1380,58 @@ function replace() { state.inner = markRaw({ n: 2 }) }
     expect(first.viewData).toMatchObject({ state: { inner: { n: 2 } }, leafHits: 1, deepHits: 1, rawHits: 0 })
     expect(second.state.inner.n).toBe(0)
     expect(second.viewData).toMatchObject({ state: { inner: { n: 0 } }, other: 0, leafHits: 0, deepHits: 0 })
+  })
+
+  it('includes current markRaw values in published bindings and their direct raw aliases', async () => {
+    const { result, output } = await createTempProject({
+      'pages/index.vue': `<template><view>
+<button id="raw" @tap="mutateRaw">{{ state.raw.n }}|{{ big.n }}|{{ holder[0].n }}</button>
+<button id="state" @tap="publishState">{{ state.list.length }}|{{ boxed.raw.n }}</button>
+<button id="holder" @tap="publishHolder">{{ holder.length }}</button>
+</view></template>
+<script setup>
+import { markRaw, reactive, ref } from 'vue'
+const state = reactive({ raw: markRaw({ n: 0 }), list: [] })
+const boxed = ref({ raw: markRaw({ n: 0 }), list: [] })
+const big = markRaw({ n: 0 })
+let holder = [big]
+function mutateRaw() { state.raw.n++; boxed.value.raw.n++; big.n++ }
+function publishState() { state.list.push(1); boxed.value.list.push(1) }
+function publishHolder() { holder.push({ n: 2 }) }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+    const first = createWeChatInstance(page.options)
+    const second = createWeChatInstance(page.options)
+    const setData = first.setData
+    runWeChatLifecycle(first, 'onLoad')
+    runWeChatLifecycle(second, 'onLoad')
+    await flushWeChatWatchers()
+    setData.mockClear()
+
+    dispatchWeChatEvent(first, page.wxml, '#raw', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).not.toHaveBeenCalled()
+    expect(first.viewData).toMatchObject({
+      state: { raw: { n: 0 } }, boxed: { raw: { n: 0 } }, big: { n: 0 }, holder: [{ n: 0 }]
+    })
+    dispatchWeChatEvent(first, page.wxml, '#state', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({
+      state: { raw: { n: 1 }, list: [1] }, boxed: { raw: { n: 1 }, list: [1] }, big: { n: 0 }
+    })
+    setData.mockClear()
+
+    dispatchWeChatEvent(first, page.wxml, '#holder', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({ big: { n: 1 }, holder: [{ n: 1 }, { n: 2 }] })
+    expect(second.viewData).toMatchObject({
+      state: { raw: { n: 0 }, list: [] }, boxed: { raw: { n: 0 }, list: [] }, big: { n: 0 }, holder: [{ n: 0 }]
+    })
   })
 
   it('watch 支持 ref/reactive/多源/immediate/once/onWatcherCleanup/stop 并在 onUnload 自动停止', async () => {

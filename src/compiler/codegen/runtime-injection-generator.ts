@@ -153,6 +153,7 @@ function attachSharedSetupState(instance, variable, value) {
   instance[name] = type === 'ref' ? new Proxy(state.binding, {
     get(target, key) { return key === '_key' ? name : Reflect.get(target, key); }
   }) : state.binding;
+  nativeDataBatches.get(instance)?.setupSources.set(name, state.read);
   instance.setData?.({ [name]: toNativeSetupData(state.read()) });
 }
 
@@ -197,7 +198,9 @@ function initializeSetupVariables(instance, variables) {
     }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
     if (type === 'writableData') {
-      (instance._fmpWritableSetup ||= createSetupData(instance))[name] = initialize ? value : toNativeSetupData(value);
+      const setup = instance._fmpWritableSetup ||= createSetupData(instance);
+      nativeDataBatches.get(instance)?.setupSources.set(name, () => proxyTargets.get(setup)[name]);
+      setup[name] = initialize ? value : toNativeSetupData(value);
       continue;
     }
     if (variable.sharedKey) {
@@ -224,6 +227,7 @@ function initializeSetupVariables(instance, variables) {
       const createReactive = variable.shallowReactive ? shallowReactive : reactive;
       instance[name] = createReactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
     } else if (rawObjects.has(value)) {
+      nativeDataBatches.get(instance)?.rawBindings.set(name, value);
       Object.defineProperty(instance, name, {
         configurable: true, enumerable: true,
         get: () => {
