@@ -41,9 +41,12 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       if (t.isIdentifier(id)) {
         const binding = path.scope.getBinding(id.name)
         const value = readStaticScriptValue(init)
-        if (binding?.kind === 'const' && binding.constant && value !== undefined) {
+        if (binding && value === undefined && (t.isArrayExpression(init) || t.isObjectExpression(init))) {
+          writableBindings.add(binding)
+          writableSetup.add(id.name)
+        } else if (binding?.kind === 'const' && binding.constant && value !== undefined) {
           if (value && typeof value === 'object' && binding.referencePaths.some(path =>
-            isInstanceExpression(path) || isRefInitializerArgument(path))) {
+            isInstanceExpression(path) || isRefInitializerArgument(path) || isSetupContainerReference(path))) {
             writableBindings.add(binding)
             writableSetup.add(id.name)
           } else {
@@ -52,7 +55,8 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
         } else if ((binding?.kind === 'let' || binding?.kind === 'var') &&
           (!init || value !== undefined || (t.isIdentifier(init, { name: 'undefined' }) && !path.scope.getBinding('undefined'))) &&
           (binding.constantViolations.some(write => write.getFunctionParent()) ||
-            (binding.constant && binding.referencePaths.some(isInstanceExpression)))) {
+            (binding.constant && binding.referencePaths.some(path =>
+              isInstanceExpression(path) || isSetupContainerReference(path))))) {
           writableBindings.add(binding)
           writableSetup.add(id.name)
         }
@@ -171,6 +175,16 @@ function isRefInitializerArgument(path: NodePath): boolean {
   return !!call?.isCallExpression() && call.node.arguments[0] === path.node &&
     call.parentPath.isVariableDeclarator({ init: call.node }) && isSetupDeclaration(call.parentPath.parentPath) &&
     getVueCallName(call.node, call.scope) === 'ref'
+}
+
+function isSetupContainerReference(path: NodePath): boolean {
+  let container = path.parentPath
+  while (container?.isArrayExpression() || container?.isObjectExpression() || container?.isObjectProperty()) {
+    const parent = container.parentPath
+    if (parent.isVariableDeclarator({ init: container.node })) return isSetupDeclaration(parent.parentPath)
+    container = parent
+  }
+  return false
 }
 
 function modelData(name: string): t.MemberExpression {

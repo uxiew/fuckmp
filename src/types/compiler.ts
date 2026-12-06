@@ -249,7 +249,7 @@ export type SetupStaticValue = null | string | number | boolean | SetupStaticVal
 
 export type SetupInitializer =
   | { kind: 'static'; value: SetupStaticValue | undefined; writable?: true }
-  | { kind: 'deferred'; expression: string }
+  | { kind: 'deferred'; expression: string; writable?: true }
   | { kind: 'unsupported'; reason: string; line?: number }
 
 /**

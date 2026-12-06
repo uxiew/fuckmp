@@ -197,7 +197,7 @@ export class RuntimeInjector {
       const featureUsage = this.analyzeFeatureUsage(sourceFiles)
       for (const record of [appConfig, ...pages.values(), ...components.values()]) {
         for (const initializer of record?.context?.setupInitializers?.values() ?? []) {
-          if (initializer.kind === 'static' && initializer.writable) {
+          if (initializer.kind !== 'unsupported' && initializer.writable) {
             featureUsage.reactivity.reactive = true
             break
           }

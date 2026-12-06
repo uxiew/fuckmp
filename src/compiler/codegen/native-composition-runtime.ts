@@ -5,6 +5,7 @@ const readonlyViews = [new WeakMap(), new WeakMap()];
 const readonlyValues = new WeakSet();
 const triggerVersions = new WeakMap();
 const injectionDefaults = new WeakMap();
+let refreshInjectionDefault;
 const providedFunctions = new Map();
 const providerTokens = new Map();
 const relationBehaviors = new Map();
@@ -68,7 +69,9 @@ const __fmpComposition = {
     return __fmpComposition.isRef(value) ? value : shallowRef(value);
   },
   reactive(value) {
-    return proxyTargets.has(value) ? value : createReactiveDataProxy(value, undefined, undefined, undefined, isRefProxyTarget);
+    return proxyTargets.has(value) ? value : createReactiveDataProxy(
+      value, undefined, undefined, undefined, isRefProxyTarget, refreshInjectionDefault
+    );
   },
   computed(options) {
     const getter = typeof options === 'function' ? options : options.get;
@@ -280,7 +283,13 @@ const __fmpComposition = {
       if (!defaults) injectionDefaults.set(instance, defaults = new Map());
       if (!defaults.has(variable)) {
         const getter = instance['_fmpDefault_' + variable];
-        defaults.set(variable, typeof getter === 'function' ? getter.call(instance) : defaultValue);
+        const previous = refreshInjectionDefault;
+        refreshInjectionDefault = () => { if (defaults.has(variable)) refreshInjects(instance); };
+        try {
+          defaults.set(variable, typeof getter === 'function' ? getter.call(instance) : defaultValue);
+        } finally {
+          refreshInjectionDefault = previous;
+        }
       }
       value = defaults.get(variable);
     }

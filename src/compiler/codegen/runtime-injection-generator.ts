@@ -177,6 +177,7 @@ function createSetupData(instance) {
       return;
     }
     function contains(value, seen) {
+      if (setupProxyGraphs.get(value) === graph) value = proxyTargets.get(value);
       if (value === target) return true;
       if (!isRefProxyTarget(value) || seen.has(value)) return false;
       seen.add(value);
@@ -196,7 +197,7 @@ function initializeSetupVariables(instance, variables) {
     }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
     if (type === 'writableData') {
-      (instance._fmpWritableSetup ||= createSetupData(instance))[name] = toNativeSetupData(value);
+      (instance._fmpWritableSetup ||= createSetupData(instance))[name] = initialize ? value : toNativeSetupData(value);
       continue;
     }
     if (variable.sharedKey) {

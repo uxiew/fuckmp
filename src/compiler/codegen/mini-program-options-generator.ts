@@ -237,7 +237,7 @@ function serializeSetupVariables(context: SetupContext, template?: TemplateTrans
     if (initializer.kind === 'deferred') {
       setup.push({
         name,
-        type: variable?.type ?? 'data',
+        type: variable?.type ?? (initializer.writable ? 'writableData' : 'data'),
         ...(variable?.shallowRef && { shallowRef: true }),
         initialize: new ExecutableOptionValue(`function() { return (${initializer.expression}); }`)
       })

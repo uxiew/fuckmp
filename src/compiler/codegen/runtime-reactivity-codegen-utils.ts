@@ -153,11 +153,12 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     let mutationDepth = 0;
     let arrayChanged = false;
     function publish(prop, value) {
-      if (!isCurrent() || typeof context?.setData !== 'function') return;
+      if (!isCurrent()) return;
       if (publishGraphMutation) {
         publishGraphMutation(target, prop);
         return;
       }
+      if (typeof context?.setData !== 'function') return;
       const path = getPath();
       if (!path) return;
       const segments = prop === undefined ? path : [...path, pathSegment(prop)];
@@ -193,6 +194,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
           return wrapper;
         }
         if (typeof prop === 'string' && canProxy(value)) {
+          if (rawValues.has(value)) return value;
           return createProxy(value, () => {
             const path = getPath();
             if (!path) return null;

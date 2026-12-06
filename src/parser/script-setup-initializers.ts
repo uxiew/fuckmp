@@ -28,7 +28,11 @@ export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet
       } else {
         const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds) : null
         if (expression) {
-          initializers.set(id.name, { kind: 'deferred', expression: generateCode(expression, { comments: false }).code })
+          initializers.set(id.name, {
+            kind: 'deferred',
+            expression: generateCode(expression, { comments: false }).code,
+            ...(writableSetup.has(id.name) && { writable: true })
+          })
         } else {
           const line = value?.loc?.start.line ?? id.loc?.start.line
           initializers.set(id.name, {
@@ -45,7 +49,8 @@ export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet
   traverseAST(ast, {
     ReferencedIdentifier(path) {
       const name = path.node.name
-      if (initializers.get(name)?.kind !== 'deferred' || refKinds.has(name) || !path.getFunctionParent() ||
+      const initial = initializers.get(name)
+      if (initial?.kind !== 'deferred' || initial.writable || refKinds.has(name) || !path.getFunctionParent() ||
         path.findParent(parent => parent.isTSType())) return
       const binding = path.scope.getBinding(name)
       if (binding?.path.isVariableDeclarator() && isSetupDeclaration(binding.path.parentPath)) {
@@ -104,7 +109,7 @@ function lowerExpression(
       if (initial && initial.kind !== 'unsupported' && binding?.path.isVariableDeclarator() &&
         binding.path.node !== declaration.node && isSetupDeclaration(binding.path.parentPath)) {
         const kind = refKinds.get(name)
-        path.replaceWith(initial.kind === 'static' && initial.writable
+        path.replaceWith(initial.writable
           ? t.memberExpression(instanceValue('_fmpWritableSetup'), t.identifier(name))
           : kind || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name))
         return

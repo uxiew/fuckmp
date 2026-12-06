@@ -125,6 +125,40 @@ function replace() {
   expect(second.viewData).toMatchObject({ same: false, list: [1], cur: null, fixed: { items: [3] } })
 })
 
+it('publishes setup mutations through aliases in initializer containers', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="increment" @tap="increment">{{ a.n }} {{ c[0].n }} {{ nested.item.n }} {{ same }}</button>
+<button id="replace" @tap="replace">Replace alias</button>
+</view></template>
+<script setup>
+const a = { n: 0 }
+let c = [a]
+const nested = { item: c[0] }
+let same = false
+function increment() { a.n++; same = a === c[0] && a === nested.item }
+function replace() { c = [{ n: 7 }]; increment() }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  setData.mockClear()
+  dispatchWeChatEvent(first, page.wxml, '#increment', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ a: { n: 1 }, c: [{ n: 1 }], nested: { item: { n: 1 } }, same: true })
+  expect(setData).toHaveBeenCalledTimes(1)
+  dispatchWeChatEvent(first, page.wxml, '#replace', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ a: { n: 2 }, c: [{ n: 7 }], nested: { item: { n: 2 } }, same: false })
+  expect(second.viewData).toMatchObject({ a: { n: 0 }, c: [{ n: 0 }], nested: { item: { n: 0 } }, same: false })
+})
+
 it('runs CLI output for writable setup bindings without any Vue reactivity APIs', async () => {
   const { root, src } = await createTempProject({
     'pages/index.vue': `<template><button @tap="tap">{{ cfg.a }} {{ step }}</button></template>
@@ -418,6 +452,51 @@ ${script}</script>`,
     runWeChatLifecycle(instance, mount)
     dispatchWeChatEvent(instance, entry.wxml, 'button', 'tap')
     expect(instance.data.seen).toBe(value)
+  }
+})
+
+it('refreshes reactive and computed injection defaults in each native instance', async () => {
+  const template = `<template><view>
+<button id="mutate" @tap="mutate">{{ state.n }} {{ derived }} {{ count }}</button>
+<button id="add" @tap="add">{{ local }}</button>
+</view></template>`
+  const script = `import { inject, ref, reactive, computed } from 'vue'
+const local = ref(2)
+const state = inject('state', () => reactive({ n: 3 }), true)
+const count = inject('count', () => computed(() => local.value * 2), true)
+const derived = computed(() => state.n + count.value)
+function mutate() { state.n++ }
+function add() { local.value++ }`
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `${template.replace('</view>', '<Injected /></view>')}<script setup>
+import Injected from '../components/Injected.vue'
+${script}</script>`,
+    'components/Injected.vue': `${template}<script setup>${script}</script>`
+  })
+  expect(result.errors).toEqual([])
+  for (const [path, kind, mount] of [
+    ['pages/index', 'Page', 'onLoad'],
+    ['components/Injected', 'Component', 'attached']
+  ] as const) {
+    const entry = await loadWeChatRegistration(output, path, kind)
+    const first = createWeChatInstance(entry.options)
+    const second = createWeChatInstance(entry.options)
+    const setData = first.setData
+    runWeChatLifecycle(first, mount)
+    runWeChatLifecycle(second, mount)
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { n: 3 }, derived: 7, count: 4 })
+    setData.mockClear()
+    dispatchWeChatEvent(first, entry.wxml, '#mutate', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { n: 4 }, derived: 8, count: 4 })
+    expect(setData).toHaveBeenCalledTimes(1)
+    setData.mockClear()
+    dispatchWeChatEvent(first, entry.wxml, '#add', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { n: 4 }, derived: 10, count: 6 })
+    expect(second.viewData).toMatchObject({ state: { n: 3 }, derived: 7, count: 4 })
+    expect(setData).toHaveBeenCalledTimes(1)
   }
 })
 
