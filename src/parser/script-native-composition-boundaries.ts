@@ -11,17 +11,9 @@ export function lowerNativeCompositionBoundaries(ast: t.File, filename: string):
       const name = path.node.name
       const declaration = path.scope.getBinding(name)?.path
       if (!declaration?.isVariableDeclarator() || !isSetupDeclaration(declaration.parentPath)) return
-      const method = path.findParent(parent => parent.isObjectMethod())
-      if (!method || path.findParent(parent => parent.isTSType())) return
-      let container = method.parentPath
-      while (container && (container.isObjectExpression() || container.isObjectProperty() ||
-        container.isArrayExpression() || container.isTSAsExpression() || container.isTSSatisfiesExpression() ||
-        container.isTSTypeAssertion() || container.isTSNonNullExpression() || container.isParenthesizedExpression())) {
-        if (container.node === declaration.node.init) {
-          throw new NativeFunctionCodegenError(path.node.loc?.start.line,
-            `原生实例不支持对象方法引用自身的 setup 绑定 ${name}；请将该方法拆成 setup 顶层函数`, filename)
-        }
-        container = container.parentPath
+      if (isSetupObjectSelfCapture(path, declaration)) {
+        throw new NativeFunctionCodegenError(path.node.loc?.start.line,
+          `原生实例不支持对象方法引用自身的 setup 绑定 ${name}；请将该方法拆成 setup 顶层函数`, filename)
       }
     },
     CallExpression(path) {
@@ -52,6 +44,34 @@ export function lowerNativeCompositionBoundaries(ast: t.File, filename: string):
     }
   })
   return shallowReactive
+}
+
+function isSetupObjectSelfCapture(path: NodePath, declaration: NodePath<t.VariableDeclarator>): boolean {
+  for (let ancestor = path.parentPath; ancestor && ancestor !== declaration; ancestor = ancestor.parentPath) {
+    if (ancestor.isTSType()) return false
+    let container = ancestor.parentPath
+    if (ancestor.isArrowFunctionExpression() || ancestor.isFunctionExpression()) {
+      let value: NodePath = ancestor
+      while (container && isExpressionWrapper(container) && value.key === 'expression') {
+        value = container
+        container = container.parentPath
+      }
+      if (!container?.isObjectProperty() || value.key !== 'value') continue
+    } else if (!ancestor.isObjectMethod()) {
+      continue
+    }
+    while (container && (container.isObjectExpression() || container.isObjectProperty() ||
+      container.isArrayExpression() || isExpressionWrapper(container))) {
+      if (container.node === declaration.node.init) return true
+      container = container.parentPath
+    }
+  }
+  return false
+}
+
+function isExpressionWrapper(path: NodePath): boolean {
+  return path.isTSAsExpression() || path.isTSSatisfiesExpression() || path.isTSTypeAssertion() ||
+    path.isTSNonNullExpression() || path.isParenthesizedExpression()
 }
 
 function namespaceApi({ node, scope }: NodePath<t.CallExpression>): string | null {

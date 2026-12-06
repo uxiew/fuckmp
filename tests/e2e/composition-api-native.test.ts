@@ -312,6 +312,26 @@ function tap() { api.inc() }
   ])
 })
 
+it.each([
+  ['arrow', 'inc: () => ++api.n', 'api.inc()'],
+  ['nested function expression', 'nested: [{ inc: (function () { return ++api.n }) as () => number }]', 'api.nested[0].inc()'],
+  ['nested callback', 'inc: () => ({ run() { return ++api.n } }).run()', 'api.inc()']
+])('reports self-referential setup object %s properties', async (_kind, property, call) => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ api.n }}</button></template>
+<script setup lang="ts">
+const api = {
+  n: 1,
+  ${property}
+}
+function tap() { ${call} }
+</script>`
+  })
+  expect(result.errors.map(error => error.message)).toEqual([
+    expect.stringMatching(/pages\/index\.vue:5: .*对象方法引用自身的 setup 绑定 api.*setup 顶层函数/)
+  ])
+})
+
 it('publishes only top-level writes from a shallowReactive setup binding', async () => {
   const { output, result } = await createTempProject({
     'pages/index.vue': `<template><view>
