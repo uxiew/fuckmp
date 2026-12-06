@@ -40,11 +40,10 @@ export class ConfigGenerator {
   private options: CompilerOptions
   private userConfigManager: UserConfigManager
 
-  constructor(options: CompilerOptions) {
+  constructor(options: CompilerOptions, userConfigManager?: UserConfigManager) {
     this.options = options
-    this.userConfigManager = new UserConfigManager()
-    // 加载用户配置
-    this.userConfigManager.loadConfig(options.input)
+    this.userConfigManager = userConfigManager ?? new UserConfigManager()
+    if (!userConfigManager) this.userConfigManager.loadConfig(options.input)
   }
 
   /**

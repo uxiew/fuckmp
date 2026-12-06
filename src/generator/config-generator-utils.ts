@@ -33,12 +33,13 @@ export function buildAppConfig(
     Object.assign(appConfig, otherConfig)
   }
 
-  const subpackages = buildSubpackages(pages)
+  const subpackages = buildSubpackages(pages, userAppConfig?.subpackages)
   if (subpackages.length > 0) {
     appConfig.subpackages = subpackages
   }
 
   const mainPages = pages.filter(page => !appConfig.subpackages?.some(pkg => page.startsWith(pkg.root + '/')))
+  appConfig.pages = mainPages
   const tabBarPages = selectTabBarPages(mainPages, userAppConfig)
   const userTabBarConfig = userAppConfig?.tabBar
   if (tabBarPages.length >= 2 && userTabBarConfig) {
@@ -102,36 +103,33 @@ export function selectTabBarPages(pages: string[], userAppConfig: UserConfig['ap
 /**
  * 生成分包配置。
  */
-export function buildSubpackages(pages: string[]): NonNullable<AppConfig['subpackages']> {
-  const subpackages: NonNullable<AppConfig['subpackages']> = []
-  const subpackageMap = new Map<string, string[]>()
+export function buildSubpackages(
+  pages: string[], configured: NonNullable<UserConfig['app']>['subpackages'] = []
+): NonNullable<AppConfig['subpackages']> {
+  const packages = new Map(configured.map(pkg => [pkg.root, { ...pkg, pages: [...pkg.pages] }]))
+  for (const page of pages) {
+    const root = findSubpackageRoot(page, configured) ?? page.split('/')[0]
+    if (!root || root === 'pages' && !packages.has(root) || !page.startsWith(root + '/')) continue
+    const pkg = packages.get(root) ?? { root, pages: [] }
+    const route = page.slice(root.length + 1)
+    if (!pkg.pages.includes(route)) pkg.pages.push(route)
+    packages.set(root, pkg)
+  }
+  return [...packages.values()]
+}
 
-  pages.forEach(page => {
-    const parts = page.split('/')
-    if (parts.length > 1) {
-      const root = parts[0]
-      if (root && root !== 'pages') {
-        if (!subpackageMap.has(root)) {
-          subpackageMap.set(root, [])
-        }
-        const subPages = subpackageMap.get(root)
-        if (subPages) {
-          subPages.push(parts.slice(1).join('/'))
-        }
-      }
-    }
-  })
+function findSubpackageRoot(route: string, packages: readonly { root: string }[]): string | undefined {
+  return packages.reduce<string | undefined>((root, pkg) =>
+    route.startsWith(pkg.root + '/') && pkg.root.length > (root?.length ?? 0) ? pkg.root : root, undefined)
+}
 
-  subpackageMap.forEach((subPages, root) => {
-    if (subPages.length > 0) {
-      subpackages.push({
-        root,
-        pages: subPages
-      })
-    }
-  })
+export function getIndependentRoot(route: string, app: UserConfig['app']): string | undefined {
+  const root = findSubpackageRoot(route, app?.subpackages ?? [])
+  return app?.subpackages?.find(pkg => pkg.root === root)?.independent ? root : undefined
+}
 
-  return subpackages
+export function isConfiguredSubpackagePage(route: string, app: UserConfig['app']): boolean {
+  return app?.subpackages?.some(pkg => pkg.pages.some(page => route === pkg.root + '/' + page)) ?? false
 }
 
 /**

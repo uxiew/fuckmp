@@ -82,7 +82,7 @@ export class CompilerWxs {
   async compile(
     declarations: readonly NamedWxs[], outputSource: string,
     input: string, output: string, resolver: PathResolver, methods: Readonly<Record<string, unknown>> | undefined,
-    warn: WxsWarning, dependencies: Set<string>
+    warn: WxsWarning, dependencies: Set<string>, independentRoot?: string
   ): Promise<string[]> {
     const destination = resolve(output, relative(input, outputSource))
     const root = realpathSync(input)
@@ -93,8 +93,10 @@ export class CompilerWxs {
       const known = files.get(file)
       if (known) return known
       const path = portable(relative(root, file))
-      const target = resolve(output, !external(path) && !path.split('/').includes('node_modules') ? path :
-        `__fmp_packages/assets/${createHash('sha256').update(portable(file)).digest('hex').slice(0, 16)}-${basename(file).replace(/[^\w.-]/g, '-')}`)
+      const inProject = !external(path) && !path.split('/').includes('node_modules')
+      const outputPath = inProject && (!independentRoot || path.startsWith(independentRoot + '/')) ? path :
+        `${independentRoot ? independentRoot + '/__fmp_wxs' : '__fmp_packages/assets'}/${createHash('sha256').update(portable(file)).digest('hex').slice(0, 16)}-${basename(file).replace(/[^\w.-]/g, '-')}`
+      const target = resolve(output, outputPath)
       pending.add(file)
       content.set(target, await rewrite(await readFile(file, 'utf8'), file, 1, target))
       pending.delete(file)

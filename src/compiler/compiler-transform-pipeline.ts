@@ -81,7 +81,7 @@ export interface CompilerTransformPipelineDependencies {
 /** SFC 分段转换选项。 */
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
-  setupModuleTarget?: { outputSource: string; output: string; skipImport: SkipSetupModuleImport }
+  setupModuleTarget?: { outputSource: string; output: string; skipImport: SkipSetupModuleImport; independentRoot?: string | undefined }
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
     dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
   configuredComponentTags?: ReadonlySet<string>
@@ -138,9 +138,9 @@ export async function parseAndTransformSfcSections(
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
       options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport)
     if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
-      const { outputSource, output } = options.setupModuleTarget
+      const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
-      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start)
+      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start, independentRoot)
     }
     declarations = collectSfcWxs(parseResult, scriptParseResult)
     results.script = await dependencies.scriptTransformer.transformScript(

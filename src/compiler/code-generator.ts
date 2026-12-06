@@ -25,6 +25,7 @@ interface NativeCodeSource extends Record<string, unknown> {
   context?: TransformContext
   template?: TemplateTransformResult
   setupModule?: CompiledRuntimeRecord['setupModule']
+  independentRoot?: string
 }
 
 function linkSetupModule(source: NativeCodeSource | null | undefined, path: string, options: string): string {
@@ -196,7 +197,7 @@ App({
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createPage, __fmpComposition } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath())}');
+const { createPage, __fmpComposition } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath(pageData.independentRoot))}');
 
 // 页面选项
 ${generateNativeComments(context, '页面')}const pageOptions = ${pageOptions};
@@ -227,7 +228,7 @@ Page(createPage(pageOptions));
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createComponent, __fmpComposition } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath())}');
+const { createComponent, __fmpComposition } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath(componentData.independentRoot))}');
 
 // 组件选项
 ${generateNativeComments(context, '组件')}${generateUseIdCounterDeclaration(context?.useIds ?? {})}const componentOptions = ${componentOptions};
@@ -284,7 +285,12 @@ Component(createComponent(componentOptions));
     // 生成运行时注入文件
     const hasNativeWatchers = [appConfig, ...pages.values(), ...components.values()]
       .some(source => source?.context?.nativeWatcherEntries)
-    files.push(this.generateRuntimeInjection(bundleResult, featureUsage, hasNativeWatchers))
+    const runtime = this.generateRuntimeInjection(bundleResult, featureUsage, hasNativeWatchers)
+    const roots = new Set([...pages.values(), ...components.values()].map(record => record.independentRoot))
+    files.push(runtime)
+    for (const root of roots) {
+      if (root) files.push({ ...runtime, path: this.getRuntimePath(root) })
+    }
 
     // 生成运行时配置文件
     if (!this.options.runtimeDirectory) files.push(this.generateRuntimeConfig(featureUsage))
@@ -306,7 +312,7 @@ Component(createComponent(componentOptions));
     return files
   }
 
-  private getRuntimePath(): string {
-    return this.options.runtimeDirectory ? `${this.options.runtimeDirectory}/runtime-injection.js` : 'runtime-injection.js'
+  private getRuntimePath(root?: string): string {
+    return [root, this.options.runtimeDirectory, 'runtime-injection.js'].filter(Boolean).join('/')
   }
 }

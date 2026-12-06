@@ -5,12 +5,30 @@
  * 避免 `compiler.ts` 继续堆积配置细节。
  */
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { posix, resolve } from 'node:path'
 import type { UserConfig } from '@/config/user-config.js'
 import type { TemplateTransformResult } from '@/transformer/template-transformer.js'
 import type { TransformContext } from '@/types/index.js'
 import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { getRelativePath, isPageComponent, logger, type PathResolver } from '@/utils/index.js'
+import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
+import { isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
+
+export function validateIndependentComponents(
+  config: Record<string, unknown>, route: string, { root, file, template, line }: { root: string; file: string; template: string; line: number }
+): void {
+  const components = config.usingComponents as Record<string, string> | undefined
+  for (const [name, source] of Object.entries(components ?? {})) {
+    if (source.startsWith('plugin://')) continue
+    const target = source.startsWith('/') ? posix.normalize(source).slice(1) : posix.normalize(posix.join(posix.dirname(route), source))
+    if (target.startsWith(root + '/')) continue
+    const tag = [...template.matchAll(/<!--[\s\S]*?-->|<([\w-]+)(?=[\s/>])/g)]
+      .find(match => match[1] && toKebabCase(match[1]) === name)
+    const start = line + (tag ? template.slice(0, tag.index).split('\n').length - 1 : 0)
+    throw new NativeFunctionCodegenError(start,
+      `独立分包 ${root} 不能引用包外组件 <${name}> (${source})；请将组件移入该分包，或改用普通分包`, file)
+  }
+}
 
 export function pruneMissingImplicitComponents(
   result: TemplateTransformResult | undefined, context: TransformContext, inputRoot: string, userConfig: UserConfig
@@ -66,7 +84,7 @@ export function applyUserConfigToJson({
 
   let finalConfig = defaultConfig
 
-  if (isPageComponent(inputPath)) {
+  if (isPageComponent(inputPath) || isConfiguredSubpackagePage(relativePath, userConfig.app)) {
     const pageConfig = userConfig.pages?.[relativePath]
     const title = userConfig.pageTitles?.[relativePath] ?? userConfig.pageTitles?.[relativePath.split('/').at(-1)!.toLowerCase()]
     logger.debug(`页面配置查找: ${relativePath}`, pageConfig ? '找到' : '未找到')

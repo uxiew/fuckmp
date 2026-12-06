@@ -11,7 +11,8 @@ const resolving = Symbol('resolve setup module')
 const moduleName = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 24) + '.js'
 
 export async function emitSetupModules(
-  { bindings, identifier }: SetupModuleImports, importer: string, destination: string, output: string, scriptStart: number
+  { bindings, identifier }: SetupModuleImports, importer: string, destination: string, output: string, scriptStart: number,
+  independentRoot?: string
 ): Promise<NonNullable<CompiledRuntimeRecord['setupModule']>> {
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
@@ -66,6 +67,7 @@ export async function emitSetupModules(
       `setup 导入不能生成原生模块：${diagnostic?.text ?? String(error)}；请改用可在小程序运行的 JavaScript/TypeScript 模块`, importer, error)
   }
 
-  await Promise.all([...files].map(([file, content]) => writeFile(resolve(output, moduleDirectory, file), content)))
-  return { file: `${moduleDirectory}/${entryFile}`, identifier, outputSource: destination, dependencies: [...moduleSources.keys()] }
+  const directory = independentRoot ? `${independentRoot}/${moduleDirectory}` : moduleDirectory
+  await Promise.all([...files].map(([file, content]) => writeFile(resolve(output, directory, file), content)))
+  return { file: `${directory}/${entryFile}`, identifier, outputSource: destination, dependencies: [...moduleSources.keys()] }
 }

@@ -3,6 +3,7 @@
  */
 import type { TransformContext } from '@/types/index.js'
 import type { RuntimeInjectionConfig } from '../runtime-injector'
+import { posix } from 'node:path'
 
 /**
  * 代码文件头生成所需选项。
@@ -34,9 +35,8 @@ ${options.strict ? "'use strict';" : ''}
  * 根据页面/组件输出路径计算运行时注入文件相对路径。
  */
 export function getRelativeRuntimePath(filePath: string, runtimePath = 'runtime-injection.js'): string {
-  const depth = filePath.split('/').length - 1
-  const prefix = depth > 0 ? '../'.repeat(depth) : './'
-  return `${prefix}${runtimePath}`
+  const path = posix.relative(posix.dirname(filePath), runtimePath)
+  return path.startsWith('../') ? path : './' + path
 }
 
 /**
