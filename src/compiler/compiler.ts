@@ -365,6 +365,7 @@ export class Vue3MiniprogramCompiler {
         inputRoot: input,
         setupModuleTarget: { outputSource, output, independentRoot, skipImport: (source, name) => Boolean(this.packageResolver.resolve(source, name, context.filename)) },
         ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
+        ...(independentRoot && config.app?.usingComponents && { globalComponentTags: new Set(Object.keys(config.app.usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
         prepareComponents: (script, context, caller, dynamicCalls) =>

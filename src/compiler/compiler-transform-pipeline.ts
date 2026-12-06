@@ -29,6 +29,7 @@ import { analyzeDynamicComponents, dynamicComponentCalls, prepareDynamicComponen
 import { emitSetupModules } from './compiler-setup-modules.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import type { SkipSetupModuleImport } from '@/parser/script-setup-modules.js'
+import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -85,6 +86,7 @@ export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
     dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
   configuredComponentTags?: ReadonlySet<string>
+  globalComponentTags?: ReadonlySet<string>
   compileWxs?: (declarations: NamedWxs[]) => Promise<string[]>
 }
 
@@ -170,10 +172,20 @@ export async function parseAndTransformSfcSections(
       parseResult.template.content,
       context.filename
     )
+    const localComponents = options.globalComponentTags && new Set([...context.components.keys()].map(toKebabCase))
     results.template = await dependencies.templateTransformer.transformTemplate(
       templateParseResult,
       context
     )
+    if (options.globalComponentTags) {
+      for (const name of context.components.keys()) {
+        const tag = toKebabCase(name)
+        if (options.globalComponentTags.has(tag) && !localComponents?.has(tag) && context.components.get(name) === './' + name) {
+          context.components.delete(name)
+          results.template.implicitComponentLines?.delete(name)
+        }
+      }
+    }
     dynamic.pending.find(({ offset }) => !results.template?.loweredDynamicComponents?.has(offset))
       ?.fail('无法通过 Vue AST 生成原生分支')
     wxs.push(...collectInlineWxs(context))

@@ -13,11 +13,10 @@ import {
   writeFile,
   type PathResolver
 } from '@/utils/index.js'
-import { applyUserConfigToJson } from './compiler-config-utils.js'
+import { applyUserConfigToJson, validateIndependentComponents } from './compiler-config-utils.js'
 import type { GenerateResult } from '@/types/index.js'
 import { generateWxsHelpersContent } from '@/generator/shared-generator-utils.js'
 import { getRelativeRuntimePath } from './codegen/code-generator-utils.js'
-import { validateIndependentComponents } from './compiler-config-utils.js'
 
 const GENERATED_OUTPUT_EXTENSIONS = ['.js', '.json', '.wxml', '.wxss', '.js.map'] as const
 
@@ -122,7 +121,7 @@ export async function writeGeneratedOutputFiles({
 
   if (independent) {
     const route = getRelativePath(inputRoot, inputPath).replace(/\.vue$/, '')
-    validateIndependentComponents(finalJsonConfig, route, independent)
+    validateIndependentComponents(finalJsonConfig, route, independent, generateResult.wxml, userConfig?.app?.usingComponents)
     const helperTag = /<wxs src="[^"]+" module="wxsH" \/>/
     if (helperTag.test(generateResult.wxml)) {
       const helper = `${independent.root}/helpers.wxs`

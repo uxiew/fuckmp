@@ -397,6 +397,9 @@ function tap() { out = fmt() }
     await vi.waitFor(async () => {
       expect(await readFile(join(output, 'pages/other.js'), 'utf8')).toContain('__fmp_setup')
       expect(await readFile(join(output, 'pages/unrelated.js'), 'utf8')).toContain('Page(')
+      for (const page of ['index', 'other', 'unrelated']) {
+        expect(logs).toMatch(new RegExp('新文件编译完成:[^\\n]*/pages/' + page + '\\.vue'))
+      }
     }, { timeout: 6_000 })
     for (const [file, source] of [
       ['fmt.ts', 'import { step } from "./step"; export const fmt = () => "updatedFmt" + step'],

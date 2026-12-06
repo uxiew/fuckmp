@@ -29,12 +29,13 @@ export function buildAppConfig(
   }
 
   if (userAppConfig) {
-    const { window, tabBar, ...otherConfig } = userAppConfig
+    const { window, tabBar, subpackages, subPackages, ...otherConfig } = userAppConfig
     Object.assign(appConfig, otherConfig)
   }
 
-  const subpackages = buildSubpackages(pages, userAppConfig?.subpackages)
-  if (subpackages.length > 0) {
+  const configured = configuredSubpackages(userAppConfig)
+  const subpackages = buildSubpackages(pages, configured)
+  if (subpackages.length > 0 || userAppConfig?.subpackages || userAppConfig?.subPackages) {
     appConfig.subpackages = subpackages
   }
 
@@ -124,12 +125,19 @@ function findSubpackageRoot(route: string, packages: readonly { root: string }[]
 }
 
 export function getIndependentRoot(route: string, app: UserConfig['app']): string | undefined {
-  const root = findSubpackageRoot(route, app?.subpackages ?? [])
-  return app?.subpackages?.find(pkg => pkg.root === root)?.independent ? root : undefined
+  const packages = configuredSubpackages(app)
+  const root = findSubpackageRoot(route, packages)
+  return packages.find(pkg => pkg.root === root)?.independent ? root : undefined
 }
 
 export function isConfiguredSubpackagePage(route: string, app: UserConfig['app']): boolean {
-  return app?.subpackages?.some(pkg => pkg.pages.some(page => route === pkg.root + '/' + page)) ?? false
+  return configuredSubpackages(app).some(pkg => pkg.pages.some(page => route === pkg.root + '/' + page))
+}
+
+function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['subpackages']> {
+  return (app?.subpackages ?? app?.subPackages ?? []).map(pkg => ({
+    ...pkg, root: pkg.root.replace(/^(?:\.\/)+|\/+$/g, '')
+  }))
 }
 
 /**

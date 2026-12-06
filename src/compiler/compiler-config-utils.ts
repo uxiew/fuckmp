@@ -15,18 +15,25 @@ import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import { isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
 
 export function validateIndependentComponents(
-  config: Record<string, unknown>, route: string, { root, file, template, line }: { root: string; file: string; template: string; line: number }
+  config: Record<string, unknown>, route: string, { root, file, template, line }: { root: string; file: string; template: string; line: number },
+  wxml: string, globals: Readonly<Record<string, string>> = {}
 ): void {
-  const components = config.usingComponents as Record<string, string> | undefined
-  for (const [name, source] of Object.entries(components ?? {})) {
+  const local = (config.usingComponents ?? {}) as Record<string, string>
+  const renderedTags = new Set([...wxml.matchAll(/<!--[\s\S]*?-->|<([\w-]+)(?=[\s/>])/g)].map(match => match[1]))
+  const globalsUsed = Object.entries(globals).filter(([tag]) => renderedTags.has(tag) && !Object.hasOwn(local, tag))
+  for (const [name, source] of [...Object.entries(local), ...globalsUsed]) {
     if (source.startsWith('plugin://')) continue
-    const target = source.startsWith('/') ? posix.normalize(source).slice(1) : posix.normalize(posix.join(posix.dirname(route), source))
+    const base = Object.hasOwn(local, name) ? posix.dirname(route) : ''
+    const target = source.startsWith('/') ? posix.normalize(source).slice(1) : posix.normalize(posix.join(base, source))
     if (target.startsWith(root + '/')) continue
     const tag = [...template.matchAll(/<!--[\s\S]*?-->|<([\w-]+)(?=[\s/>])/g)]
       .find(match => match[1] && toKebabCase(match[1]) === name)
     const start = line + (tag ? template.slice(0, tag.index).split('\n').length - 1 : 0)
+    const alternative = target.startsWith('__fmp_packages/')
+      ? '请改用普通分包，或将组件源码及其依赖复制到该分包并从包内引用'
+      : '请将组件移入该分包，或改用普通分包'
     throw new NativeFunctionCodegenError(start,
-      `独立分包 ${root} 不能引用包外组件 <${name}> (${source})；请将组件移入该分包，或改用普通分包`, file)
+      `独立分包 ${root} 不能引用包外组件 <${name}> (${source})；${alternative}`, file)
   }
 }
 
