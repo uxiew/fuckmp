@@ -24,17 +24,20 @@ export function collectInlineUiEvents() {
   return { add, render }
 
   function add(attrs: string[], model: boolean, payload: Listener['payload'] | true, modifiers: string[] = []): string[] {
-    const binding = attrs.find(attr => /^(?:capture-)?(?:bind|catch)[\w:-]+="[\w$]+"$/.test(attr))
-    const match = binding?.match(/^((?:capture-)?(?:bind|catch):?)([\w:-]+)="([\w$]+)"$/)
-    if (!match) return attrs
-    const [, prefix = '', event = '', method = ''] = match
-    const key = prefix.startsWith('capture-') ? 'capture-' + event : event
-    const group = groups.get(key) ?? { event, listeners: [] }
+    const bindings = attrs.filter(attr => /^(?:capture-)?(?:bind|catch)[\w:-]+="[\w$]+"$/.test(attr))
+    if (!bindings.length) return attrs
     const dataset = attrs.filter(attr => /^data-(?:arg\d+|fmp-args)=/.test(attr))
-    group.listeners.push({ prefix, method, model, payload: dataset.length ? false : payload === true ? 'value' : payload, dataset,
-      once: modifiers.includes('once'), prevent: modifiers.includes('prevent') })
-    groups.set(key, group)
-    return attrs.filter(attr => attr !== binding && !dataset.includes(attr))
+    for (const binding of bindings) {
+      const match = binding.match(/^((?:capture-)?(?:bind|catch):?)([\w:-]+)="([\w$]+)"$/)
+      if (!match) continue
+      const [, prefix = '', event = '', method = ''] = match
+      const key = prefix.startsWith('capture-') ? 'capture-' + event : event
+      const group = groups.get(key) ?? { event, listeners: [] }
+      group.listeners.push({ prefix, method, model, payload: dataset.length ? false : payload === true ? 'value' : payload, dataset,
+        once: modifiers.includes('once'), prevent: modifiers.includes('prevent') })
+      groups.set(key, group)
+    }
+    return attrs.filter(attr => !bindings.includes(attr) && !dataset.includes(attr))
   }
 
   function render(result: TemplateTransformResult, context: TransformContext): string[] {

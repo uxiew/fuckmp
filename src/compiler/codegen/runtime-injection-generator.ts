@@ -153,6 +153,7 @@ function attachSharedSetupState(instance, variable, value) {
   instance[name] = type === 'ref' ? new Proxy(state.binding, {
     get(target, key) { return key === '_key' ? name : Reflect.get(target, key); }
   }) : state.binding;
+  nativeDataBatches.get(instance)?.setupSources.set(name, state.read);
   instance.setData?.({ [name]: toNativeSetupData(state.read()) });
 }
 
@@ -177,6 +178,7 @@ function createSetupData(instance) {
       return;
     }
     function contains(value, seen) {
+      if (setupProxyGraphs.get(value) === graph) value = proxyTargets.get(value);
       if (value === target) return true;
       if (!isRefProxyTarget(value) || seen.has(value)) return false;
       seen.add(value);
@@ -196,7 +198,9 @@ function initializeSetupVariables(instance, variables) {
     }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
     if (type === 'writableData') {
-      (instance._fmpWritableSetup ||= createSetupData(instance))[name] = toNativeSetupData(value);
+      const setup = instance._fmpWritableSetup ||= createSetupData(instance);
+      nativeDataBatches.get(instance)?.setupSources.set(name, () => proxyTargets.get(setup)[name]);
+      setup[name] = initialize ? value : toNativeSetupData(value);
       continue;
     }
     if (variable.sharedKey) {
@@ -220,7 +224,17 @@ function initializeSetupVariables(instance, variables) {
       const createRef = variable.shallowRef ? shallowRef : ref;
       instance[name] = createRef(initialize ? value : instance.data?.[name] ?? value, instance, name);
     } else if (type === 'reactive') {
-      instance[name] = reactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
+      const createReactive = variable.shallowReactive ? shallowReactive : reactive;
+      instance[name] = createReactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
+    } else if (rawObjects.has(value)) {
+      nativeDataBatches.get(instance)?.rawBindings.set(name, value);
+      Object.defineProperty(instance, name, {
+        configurable: true, enumerable: true,
+        get: () => {
+          nativeWatcherRead(undefined, undefined, value);
+          return value;
+        }
+      });
     } else {
       instance[name] = value;
     }

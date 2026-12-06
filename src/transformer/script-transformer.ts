@@ -257,6 +257,7 @@ export class ScriptTransformer {
             name,
             type: variable.macroType as 'ref' | 'reactive',
             ...(variable.shallowRef && { shallowRef: true }),
+            ...(variable.shallowReactive && { shallowReactive: true }),
             ...(variable.sharedKey && { sharedKey: variable.sharedKey }),
             initialValue
           })

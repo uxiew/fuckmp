@@ -125,6 +125,40 @@ function replace() {
   expect(second.viewData).toMatchObject({ same: false, list: [1], cur: null, fixed: { items: [3] } })
 })
 
+it('publishes setup mutations through aliases in initializer containers', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="increment" @tap="increment">{{ a.n }} {{ c[0].n }} {{ nested.item.n }} {{ same }}</button>
+<button id="replace" @tap="replace">Replace alias</button>
+</view></template>
+<script setup>
+const a = { n: 0 }
+let c = [a]
+const nested = { item: c[0] }
+let same = false
+function increment() { a.n++; same = a === c[0] && a === nested.item }
+function replace() { c = [{ n: 7 }]; increment() }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  setData.mockClear()
+  dispatchWeChatEvent(first, page.wxml, '#increment', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ a: { n: 1 }, c: [{ n: 1 }], nested: { item: { n: 1 } }, same: true })
+  expect(setData).toHaveBeenCalledTimes(1)
+  dispatchWeChatEvent(first, page.wxml, '#replace', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ a: { n: 2 }, c: [{ n: 7 }], nested: { item: { n: 2 } }, same: false })
+  expect(second.viewData).toMatchObject({ a: { n: 0 }, c: [{ n: 0 }], nested: { item: { n: 0 } }, same: false })
+})
+
 it('runs CLI output for writable setup bindings without any Vue reactivity APIs', async () => {
   const { root, src } = await createTempProject({
     'pages/index.vue': `<template><button @tap="tap">{{ cfg.a }} {{ step }}</button></template>
@@ -260,6 +294,99 @@ function open() { return new Box() }
   expect((cli.stdout + cli.stderr).split('\n').filter(line => line.includes('顶层类声明 Box'))).toEqual([
     expect.stringContaining(result.errors[0]!.message)
   ])
+})
+
+it('reports self-referential setup object methods before emitting handlers', async () => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ api.n }}</button></template>
+<script setup>
+const api = {
+  n: 0,
+  inc() { return ++api.n }
+}
+function tap() { api.inc() }
+</script>`
+  })
+  expect(result.errors.map(error => error.message)).toEqual([
+    expect.stringMatching(/pages\/index\.vue:5: .*对象方法引用自身的 setup 绑定 api.*setup 顶层函数/)
+  ])
+})
+
+it.each([
+  ['arrow', 'inc: () => ++api.n', 'api.inc()'],
+  ['nested function expression', 'nested: [{ inc: (function () { return ++api.n }) as () => number }]', 'api.nested[0].inc()'],
+  ['nested callback', 'inc: () => ({ run() { return ++api.n } }).run()', 'api.inc()']
+])('reports self-referential setup object %s properties', async (_kind, property, call) => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ api.n }}</button></template>
+<script setup lang="ts">
+const api = {
+  n: 1,
+  ${property}
+}
+function tap() { ${call} }
+</script>`
+  })
+  expect(result.errors.map(error => error.message)).toEqual([
+    expect.stringMatching(/pages\/index\.vue:5: .*对象方法引用自身的 setup 绑定 api.*setup 顶层函数/)
+  ])
+})
+
+it('publishes only top-level writes from a shallowReactive setup binding', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="mutate" @tap="mutate">{{ state.child.n }}</button>
+<button id="replace" @tap="replace">Replace</button>
+</view></template>
+<script setup>
+import { shallowReactive as shallow } from 'vue'
+const seed = 0
+const state = shallow({ child: { n: seed } })
+function mutate() { state.child.n++ }
+function replace() { state.child = { n: state.child.n + 1 } }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  expect(first.viewData.state).toEqual({ child: { n: 0 } })
+  setData.mockClear()
+  dispatchWeChatEvent(first, page.wxml, '#mutate', 'tap')
+  await flushWeChatWatchers()
+  expect(setData).not.toHaveBeenCalled()
+  expect(first.viewData.state).toEqual({ child: { n: 0 } })
+  dispatchWeChatEvent(first, page.wxml, '#replace', 'tap')
+  await flushWeChatWatchers()
+  expect(setData).toHaveBeenCalledTimes(1)
+  expect(first.viewData.state).toEqual({ child: { n: 2 } })
+  expect(second.viewData.state).toEqual({ child: { n: 0 } })
+})
+
+it.each([
+  ['effectScope', "import { effectScope } from 'vue'", 'const scope = effectScope()',
+    'scope.run(() => {})\nfunction tap() { scope.stop() }', /watch \/ watchEffect/],
+  ['defineSlots', '', 'const slots = defineSlots<{ default(): unknown }>()',
+    'function tap() { return !!slots.default }', /静态 <slot>/]
+])('rejects runtime %s usage at the source line', async (api, imports, declaration, body, alternative) => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">Run</button></template>
+<script setup lang="ts">
+${imports}
+${declaration}
+${body}
+</script>`
+  })
+  expect(result.errors).toHaveLength(1)
+  const message = result.errors[0]!.message
+  expect(message).toMatch(/pages\/index\.vue:4:/)
+  expect(message).toContain(api)
+  expect(message).toMatch(alternative)
 })
 
 it('links a Symbol injection of readonly ref without emitting a bare consumer binding', async () => {
@@ -418,6 +545,51 @@ ${script}</script>`,
     runWeChatLifecycle(instance, mount)
     dispatchWeChatEvent(instance, entry.wxml, 'button', 'tap')
     expect(instance.data.seen).toBe(value)
+  }
+})
+
+it('refreshes reactive and computed injection defaults in each native instance', async () => {
+  const template = `<template><view>
+<button id="mutate" @tap="mutate">{{ state.n }} {{ derived }} {{ count }}</button>
+<button id="add" @tap="add">{{ local }}</button>
+</view></template>`
+  const script = `import { inject, ref, reactive, computed } from 'vue'
+const local = ref(2)
+const state = inject('state', () => reactive({ n: 3 }), true)
+const count = inject('count', () => computed(() => local.value * 2), true)
+const derived = computed(() => state.n + count.value)
+function mutate() { state.n++ }
+function add() { local.value++ }`
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `${template.replace('</view>', '<Injected /></view>')}<script setup>
+import Injected from '../components/Injected.vue'
+${script}</script>`,
+    'components/Injected.vue': `${template}<script setup>${script}</script>`
+  })
+  expect(result.errors).toEqual([])
+  for (const [path, kind, mount] of [
+    ['pages/index', 'Page', 'onLoad'],
+    ['components/Injected', 'Component', 'attached']
+  ] as const) {
+    const entry = await loadWeChatRegistration(output, path, kind)
+    const first = createWeChatInstance(entry.options)
+    const second = createWeChatInstance(entry.options)
+    const setData = first.setData
+    runWeChatLifecycle(first, mount)
+    runWeChatLifecycle(second, mount)
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { n: 3 }, derived: 7, count: 4 })
+    setData.mockClear()
+    dispatchWeChatEvent(first, entry.wxml, '#mutate', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { n: 4 }, derived: 8, count: 4 })
+    expect(setData).toHaveBeenCalledTimes(1)
+    setData.mockClear()
+    dispatchWeChatEvent(first, entry.wxml, '#add', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { n: 4 }, derived: 10, count: 6 })
+    expect(second.viewData).toMatchObject({ state: { n: 3 }, derived: 7, count: 4 })
+    expect(setData).toHaveBeenCalledTimes(1)
   }
 })
 
@@ -1132,6 +1304,156 @@ function expectWxsSyntax(source: string) {
 }
 
 describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
+  it('按数值 deep 限定原生 Page 的 watcher 深度', async () => {
+    const { result, output } = await createTempProject({
+      'pages/depth.vue': `<template><view>
+<button id="leaf" @tap="leaf" />
+<button id="child" @tap="child" />
+<button id="root" @tap="root">{{ one }}|{{ two }}|{{ all }}|{{ zero }}|{{ shallow }}|{{ multi }}</button>
+</view></template>
+<script setup>
+import { reactive, ref, watch } from 'vue'
+const src = ref({ child: { n: 0 } })
+const state = reactive({ child: { n: 0 } })
+const one = ref(0)
+const two = ref(0)
+const all = ref(0)
+const zero = ref(0)
+const shallow = ref(0)
+const multi = ref(0)
+watch(src, () => { one.value++ }, { deep: 1 })
+watch(src, () => { two.value++ }, { deep: 2 })
+watch(src, () => { all.value++ }, { deep: true })
+watch(() => src.value, () => { zero.value++ }, { deep: 0 })
+watch(state, () => { shallow.value++ }, { deep: false })
+watch([src, state], () => { multi.value++ }, { deep: 2 })
+function leaf() { src.value.child.n++; state.child.n++ }
+function child() { src.value.child = { n: 1 }; state.child = { n: 1 } }
+function root() { src.value = { child: { n: 1 } } }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, wxml } = await loadWeChatRegistration(output, 'pages/depth', 'Page')
+    const first = createWeChatInstance(options)
+    const second = createWeChatInstance(options)
+    runWeChatLifecycle(first, 'onLoad')
+    runWeChatLifecycle(second, 'onLoad')
+
+    dispatchWeChatEvent(first, wxml, '#leaf', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ one: 0, two: 1, all: 1, zero: 0, shallow: 0, multi: 0 })
+    dispatchWeChatEvent(first, wxml, '#child', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ one: 1, two: 2, all: 2, zero: 0, shallow: 1, multi: 1 })
+    dispatchWeChatEvent(first, wxml, '#root', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ one: 2, two: 3, all: 3, zero: 1, shallow: 1, multi: 2 })
+    expect(second.viewData).toMatchObject({ one: 0, two: 0, all: 0, zero: 0, shallow: 0, multi: 0 })
+  })
+
+  it('原生 Component 不追踪或发布 markRaw 内部变更', async () => {
+    const { result, output } = await createTempProject({
+      'pages/index.vue': '<template><RawState fmp-mode="native" /></template><script setup>import RawState from "../components/RawState.vue"</script>',
+      'components/RawState.vue': `<template><view>
+<button id="raw" @tap="mutateRaw">{{ state.inner.n }}|{{ leafHits }}|{{ deepHits }}|{{ rawHits }}</button>
+<button id="other" @tap="mutateOther">{{ other }}</button>
+<button id="replace" @tap="replace" />
+</view></template>
+<script setup>
+import { markRaw, reactive, ref, watch } from 'vue'
+const raw = markRaw({ n: 0 })
+const state = reactive({ inner: raw })
+const other = ref(0)
+const leafHits = ref(0)
+const deepHits = ref(0)
+const rawHits = ref(0)
+watch(() => state.inner.n, () => { leafHits.value++ })
+watch(state, () => { deepHits.value++ })
+watch(() => raw.n, () => { rawHits.value++ })
+function mutateRaw() { state.inner.n++ }
+function mutateOther() { other.value++ }
+function replace() { state.inner = markRaw({ n: 2 }) }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, wxml } = await loadWeChatRegistration(output, 'components/RawState', 'Component')
+    const first = createWeChatInstance(options)
+    const second = createWeChatInstance(options)
+    const setData = first.setData
+    runWeChatLifecycle(first, 'attached')
+    runWeChatLifecycle(second, 'attached')
+    await flushWeChatWatchers()
+    setData.mockClear()
+
+    dispatchWeChatEvent(first, wxml, '#raw', 'tap')
+    await flushWeChatWatchers()
+    expect(first.state.inner.n).toBe(1)
+    expect(setData).not.toHaveBeenCalled()
+    expect(first.viewData).toMatchObject({ state: { inner: { n: 0 } }, leafHits: 0, deepHits: 0, rawHits: 0 })
+    dispatchWeChatEvent(first, wxml, '#other', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { inner: { n: 0 } }, other: 1, leafHits: 0, deepHits: 0, rawHits: 0 })
+    dispatchWeChatEvent(first, wxml, '#replace', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { inner: { n: 2 } }, leafHits: 1, deepHits: 1, rawHits: 0 })
+    expect(second.state.inner.n).toBe(0)
+    expect(second.viewData).toMatchObject({ state: { inner: { n: 0 } }, other: 0, leafHits: 0, deepHits: 0 })
+  })
+
+  it('includes current markRaw values in published bindings and their direct raw aliases', async () => {
+    const { result, output } = await createTempProject({
+      'pages/index.vue': `<template><view>
+<button id="raw" @tap="mutateRaw">{{ state.raw.n }}|{{ big.n }}|{{ holder[0].n }}</button>
+<button id="state" @tap="publishState">{{ state.list.length }}|{{ boxed.raw.n }}</button>
+<button id="holder" @tap="publishHolder">{{ holder.length }}</button>
+</view></template>
+<script setup>
+import { markRaw, reactive, ref } from 'vue'
+const state = reactive({ raw: markRaw({ n: 0 }), list: [] })
+const boxed = ref({ raw: markRaw({ n: 0 }), list: [] })
+const big = markRaw({ n: 0 })
+let holder = [big]
+function mutateRaw() { state.raw.n++; boxed.value.raw.n++; big.n++ }
+function publishState() { state.list.push(1); boxed.value.list.push(1) }
+function publishHolder() { holder.push({ n: 2 }) }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+    const first = createWeChatInstance(page.options)
+    const second = createWeChatInstance(page.options)
+    const setData = first.setData
+    runWeChatLifecycle(first, 'onLoad')
+    runWeChatLifecycle(second, 'onLoad')
+    await flushWeChatWatchers()
+    setData.mockClear()
+
+    dispatchWeChatEvent(first, page.wxml, '#raw', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).not.toHaveBeenCalled()
+    expect(first.viewData).toMatchObject({
+      state: { raw: { n: 0 } }, boxed: { raw: { n: 0 } }, big: { n: 0 }, holder: [{ n: 0 }]
+    })
+    dispatchWeChatEvent(first, page.wxml, '#state', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({
+      state: { raw: { n: 1 }, list: [1] }, boxed: { raw: { n: 1 }, list: [1] }, big: { n: 0 }
+    })
+    setData.mockClear()
+
+    dispatchWeChatEvent(first, page.wxml, '#holder', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({ big: { n: 1 }, holder: [{ n: 1 }, { n: 2 }] })
+    expect(second.viewData).toMatchObject({
+      state: { raw: { n: 0 }, list: [] }, boxed: { raw: { n: 0 }, list: [] }, big: { n: 0 }, holder: [{ n: 0 }]
+    })
+  })
+
   it('watch 支持 ref/reactive/多源/immediate/once/onWatcherCleanup/stop 并在 onUnload 自动停止', async () => {
     const { result, output } = await createTempProject({
       'pages/watch/index.vue': `
@@ -2624,9 +2946,7 @@ function run() {
         <script setup lang="ts">
         import {
           ref,
-          shallowReactive,
           customRef,
-          effectScope,
           getCurrentInstance,
           useSlots,
           useAttrs,
@@ -2635,9 +2955,7 @@ function run() {
         } from 'vue'
 
         const ok = ref('yes')
-        const sr = shallowReactive({ a: 1 })
         const cr = customRef((track, trigger) => ({ get() { track(); return 1 }, set() { trigger() } }))
-        const scope = effectScope()
         const inst = getCurrentInstance()
         const slots = useSlots()
         const attrs = useAttrs()
@@ -2649,9 +2967,7 @@ function run() {
 
     expect(result.errors).toEqual([])
     const warningMessages = result.warnings.map(w => w.message)
-    expect(warningMessages.some(m => m.includes('shallowReactive'))).toBe(true)
     expect(warningMessages.some(m => m.includes('customRef'))).toBe(true)
-    expect(warningMessages.some(m => m.includes('effectScope'))).toBe(true)
     expect(warningMessages.some(m => m.includes('getCurrentInstance'))).toBe(true)
     expect(warningMessages.some(m => m.includes('useSlots'))).toBe(true)
     expect(warningMessages.some(m => m.includes('useAttrs'))).toBe(true)

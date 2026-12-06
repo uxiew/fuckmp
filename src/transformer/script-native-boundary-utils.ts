@@ -39,7 +39,14 @@ export function applyDefineOptionsMacro(macroCall: MacroCall, context: Transform
   const previousKeys = Array.isArray(context.defineOptions?.keys) ? context.defineOptions.keys : []
   context.defineOptions = createDefineOptionsDegradeRecord(macroCall.arguments?.[0], previousKeys)
 
-  if (context.defineOptions.unsupported) logger.warn(`defineOptions 已在原生小程序目标下降级: ${context.filename}`)
+  if (context.defineOptions.unsupported) {
+    const line = Number.parseInt(macroCall.location, 10)
+    const keys = Array.isArray(context.defineOptions.keys) ? context.defineOptions.keys.filter(key => key !== 'inheritAttrs') : []
+    ;(context.scriptWarnings ??= []).push({
+      message: `defineOptions 降级: 微信原生目标不支持${keys.length > 0 ? ` ${keys.join(', ')}` : '此宏配置'}`,
+      ...(Number.isFinite(line) && { line })
+    })
+  }
 }
 
 /**

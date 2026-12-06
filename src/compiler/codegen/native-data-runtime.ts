@@ -94,6 +94,61 @@ function nativeDataContains(parent, child) {
   return child === parent || child.startsWith(parent + '.') || child.startsWith(parent + '[');
 }
 
+function visitNativeRawObjects(value, data, parts, visit, seen = new WeakSet()) {
+  if (!value || typeof value !== 'object' || !data || typeof data !== 'object') return;
+  value = __fmpComposition.toRaw(value);
+  if (seen.has(value)) return;
+  if (rawObjects.has(value)) {
+    visit(value, data, parts);
+    return;
+  }
+  seen.add(value);
+  for (const key of Object.keys(value)) {
+    if (!nativeHasOwn(data, key)) continue;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.value || typeof descriptor.value !== 'object') continue;
+    const notation = Array.isArray(value) && /^(0|[1-9]\\d*)$/.test(key) && Number(key) < 4294967295
+      ? '[' + key + ']' : '.' + key;
+    if (/[.\\[\\]]/.test(key)) {
+      visitNativeRawObjects(descriptor.value, data[key], parts, raw => visit(raw, data, parts, value), seen);
+    } else {
+      visitNativeRawObjects(descriptor.value, data[key], [...parts, { key, notation }], visit, seen);
+    }
+  }
+  seen.delete(value);
+}
+
+function refreshNativeRawSnapshots(data, state, paths) {
+  if (!hasMarkedRaw) return;
+  const raw = new Set();
+  const names = new Set(Array.from(paths.values(), parts => parts[0].key));
+  function refresh(value, previous, parts, source = value) {
+    raw.add(value);
+    if (previous === source) return;
+    const projected = toNativeSetupData(source, new WeakSet(), true);
+    if (nativeStructuralEqual(previous, projected)) return;
+    const parent = parts.slice(0, -1).reduce((entry, part) => entry[part.key], data);
+    const field = parts[parts.length - 1].key;
+    Object.defineProperty(parent, field, { value: projected, writable: true, enumerable: true, configurable: true });
+    mergeNativeDataPath(paths, nativeDataPath(parts), parts);
+  }
+  for (const name of names) {
+    const value = state.setupSources.get(name)?.() ?? state.rawBindings.get(name);
+    visitNativeRawObjects(value, data[name], [{ key: name, notation: name }], refresh);
+  }
+  for (const [name, value] of state.rawBindings) {
+    if (raw.has(value) && !names.has(name)) refresh(value, data[name], [{ key: name, notation: name }]);
+  }
+}
+
+function mergeNativeDataPath(paths, path, parts) {
+  for (const child of paths.keys()) {
+    if (nativeDataContains(child, path)) return;
+    if (nativeDataContains(path, child)) paths.delete(child);
+  }
+  paths.set(path, parts);
+}
+
 function scheduleNativeData(instance) {
   const state = nativeDataBatches.get(instance);
   if (state.pending) return state.pending;
@@ -123,6 +178,7 @@ function scheduleNativeData(instance) {
       state.pending = null;
       const previous = state.inFlight;
       state.inFlight = batch;
+      refreshNativeRawSnapshots(instance.data, state, batch.paths);
       const values = [];
       const snapshots = new Map();
       for (const [path, parts] of batch.paths) {
@@ -254,15 +310,7 @@ function queueNativeData(instance, patch, callback, computed = false) {
         if (overlaps(pending)) batch.computed.delete(pending);
       }
     }
-    let covered = false;
-    for (const child of batch.paths.keys()) {
-      if (nativeDataContains(child, path)) {
-        covered = true;
-        break;
-      }
-      if (nativeDataContains(path, child)) batch.paths.delete(child);
-    }
-    if (!covered) batch.paths.set(path, parts);
+    mergeNativeDataPath(batch.paths, path, parts);
   }
   if (typeof callback === 'function') batch.callbacks.push(callback);
   if (!computed && changes.length) {
@@ -278,7 +326,8 @@ function initializeNativeData(instance) {
     return;
   }
   nativeDataBatches.set(instance, {
-    setData: instance.setData, published: new Map(), batches: new Set(), pending: null, inFlight: null, disposed: false
+    setData: instance.setData, published: new Map(), setupSources: new Map(), rawBindings: new Map(),
+    batches: new Set(), pending: null, inFlight: null, disposed: false
   });
   instance._nextTick = nativeNextTick;
   if (typeof instance.setData !== 'function') return;
@@ -297,6 +346,8 @@ function disposeNativeData(instance) {
   state.pending = null;
   state.inFlight = null;
   state.published.clear();
+  state.setupSources.clear();
+  state.rawBindings.clear();
   for (const batch of state.batches) batch.release();
   const refs = state.templateRefs;
   if (refs) {

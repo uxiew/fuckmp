@@ -207,6 +207,7 @@ type SetupVariable = {
   name: string
   type: ReactiveVariableInfo['type'] | 'data' | 'writableData' | 'templateRef'
   shallowRef?: true
+  shallowReactive?: true
   sharedKey?: string
   initialValue?: unknown
   initialize?: ExecutableOptionValue
@@ -237,8 +238,9 @@ function serializeSetupVariables(context: SetupContext, template?: TemplateTrans
     if (initializer.kind === 'deferred') {
       setup.push({
         name,
-        type: variable?.type ?? 'data',
+        type: variable?.type ?? (initializer.writable ? 'writableData' : 'data'),
         ...(variable?.shallowRef && { shallowRef: true }),
+        ...(variable?.shallowReactive && { shallowReactive: true }),
         initialize: new ExecutableOptionValue(`function() { return (${initializer.expression}); }`)
       })
     } else if (initializer.kind === 'static') {

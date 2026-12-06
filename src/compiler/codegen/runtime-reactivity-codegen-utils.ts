@@ -65,7 +65,10 @@ function createRefProxy(value, context, name, shallow) {
 
   const refProxy = new Proxy(target, {
     get(target, prop) {
-      if (prop === 'value') return target._value;
+      if (prop === 'value') {
+        nativeWatcherRead(target, '_value', target._value);
+        return target._value;
+      }
       if (prop === '_isRef' || prop === '_key') return target[prop];
       return target[prop];
     },
@@ -116,6 +119,7 @@ function createRefProxy(value, context, name, shallow) {
   });
 
   if (context && typeof context.setData === 'function') {
+    nativeDataBatches.get(context)?.setupSources.set(key, () => target._value);
     context.setData({ [key]: toNativeSetupData(value) });
   }
 
@@ -135,7 +139,7 @@ const reactiveArrayMutators = new Set([
 ]);
 
 function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
-  canProxy = value => value && typeof value === 'object' && !(value instanceof Date), publishGraphMutation, registerProxy) {
+  canProxy = value => value && typeof value === 'object' && !(value instanceof Date), publishGraphMutation, registerProxy, shallow) {
   const proxyCache = new WeakMap();
   const rawValues = new WeakMap();
 
@@ -153,11 +157,12 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     let mutationDepth = 0;
     let arrayChanged = false;
     function publish(prop, value) {
-      if (!isCurrent() || typeof context?.setData !== 'function') return;
+      if (!isCurrent()) return;
       if (publishGraphMutation) {
         publishGraphMutation(target, prop);
         return;
       }
+      if (typeof context?.setData !== 'function') return;
       const path = getPath();
       if (!path) return;
       const segments = prop === undefined ? path : [...path, pathSegment(prop)];
@@ -174,6 +179,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     const proxy = new Proxy(target, {
       get(target, prop) {
         const value = target[prop];
+        nativeWatcherRead(target, prop, value);
         if (array && reactiveArrayMutators.has(prop) && typeof value === 'function') {
           const previous = mutations.get(prop);
           if (previous?.method === value) return previous.wrapper;
@@ -192,7 +198,8 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
           mutations.set(prop, { method: value, wrapper });
           return wrapper;
         }
-        if (typeof prop === 'string' && canProxy(value)) {
+        if (!shallow && typeof prop === 'string' && canProxy(value)) {
+          if (rawValues.has(value)) return value;
           return createProxy(value, () => {
             const path = getPath();
             if (!path) return null;
@@ -247,10 +254,19 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
 }
 
 function reactive(obj, context, name) {
+  return createNativeReactive(obj, context, name, false);
+}
+
+function shallowReactive(obj, context, name) {
+  return createNativeReactive(obj, context, name, true);
+}
+
+function createNativeReactive(obj, context, name, shallow) {
   const key = name || \`reactive_\${Math.random().toString(36).substr(2, 9)}\`;
-  const result = createReactiveDataProxy(obj, context, key);
+  const result = createReactiveDataProxy(obj, context, key, undefined, undefined, undefined, undefined, shallow);
 
   if (context && typeof context.setData === 'function') {
+    nativeDataBatches.get(context)?.setupSources.set(key, () => obj);
     context.setData({ [key]: toNativeSetupData(obj) });
   }
 
@@ -331,6 +347,7 @@ function computed(getter, context, name) {
             target._computing = false;
           }
         }
+        nativeWatcherRead(computedProxy, 'value', _value);
         return _value;
       }
       if (prop === '_isComputed' || prop === '_key') return target[prop];

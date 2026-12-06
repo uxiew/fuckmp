@@ -21,7 +21,7 @@ function invalid() { return 1 }
 </view>
   `, async ({ instance, setData, wxml, warnings, path }) => {
     expect(wxml).toContain('<input wx:for="{{rows}}" wx:for-item="row" wx:for-index="i"')
-    for (const attr of ['value="{{row.text}}"', 'data-fmp-model-i0="{{i}}"', 'type="text"',
+    for (const attr of ['value="{{_fmpTrim_1 && _fmpTrim_1.trimmed === row.text && _fmpTrim_1.k0 === i ? _fmpTrim_1.raw : row.text}}"', 'data-fmp-model-i0="{{i}}"', 'type="text"',
       'placeholder="{{placeholder}}"', 'maxlength="12"', 'password="{{true}}"', 'disabled="{{false}}"', 'value="初始"']) {
       expect(wxml).toContain(attr)
     }

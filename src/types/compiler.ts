@@ -130,6 +130,7 @@ export interface ReactiveVariableInfo {
   /** 响应式类型 */
   type: 'ref' | 'reactive' | 'computed'
   shallowRef?: true
+  shallowReactive?: true
   sharedKey?: string
   /** 初始值 */
   initialValue: unknown
@@ -168,6 +169,7 @@ export interface TransformContext {
   defineOptions?: Record<string, unknown>
   nativeFallthrough?: { props: Record<string, TransformProp>; methods: Record<string, string>; externalClasses: string[] }
   nativeAttrs?: import('@/parser/script-native-attrs.js').NativeAttrsReads
+  hasNativeSlotPresence?: boolean
   /** 原生目标下降级的 defineSlots 类型宏 */
   defineSlots?: Record<string, unknown>
   /** 原生目标下降级的 watcher 副作用 API */
@@ -201,7 +203,7 @@ export interface TransformContext {
     defaultGetter?: string
   }>
   /** 原生目标下降级的模板能力 */
-  templateUnsupported?: Record<string, unknown> & { capabilities?: string[] }
+  templateUnsupported?: Record<string, unknown> & { capabilities?: string[]; locations?: Array<{ capability: string; line: number }> }
   templateWxsModules?: ReadonlySet<string>
   templateWxsWarnings?: Array<{ line: number; message: string }>
   _needsWxsHelpers?: boolean
@@ -249,7 +251,7 @@ export type SetupStaticValue = null | string | number | boolean | SetupStaticVal
 
 export type SetupInitializer =
   | { kind: 'static'; value: SetupStaticValue | undefined; writable?: true }
-  | { kind: 'deferred'; expression: string }
+  | { kind: 'deferred'; expression: string; writable?: true }
   | { kind: 'unsupported'; reason: string; line?: number }
 
 /**

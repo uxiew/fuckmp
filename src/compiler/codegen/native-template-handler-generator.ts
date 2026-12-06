@@ -12,7 +12,7 @@ import type { IndexedModelSegment } from '@/transformer/vue-template-model-path.
 export function generateNativeTemplateHandlers(templateResult?: TemplateTransformResult): Record<string, string> {
   const handlers: Record<string, string> = Object.fromEntries(templateResult?.inlineUiEventHandlers ?? [])
 
-  templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number, indexedSegments, uiValue }, handlerName) => {
+  templateResult?.modelHandlers?.forEach(({ path, target, detailValue, trim, number, indexedSegments, uiValue, trimState, trimBlur, trimKeyCount }, handlerName) => {
     const [root, ...segments] = path.split('.')
     const write = indexedSegments ? generateIndexedModelWrite(indexedSegments, target) : target === 'model'
       ? `this.setData({ ${path}: value })
@@ -21,20 +21,34 @@ export function generateNativeTemplateHandlers(templateResult?: TemplateTransfor
     const dataset = 'event.currentTarget?.dataset?.fmpUiModelValue'
     const value = uiValue?.kind === 'constant' ? JSON.stringify(uiValue.value) : uiValue?.kind === 'prop' ? dataset
       : uiValue?.kind === 'indexInto' ? 'values[index]' : `event.detail${detailValue ? '.value' : ''}`
-    handlers[handlerName] = `function(event) {${uiValue?.kind === 'indexInto' ? `
+    const trimKeyFields = trimKeyCount
+      ? ', ' + Array.from({ length: trimKeyCount }, (_, i) => `k${i}: index${i}`).join(', ')
+      : ''
+    const trimSync = trimState && !trimBlur ? `
+    if (typeof _raw === 'string' && _raw.trim() !== _raw) {
+      this.setData({ ${trimState}: { raw: _raw, trimmed: value${trimKeyFields} } })
+    } else if (this.data?.${trimState} != null) {
+      this.setData({ ${trimState}: null })
+    }` : ''
+    const blurReset = trimState && trimBlur ? `
+    if (this.data?.${trimState} != null) this.setData({ ${trimState}: null })
+    if (!event || !event.detail || !('value' in event.detail)) return` : ''
+    handlers[handlerName] = `function(event) {${blurReset}${uiValue?.kind === 'indexInto' ? `
     const values = ${dataset}
     const rawIndex = event.detail?.value
     if (typeof rawIndex !== 'number' && (typeof rawIndex !== 'string' || !/^\\d+$/.test(rawIndex))) return
     const index = Number(rawIndex)
-    if (!Array.isArray(values) || !Number.isInteger(index) || index < 0 || index >= values.length) return` : ''}
-    ${trim || number ? 'let' : 'const'} value = ${value}${uiValue && uiValue.kind !== 'constant' ? `
+    if (!Array.isArray(values) || !Number.isInteger(index) || index < 0 || index >= values.length) return` : ''}${trimState && !trimBlur ? `
+    const _raw = ${value}
+    let value = _raw` : `
+    ${trim || number ? 'let' : 'const'} value = ${value}`}${uiValue && uiValue.kind !== 'constant' ? `
     if (value === undefined) return` : ''}${trim ? `
     if (typeof value === 'string') value = value.trim()` : ''}${number ? `
     if (typeof value === 'string') {
       const parsed = parseFloat(value)
       if (!Number.isNaN(parsed)) value = parsed
     }` : ''}
-    ${write}
+    ${write}${trimSync}
   }`
   })
 

@@ -16,7 +16,8 @@ export interface NativeWatcherSpec {
   sourceGetterCode: string
   callbackCode: string
   immediate: boolean
-  deep: boolean
+  deep: boolean | number
+  sourceDepths?: Array<true | number>
   once: boolean
   isMultiSource: boolean
   shallowResult: boolean
@@ -192,6 +193,10 @@ function parseWatchCall(
   const clonedCallback = cloneAndRewriteCleanup(callbackNode, callPath.scope, refLikeNames)
   const printedCallback = printNativeFunction(clonedCallback, filename)
   const callbackCode = `function(__newVal, __oldVal, __onCleanup) { return (${printedCallback}).call(this, __newVal, __oldVal, __onCleanup); }`
+  const shallowReactiveSource = opts.deep === false || opts.deep === 0
+  const sourceDepths = !opts.deep && parsedSource.reactiveSources?.map(isReactive =>
+    isReactive ? (shallowReactiveSource ? 1 : true) : 0
+  )
 
   return {
     kind: 'watch',
@@ -199,10 +204,12 @@ function parseWatchCall(
     sourceGetterCode: parsedSource.getterCode,
     callbackCode,
     immediate: opts.immediate,
-    deep: opts.deep || parsedSource.implicitDeep,
+    deep: sourceDepths ? true : parsedSource.implicitDeep && shallowReactiveSource ? 1 :
+      opts.deep ?? parsedSource.implicitDeep,
+    ...(sourceDepths && { sourceDepths }),
     once: opts.once,
     isMultiSource: parsedSource.isMultiSource,
-    shallowResult: t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode),
+    shallowResult: opts.deep === undefined && (t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode)),
     flush: opts.flush,
     observedProps: Array.from(observedProps),
     triggerRefs: [...triggerRefs],
@@ -339,7 +346,7 @@ function parseWatchEffectCall(
     sourceGetterCode,
     callbackCode,
     immediate: true,
-    deep: opts.deep || implicitDeep,
+    deep: Boolean(opts.deep) || implicitDeep,
     once: opts.once,
     isMultiSource: true,
     shallowResult: false,
@@ -357,7 +364,7 @@ function buildWatchSourceGetter(
   observedProps: Set<string>,
   filename: string,
   triggerRefs: Set<string>
-): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean } | null {
+): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean; reactiveSources?: boolean[] } | null {
   if (t.isIdentifier(sourceNode)) {
     if (refLikeNames.has(sourceNode.name)) {
       triggerRefs.add(sourceNode.name)
@@ -390,18 +397,20 @@ function buildWatchSourceGetter(
 
   if (t.isArrayExpression(sourceNode) && sourceNode.elements.length > 0) {
     const elementExprs: string[] = []
-    let implicitDeep = false
+    const reactiveSources: boolean[] = []
     for (const el of sourceNode.elements) {
       if (!el || t.isSpreadElement(el)) return null
       const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, observedProps, filename, triggerRefs)
       if (!single || single.isMultiSource) return null
-      if (single.implicitDeep) implicitDeep = true
+      reactiveSources.push(single.implicitDeep)
       elementExprs.push(`(${single.getterCode}).call(this)`)
     }
+    const implicitDeep = reactiveSources.includes(true)
     return {
       getterCode: `function() { return [${elementExprs.join(', ')}]; }`,
       implicitDeep,
-      isMultiSource: true
+      isMultiSource: true,
+      ...(implicitDeep && { reactiveSources })
     }
   }
 
@@ -429,9 +438,9 @@ function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>):
 
 function parseWatchOptions(
   optionsNode?: t.Node
-): { immediate: boolean; deep: boolean; once: boolean; flush: NativeWatcherSpec['flush'] } | null {
+): { immediate: boolean; deep?: NativeWatcherSpec['deep']; once: boolean; flush: NativeWatcherSpec['flush'] } | null {
   if (!optionsNode) {
-    return { immediate: false, deep: false, once: false, flush: 'pre' }
+    return { immediate: false, once: false, flush: 'pre' }
   }
   const value = readStaticScriptValue(optionsNode)
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -445,7 +454,7 @@ function parseWatchOptions(
   if (flush !== 'pre' && flush !== 'post' && flush !== 'sync') return null
   return {
     immediate: Boolean(record.immediate),
-    deep: Boolean(record.deep),
+    ...(record.deep !== undefined && { deep: typeof record.deep === 'number' ? record.deep : Boolean(record.deep) }),
     once: Boolean(record.once),
     flush
   }

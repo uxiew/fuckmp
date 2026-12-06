@@ -131,9 +131,13 @@ export function createVariableInfoFromDeclarator(
     return {
       name: modelVariableName,
       type: kind,
-      init: extractDefineModelInfo(declarator.init, modelVariableName, result),
+      init: {
+        ...extractDefineModelInfo(declarator.init, modelVariableName, result),
+        ...(declarator.id.elements.length > 1 && { hasModifiers: true })
+      },
       isReactive: false,
-      macroType: 'defineModel'
+      macroType: 'defineModel',
+      ...(declarator.loc?.start.line !== undefined && { line: declarator.loc.start.line })
     }
   }
 
@@ -158,7 +162,7 @@ export function createVariableInfoFromDeclarator(
     type: kind,
     init: macroInit.initValue,
     ...(sharedKey && { sharedKey }),
-    ...((calleeName === 'computed' || calleeName === 'useTemplateRef') && declarator.loc && { line: declarator.loc.start.line }),
+    ...((calleeName === 'computed' || calleeName === 'useTemplateRef' || calleeName === 'defineModel') && declarator.loc && { line: declarator.loc.start.line }),
     ...(nativeComputed?.setter !== undefined && { computedSetter: nativeComputed.setter }),
     ...(nativeComputed?.warning !== undefined && { computedWarning: nativeComputed.warning }),
     ...(typeof staticInitializer === 'string' && { literalStringInitializer: staticInitializer }),
@@ -273,10 +277,8 @@ function createMacroVariableInit(
   }
 
   if (calleeName && [
-    'shallowReactive',
     'shallowReadonly',
     'customRef',
-    'effectScope',
     'getCurrentScope',
     'getCurrentInstance',
     'useSlots',

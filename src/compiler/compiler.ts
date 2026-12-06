@@ -170,11 +170,21 @@ export class Vue3MiniprogramCompiler {
       pruneMissingImplicitComponents(results.template, context, this.configManager.getOptions().input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
+      const capabilityLocations = new Map<string, number[]>()
+      for (const entry of context.templateUnsupported?.locations ?? []) {
+        const list = capabilityLocations.get(entry.capability) ?? []
+        list.push(entry.line)
+        capabilityLocations.set(entry.capability, list)
+      }
       const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
         ...(context.templateUnsupported?.capabilities ?? [])
-          .filter((capability: string) => capability !== 'transition' && (capability !== 'scoped slots' ||
+          .filter((capability: string) => capability !== 'transition' && capability !== 'keep-alive' && (capability !== 'scoped slots' ||
             !results.template?.slotWarnings?.some(warning => warning.message.startsWith('作用域插槽声明降级:'))))
-          .map((capability: string) => ({ message: `模板降级: ${capability}` })),
+          .flatMap((capability: string) => {
+            const lines = capabilityLocations.get(capability)
+            if (!lines || lines.length === 0) return [{ message: `模板降级: ${capability}` }]
+            return lines.map(line => ({ message: `模板降级: ${capability}`, line: templateStart + line - 1 }))
+          }),
         ...(results.template?.modelWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.uiWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
         ...(results.template?.slotWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),

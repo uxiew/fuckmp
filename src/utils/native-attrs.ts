@@ -1,14 +1,24 @@
 export const ATTR_CLASS = 'fmp-attrs-class'
 export const ATTR_STYLE = 'fmpAttrsStyle'
+export const nonFallthroughAttr = /^(?:wx:|fmp-|data-v-|data-arg\d+$|data-fmp-(?:args|model-i\d+)$|slot$|key$|is$)/
 
 export function nativeAttrProperty(name: string): string {
   return name === 'style' ? ATTR_STYLE : 'fmpAttrX' + encodeNativeAttrName(name)
 }
 
 export function encodeNativeAttrName(name: string): string {
-  return Array.from(name, char => char.codePointAt(0)!.toString(16)).join('')
+  return Array.from(name, char => {
+    const hex = char.codePointAt(0)!.toString(16)
+    return hex.length > 2 ? 'u' + hex.padStart(6, '0') : hex.padStart(2, '0')
+  }).join('')
 }
 
 export function isReadableNativeAttr(name: string): boolean {
   return /^(?:id|class|style|title|role|(?:aria|data)-[a-z0-9_-]+)$/.test(name)
+}
+
+export function isReadableTemplateAttr(name: string): boolean {
+  return /^[^\s"'<>/=]+$/.test(name) &&
+    !nonFallthroughAttr.test(name) &&
+    !/^(?:ref(?:_key|_for)?$|on[^a-z]|(?:capture-)?(?:bind|catch):)/.test(name)
 }

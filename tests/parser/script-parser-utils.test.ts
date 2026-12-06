@@ -139,7 +139,8 @@ describe('script parser utils', () => {
         required: false
       },
       isReactive: false,
-      macroType: 'defineModel'
+      macroType: 'defineModel',
+      line: 1
     })
   })
 

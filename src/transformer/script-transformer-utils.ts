@@ -209,6 +209,20 @@ export function applyDefineModelVariable(variable: VariableInfo, context: Transf
   if (!context.emits.includes(updateEvent)) {
     context.emits.push(updateEvent)
   }
+
+  const unsupportedOptions = Array.isArray(modelInfo.unsupportedOptions)
+    ? modelInfo.unsupportedOptions.filter((item): item is string => typeof item === 'string')
+    : []
+  if (unsupportedOptions.length > 0 || modelInfo.hasModifiers) {
+    const details = [
+      ...(unsupportedOptions.length > 0 ? [`选项 ${unsupportedOptions.join('/')}`] : []),
+      ...(modelInfo.hasModifiers ? ['modifiers 解构'] : [])
+    ]
+    ;(context.scriptWarnings ??= []).push({
+      message: `defineModel 降级: 微信原生目标不支持自定义模型修饰符（${details.join('、')}）`,
+      ...(variable.line !== undefined && { line: variable.line })
+    })
+  }
 }
 
 /**

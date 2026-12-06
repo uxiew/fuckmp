@@ -59,6 +59,7 @@ export interface TemplateTransformResult {
   implicitComponentLines?: Map<string, number>
   uiNativeComponents?: Map<string, string>
   loweredDynamicComponents?: Set<number>
+  trimStateCount?: number
 }
 
 export interface NativeModelHandler {
@@ -69,6 +70,9 @@ export interface NativeModelHandler {
   uiValue?: { kind: 'prop' | 'indexInto' } | { kind: 'constant'; value: import('./ui/contract.js').UiValue | null }
   trim: boolean
   number: boolean
+  trimState?: string
+  trimBlur?: boolean
+  trimKeyCount?: number
 }
 
 /**

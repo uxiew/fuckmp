@@ -10,6 +10,7 @@ import type { NodePath } from '@babel/traverse'
 import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
+import { lowerNativeCompositionBoundaries } from './script-native-composition-boundaries.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
@@ -96,6 +97,7 @@ export interface VariableInfo {
   computedSetter?: string
   computedWarning?: string
   shallowRef?: true
+  shallowReactive?: true
   sharedKey?: string
   type: 'const' | 'let' | 'var'
   init?: ScriptVariableInitializer | undefined
@@ -139,6 +141,7 @@ export class ScriptParser {
       const ast = parseScript(content)
       const wxsDeclarations = extractWxsImports(ast, filename)
       lowerLocalComposables(ast, filename, isPage, inputRoot)
+      const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
@@ -148,6 +151,7 @@ export class ScriptParser {
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
+      const setupInitializers = collectSetupInitializers(ast, writableSetup)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果
@@ -161,7 +165,7 @@ export class ScriptParser {
         functions: new Map(),
         exports: [],
         nativeMacroReferencesLowered: true,
-        setupInitializers: collectSetupInitializers(ast, writableSetup),
+        setupInitializers,
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),
@@ -192,7 +196,7 @@ export class ScriptParser {
           })
         },
         VariableDeclaration: (path) => {
-          if (isSetupDeclaration(path)) this.handleVariableDeclaration(path, result, shallowRefs)
+          if (isSetupDeclaration(path)) this.handleVariableDeclaration(path, result, shallowRefs, shallowReactive)
         },
         FunctionDeclaration: (path) => {
           if (isSetupDeclaration(path)) this.handleFunctionDeclaration(path.node, result)
@@ -247,13 +251,19 @@ export class ScriptParser {
   /**
    * 处理变量声明
    */
-  private handleVariableDeclaration(path: NodePath<VariableDeclaration>, result: ScriptParseResult, shallowRefs: WeakSet<CallExpression>): void {
+  private handleVariableDeclaration(
+    path: NodePath<VariableDeclaration>, result: ScriptParseResult,
+    shallowRefs: WeakSet<CallExpression>, shallowReactive: WeakSet<CallExpression>
+  ): void {
     const { node, scope } = path
     node.declarations.forEach(declarator => {
       const name = isCallExpression(declarator.init) ? getVueCallName(declarator.init, scope) : null
       const variableInfo = createVariableInfoFromDeclarator(declarator, node.kind as 'const' | 'let' | 'var', result, name)
       if (variableInfo) {
-        if (isCallExpression(declarator.init) && shallowRefs.has(declarator.init)) variableInfo.shallowRef = true
+        if (isCallExpression(declarator.init)) {
+          if (shallowRefs.has(declarator.init)) variableInfo.shallowRef = true
+          if (shallowReactive.has(declarator.init)) variableInfo.shallowReactive = true
+        }
         result.variables.set(variableInfo.name, variableInfo)
       }
     })

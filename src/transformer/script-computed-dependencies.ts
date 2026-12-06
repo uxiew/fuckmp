@@ -21,11 +21,11 @@ function memberKey(node: t.MemberExpression | t.OptionalMemberExpression): strin
 }
 
 export function applyComputedDependencies(context: TransformContext, variables: Map<string, VariableInfo>): void {
-  const direct = new Map<string, { paths: Set<string>; computed: Set<string>; unknown: boolean }>()
+  const direct = new Map<string, { paths: Set<string>; computed: Set<string>; unknown: boolean; dynamicInject: boolean }>()
   const props = [...Object.keys(context.props), ...Array.from(context.nativeAttrs?.keys ?? [], nativeAttrProperty)]
   const observedProps = new Set<string>()
   for (const [name, computed] of Object.entries(context.computed)) {
-    const dependencies = { paths: new Set<string>(), computed: new Set<string>(), unknown: false }
+    const dependencies = { paths: new Set<string>(), computed: new Set<string>(), unknown: false, dynamicInject: false }
     direct.set(name, dependencies)
     function readInstanceAccess(access: NodePath | null): void {
       if (!access || (!access.isMemberExpression() && !access.isOptionalMemberExpression())) {
@@ -67,7 +67,13 @@ export function applyComputedDependencies(context: TransformContext, variables: 
           const access = path.parentPath
           if (access.isCallExpression() && access.node.arguments[0] === path.node &&
             t.isMemberExpression(access.node.callee) && t.isIdentifier(access.node.callee.object, { name: '__fmpComposition' }) &&
-            t.isIdentifier(access.node.callee.property, { name: 'readInject' })) return
+            t.isIdentifier(access.node.callee.property, { name: 'readInject' })) {
+            const variable = access.node.arguments[3]
+            if (t.isStringLiteral(variable) && context.methods[`_fmpDefault_${variable.value}`]) {
+              dependencies.dynamicInject = true
+            }
+            return
+          }
           if (access.isVariableDeclarator() && t.isIdentifier(access.node.id)) {
             const alias = access.scope.getBinding(access.node.id.name)
             if (alias?.constant) {
@@ -87,17 +93,19 @@ export function applyComputedDependencies(context: TransformContext, variables: 
     const paths = new Set<string>()
     const seen = new Set<string>()
     let unknown = false
+    let dynamicInject = false
     function visit(key: string): void {
       if (seen.has(key)) return
       seen.add(key)
       const entry = direct.get(key)
       if (!entry) return
       unknown ||= entry.unknown
+      dynamicInject ||= entry.dynamicInject
       entry.paths.forEach(path => paths.add(path))
       entry.computed.forEach(visit)
     }
     visit(name)
-    computed.dependencies = unknown ? null : [...paths]
+    computed.dependencies = unknown || dynamicInject ? null : [...paths]
     if (unknown) {
       const line = variables.get(name)?.line
       const warnings = context.scriptWarnings ??= []
@@ -107,7 +115,7 @@ export function applyComputedDependencies(context: TransformContext, variables: 
       })
     }
     for (const prop of props) {
-      if (unknown || paths.has(prop)) observedProps.add(prop)
+      if (unknown || dynamicInject || paths.has(prop)) observedProps.add(prop)
     }
   }
   if (context.isPage) return

@@ -170,7 +170,7 @@ export function transformVueTemplateForNode(
   const data = context.data?.[source]
   if (node.objectIndexAlias || source.trimStart().startsWith('{') ||
       (data !== null && typeof data === 'object' && !Array.isArray(data))) {
-    recordUnsupportedTemplateFeatures(context, 'v-for object enumeration')
+    warnUnsupported(context, 'v-for object enumeration', node.loc?.start?.line)
     return ''
   }
   const iterable = /^\d+$/.test(source) ? `wxsH.range(${source})` : source
@@ -220,19 +220,18 @@ export function transformVueTemplateElementNode(
   root = false
 ): string {
   let inline = getInlineSfc(context, node)
-  const isVirtual = /^(?:block|slot|template|component|teleport|router-view|routerview|transition)$/i.test(node.tag) ||
+  const isVirtual = /^(?:block|slot|template|component|teleport|router-view|routerview|transition|keep-alive|keepalive|suspense)$/i.test(node.tag) ||
     Boolean(inline) || resolveUiTag(node.tag, context) !== undefined
   if (isVirtual) node = stripVirtualTemplateRefs(node, result, isTemplateRefProp)
-  if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition)$/.test(node.tag)) {
-    const teleport = /^teleport$/i.test(node.tag)
-    const transition = /^transition$/i.test(node.tag)
-    ;(result.eventWarnings ??= []).push({
-      line: node.loc.start.line,
-      message: teleport ? '模板降级: Teleport 无法跨微信原生节点移动，内容保留在原处' :
-        transition ? '模板降级: 微信原生不支持 Vue Transition 过渡，内容直接渲染' :
-        '模板降级: RouterView 不提供 Vue Router 视图，请在配置中声明微信小程序页面'
-    })
-    return teleport || transition ? node.children.map(child => renderChild(child)).join('') : ''
+  if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition|KeepAlive|keep-alive|Suspense|suspense)$/.test(node.tag)) {
+    const tag = node.tag.toLowerCase()
+    const message = tag === 'teleport' ? '模板降级: Teleport 无法跨微信原生节点移动，内容保留在原处' :
+      tag === 'transition' ? '模板降级: 微信原生不支持 Vue Transition 过渡，内容直接渲染' :
+      tag === 'keepalive' || tag === 'keep-alive' ? '模板降级: 微信原生不支持 Vue KeepAlive 组件缓存，内容直接渲染' :
+      tag === 'suspense' ? '模板降级: 微信原生不支持 Vue Suspense 异步边界，内容直接渲染' :
+      '模板降级: RouterView 不提供 Vue Router 视图，请在配置中声明微信小程序页面'
+    ;(result.eventWarnings ??= []).push({ line: node.loc.start.line, message })
+    return tag === 'router-view' || tag === 'routerview' ? '' : node.children.map(child => renderChild(child)).join('')
   }
   if (!inline) resolveScopedSlots(node, context, result)
   while (inline) {
@@ -408,16 +407,17 @@ export function transformVueTemplateDirective(
     ? extractWxmlTemplateExpression(directive.exp, context)
     : ''
 
+  const directiveLine = directive.loc?.start?.line
   if (isDynamicDirectiveArgument(directive.arg) && !arg && ['bind', 'on', 'model'].includes(name)) {
     if (name === 'model') return warnModel(result, directive, '不支持动态参数')
-    recordUnsupportedTemplateFeatures(context, `dynamic v-${name} argument`)
+    warnUnsupported(context, `dynamic v-${name} argument`, directiveLine)
     return null
   }
 
   switch (name) {
     case 'bind':
       if (!arg) {
-        recordUnsupportedTemplateFeatures(context, 'v-bind object spread')
+        warnUnsupported(context, 'v-bind object spread', directiveLine)
         return null
       }
       if (arg === 'class' || arg === 'key') {
@@ -427,7 +427,7 @@ export function transformVueTemplateDirective(
 
     case 'on': {
       if (!arg) {
-        recordUnsupportedTemplateFeatures(context, 'v-on object spread')
+        warnUnsupported(context, 'v-on object spread', directiveLine)
         return null
       }
       const source = getDynamicSelectorEvent(context, directive.loc?.start?.offset) ?? directive.exp?.loc?.source
@@ -524,9 +524,13 @@ export function transformVueTemplateDirective(
       return null
 
     default:
-      recordUnsupportedTemplateFeatures(context, `v-${name}`)
+      warnUnsupported(context, `v-${name}`, directiveLine)
       return null
   }
+}
+
+function warnUnsupported(context: TransformContext, capability: string, line?: number): void {
+  recordUnsupportedTemplateFeatures(context, { capability, ...(line !== undefined && { line }) })
 }
 
 function warnModel(result: TemplateTransformResult, directive: VueTemplateDirective, reason: string): null {
