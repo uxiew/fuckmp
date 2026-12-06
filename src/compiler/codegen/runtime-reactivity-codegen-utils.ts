@@ -126,7 +126,7 @@ const reactiveArrayMutators = new Set([
 ]);
 
 function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
-  canProxy = value => value && typeof value === 'object' && !(value instanceof Date)) {
+  canProxy = value => value && typeof value === 'object' && !(value instanceof Date), publishGraphMutation) {
   const proxyCache = new WeakMap();
   const rawValues = new WeakMap();
 
@@ -145,6 +145,10 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     let arrayChanged = false;
     function publish(prop, value) {
       if (!isCurrent() || typeof context?.setData !== 'function') return;
+      if (publishGraphMutation) {
+        publishGraphMutation(target, prop);
+        return;
+      }
       const path = getPath();
       if (!path) return;
       const segments = prop === undefined ? path : [...path, pathSegment(prop)];

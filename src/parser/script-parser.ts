@@ -9,6 +9,7 @@ import { logger } from '@/utils/index.js'
 import type { NodePath } from '@babel/traverse'
 import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
+import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { ComposableCodegenError, lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
@@ -195,6 +196,12 @@ export class ScriptParser {
         },
         FunctionDeclaration: (path) => {
           if (isSetupDeclaration(path)) this.handleFunctionDeclaration(path.node, result)
+        },
+        ClassDeclaration(path) {
+          if (!isSetupDeclaration(path)) return
+          const name = path.node.id?.name
+          throw new NativeFunctionCodegenError(path.node.loc?.start.line,
+            `原生实例不支持顶层类声明${name ? ` ${name}` : ''}；请改用工厂函数`, filename)
         },
         ExportDefaultDeclaration: (path) => {
           this.handleExportDeclaration(path.node, result, 'default')

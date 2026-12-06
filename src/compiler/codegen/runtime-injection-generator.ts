@@ -158,6 +158,26 @@ function releaseSharedSetupState(instance) {
   sharedSetupSubscriptions.delete(instance);
 }
 
+function createSetupData(instance) {
+  const bindings = Object.create(null);
+  return createReactiveDataProxy(bindings, instance, '', undefined, isRefProxyTarget, (target, prop) => {
+    if (target === bindings) {
+      instance.setData({ [prop]: toNativeSetupData(bindings[prop]) });
+      return;
+    }
+    function contains(value, seen) {
+      if (value === target) return true;
+      if (!isRefProxyTarget(value) || seen.has(value)) return false;
+      seen.add(value);
+      return Object.values(value).some(child => contains(child, seen));
+    }
+    const patch = Object.fromEntries(Object.entries(bindings)
+      .filter(([, value]) => contains(value, new WeakSet()))
+      .map(([name, value]) => [name, toNativeSetupData(value)]));
+    if (Object.keys(patch).length) instance.setData(patch);
+  });
+}
+
 function initializeSetupVariables(instance, variables) {
   instance._nextTick ||= nativeNextTick;
   for (const variable of variables || []) {
@@ -168,12 +188,7 @@ function initializeSetupVariables(instance, variables) {
     }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
     if (type === 'writableData') {
-      const state = ref(toNativeSetupData(value), instance, name);
-      Object.defineProperty(instance._fmpWritableSetup ||= Object.create(null), name, {
-        configurable: true,
-        get: () => state.value,
-        set(next) { state.value = next; }
-      });
+      (instance._fmpWritableSetup ||= createSetupData(instance))[name] = toNativeSetupData(value);
       continue;
     }
     if (variable.sharedKey) {

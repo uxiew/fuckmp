@@ -88,6 +88,55 @@ function update() { seen.value = String(step); list.push(step) }
   expect(second.data).toMatchObject({ seen: '', list: [1] })
 })
 
+it('keeps setup object aliases identical and updates their views after in-place mutations', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="alias" @tap="alias">{{ same }} {{ list }} {{ cur }}</button>
+<button id="replace" @tap="replace">{{ fixed.items }}</button>
+</view></template>
+<script setup>
+import { ref } from 'vue'
+let list = [1]
+let cur = null
+const fixed = { items: [3] }
+const same = ref(false)
+function alias() { cur = list; same.value = cur === list; cur.push(2) }
+function replace() {
+  const saved = cur
+  list = [9]
+  saved.push(4)
+  fixed.items.push(5)
+}
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  dispatchWeChatEvent(first, page.wxml, '#alias', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ same: true, list: [1, 2], cur: [1, 2] })
+  dispatchWeChatEvent(first, page.wxml, '#replace', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ list: [9], cur: [1, 2, 4], fixed: { items: [3, 5] } })
+  expect(second.viewData).toMatchObject({ same: false, list: [1], cur: null, fixed: { items: [3] } })
+})
+
+it('reports setup classes before emitted handlers can reference a missing constructor', async () => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="open">Open</button></template>
+<script setup>
+class Box {}
+function open() { return new Box() }
+</script>`
+  })
+  expect(result.errors.map(error => error.message)).toEqual([
+    expect.stringMatching(/pages\/index\.vue:3: .*顶层类声明 Box.*工厂函数/)
+  ])
+})
+
 it('links a Symbol injection of readonly ref without emitting a bare consumer binding', async () => {
   const { output, result } = await createTempProject({
     'count-key.ts': "export const countKey = Symbol('count')",
