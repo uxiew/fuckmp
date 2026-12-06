@@ -43,8 +43,10 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
         const value = readStaticScriptValue(init)
         if (binding?.kind === 'const' && binding.constant && value !== undefined) {
           staticBindings.add(binding)
-        } else if ((binding?.kind === 'let' || binding?.kind === 'var') && (!init || value !== undefined) &&
-          binding.constantViolations.some(write => write.getFunctionParent())) {
+        } else if ((binding?.kind === 'let' || binding?.kind === 'var') &&
+          (!init || value !== undefined || (t.isIdentifier(init, { name: 'undefined' }) && !path.scope.getBinding('undefined'))) &&
+          (binding.constantViolations.some(write => write.getFunctionParent()) ||
+            (binding.constant && binding.referencePaths.some(isInstanceExpression)))) {
           writableBindings.add(binding)
           writableSetup.add(id.name)
         }

@@ -52,3 +52,13 @@ export function isInjectRefDefault(path: NodePath<t.CallExpression>): boolean {
     getVueCallName(parent.node, parent.scope) === 'inject' && parent.parentPath.isVariableDeclarator() &&
     t.isIdentifier(parent.parentPath.node.id) && isSetupDeclaration(parent.parentPath.parentPath)
 }
+
+export function isInlineInjectFactory(path: NodePath<t.CallExpression>): boolean {
+  const fn = path.getFunctionParent()
+  if (!fn?.isFunctionExpression() && !fn?.isArrowFunctionExpression()) return false
+  const call = fn.parentPath
+  return call.isCallExpression() && call.node.arguments[1] === fn.node &&
+    t.isBooleanLiteral(call.node.arguments[2], { value: true }) &&
+    getVueCallName(call.node, call.scope) === 'inject' && call.parentPath.isVariableDeclarator() &&
+    t.isIdentifier(call.parentPath.node.id) && isSetupDeclaration(call.parentPath.parentPath)
+}

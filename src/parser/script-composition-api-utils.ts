@@ -9,7 +9,7 @@
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
-import { getVueCallName, isInjectRefDefault, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
+import { getVueCallName, isInjectRefDefault, isInlineInjectFactory, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
 export interface CompositionApiWarning {
@@ -103,6 +103,19 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
     CallExpression(path) {
       const apiName = getVueCallName(path.node, path.scope)
       if (!apiName) return
+      if ((apiName === 'ref' || apiName === 'shallowRef') && isInlineInjectFactory(path)) {
+        const [value = t.unaryExpression('void', t.numericLiteral(0))] = path.node.arguments
+        if (path.node.arguments.length <= 1 && t.isExpression(value)) {
+          path.replaceWith(t.objectExpression([
+            t.objectProperty(t.identifier('_isRef'), t.booleanLiteral(true)),
+            t.objectProperty(t.identifier('value'), value)
+          ]))
+        } else {
+          warnings.push({ api: apiName, message: '注入默认值工厂中的该调用形式不受支持，已改为 undefined', line: path.node.loc?.start.line })
+          path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
+        }
+        return
+      }
 
       if (apiName in UNSUPPORTED_COMPOSITION_APIS) {
         if (apiName === 'useAttrs' && staticAttrs?.has(path.node)) return

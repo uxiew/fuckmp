@@ -59,6 +59,35 @@ function increment() { source.value++ }
   expect(fresh.data.record).toBe('0;')
 })
 
+it('reads unreassigned setup let and var bindings and publishes in-place mutations', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="update">{{ seen }} {{ list }}</button></template>
+<script setup>
+import { ref } from 'vue'
+let step = 2
+var list = [1]
+const seen = ref('')
+function update() { seen.value = String(step); list.push(step) }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  expect(page.wxml).toContain('{{seen}} {{list}}')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  setData.mockClear()
+  dispatchWeChatEvent(first, page.wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(setData).toHaveBeenCalledWith(expect.objectContaining({ list: [1, 2] }), expect.any(Function))
+  expect(first.viewData).toMatchObject({ seen: '2', list: [1, 2] })
+  expect(second.data).toMatchObject({ seen: '', list: [1] })
+})
+
 it('links a Symbol injection of readonly ref without emitting a bare consumer binding', async () => {
   const { output, result } = await createTempProject({
     'count-key.ts': "export const countKey = Symbol('count')",
@@ -123,6 +152,40 @@ function mutate() { count.value++; seen.value = count.value }
   expect(instance.data.count).toBe(-1)
   dispatchWeChatEvent(instance, child.wxml, 'button', 'tap')
   expect(instance.data).toMatchObject({ count: -1, seen: -1 })
+})
+
+it('runs inline ref injection defaults on attach and diagnoses unsupported readonly reactive objects', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><Injected /></template>
+<script setup>
+import { provide, reactive, readonly } from 'vue'
+import Injected from '../components/Injected.vue'
+const state = reactive({ n: 7 })
+provide('state', readonly(state))
+</script>`,
+    'components/Injected.vue': `<template><button @tap="read">{{ count }} {{ fallback }} {{ seen }}</button></template>
+<script setup>
+import { inject, ref as makeRef, shallowRef } from 'vue'
+const count = inject('state', () => makeRef(3), true)
+let key = Symbol('dynamic')
+const fallback = inject(key, function () { return shallowRef(4) }, true)
+const seen = makeRef(0)
+function read() { seen.value = count.value + fallback.value }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toContainEqual(expect.objectContaining({
+    file: expect.stringMatching(/pages\/index\.vue$/), line: 6,
+    message: expect.stringMatching(/无法保留.*只读代理.*computed/)
+  }))
+  const parent = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  expect(parent.wxml).not.toContain('fmp-inject=')
+  const child = await loadWeChatRegistration(output, 'components/Injected', 'Component')
+  const instance = createWeChatInstance(child.options)
+  runWeChatLifecycle(instance, 'attached')
+  expect(instance.data).toMatchObject({ count: 3, fallback: 4 })
+  dispatchWeChatEvent(instance, child.wxml, 'button', 'tap')
+  expect(instance.data.seen).toBe(7)
 })
 
 it('dispatches the payload to the Vue listener and combines an update listener with its model', async () => {

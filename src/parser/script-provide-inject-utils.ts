@@ -96,6 +96,12 @@ export function extractNativeProvideInject(
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
           } else if (t.isIdentifier(readonlySource) && refNames.has(readonlySource.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.name })
+          } else if (t.isIdentifier(readonlySource) && reactiveNames.has(readonlySource.name)) {
+            warnings.push({
+              api: 'provide',
+              line: callPath.node.loc?.start.line,
+              message: '原生注入数据包无法保留 readonly(reactive(...)) 的只读代理，已省略；请用 computed(() => state.field) 提供所需字段'
+            })
           } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
           } else if (t.isObjectExpression(value)) {
