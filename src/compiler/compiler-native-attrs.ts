@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path'
 import type { CompileResult, TransformContext } from '@/types/index.js'
 import type { PathResolver } from '@/utils/index.js'
 import { logger } from '@/utils/index.js'
-import { ATTR_CLASS, ATTR_STYLE, encodeNativeAttrName, nativeAttrProperty } from '@/utils/native-attrs.js'
+import { ATTR_CLASS, ATTR_STYLE, encodeNativeAttrName, isReadableNativeAttr, nativeAttrProperty, nonFallthroughAttr } from '@/utils/native-attrs.js'
 import { kebabCase } from '@/generator/shared-generator-utils.js'
 import type { TemplateTransformResult } from '@/transformer/template-transformer.js'
 import { bindWxmlLiteral, finalizeWxmlLiterals, renderWxmlString } from '@/transformer/wxml-literals.js'
@@ -28,7 +28,6 @@ interface Unit {
 }
 
 const eventBinding = /^(capture-)?(bind|catch):?([\w:-]+)$/
-const nonFallthrough = /^(?:wx:|fmp-|data-v-|data-arg\d+$|data-fmp-(?:args|model-i\d+)$|slot$|key$|is$)/
 const leafless = new Set(['block', 'template', 'slot', 'import', 'include'])
 
 export function refreshNativeAttrs(
@@ -39,7 +38,11 @@ export function refreshNativeAttrs(
   singleFile?: string
 ): boolean {
   const units = new Map<string, Unit>()
+  const boxedAttrs = new Set<string>()
   for (const [file, record] of [...pages, ...components]) {
+    for (const name of record.context.nativeAttrs?.keys ?? []) {
+      if (!isReadableNativeAttr(name)) boxedAttrs.add(name)
+    }
     const refs = new Set(record.template?.nativeTemplateRefs?.filter(ref => ref.component).map(ref => ref.selector.slice(1)))
     const { sites, root } = scanSites(record.renderedWxml?.content ?? '', refs)
     units.set(file, { file, record, sites, ...(root && { root }), attrs: new Set(), events: new Set(), children: new Map() })
@@ -70,8 +73,8 @@ export function refreshNativeAttrs(
           attrs.push(...unit.attrs, ...Array.from(unit.events, event => 'bind:' + event))
         }
         for (const attr of attrs) {
-          if (nonFallthrough.test(attr)) continue
-          const event = eventBinding.exec(attr)?.[3]
+          if (nonFallthroughAttr.test(attr)) continue
+          const event = findEventBinding(attr, boxedAttrs)?.[3]
           if (event ? !inherits(target) || declaredEvent(target, event) : !acceptsAttr(target, attr)) continue
           const values = event ? target.events : target.attrs
           const name = event ?? attr
@@ -94,13 +97,15 @@ export function refreshNativeAttrs(
       for (const name of new Set([...unit.attrs, ...context.nativeAttrs?.keys ?? []])) {
         if (name === 'class' && inherits(unit)) options.externalClasses.push(ATTR_CLASS)
         if (name !== 'class' || context.nativeAttrs?.keys.has(name)) {
-          options.props[nativeAttrProperty(name)] = name === 'style' || name === 'class'
-            ? { type: String, default: '' } : { type: null, default: null }
+          options.props[nativeAttrProperty(name)] = boxedAttrs.has(name) ? { type: Object, default: {} }
+            : name === 'style' || name === 'class' ? { type: String, default: '' } : { type: null, default: null }
         }
       }
     }
     if (renderedWxml) {
-      unit.record.fallthroughWxml = renderUnit(unit, report)
+      const wxml = renderUnit(unit, boxedAttrs, report)
+      if (singleFile && singleFile !== unit.file && wxml !== unit.record.fallthroughWxml) regenerateOthers = true
+      unit.record.fallthroughWxml = wxml
     }
     if (singleFile && singleFile !== unit.file &&
       JSON.stringify(previous) !== JSON.stringify(context.nativeFallthrough)) regenerateOthers = true
@@ -136,7 +141,11 @@ function forwardedEvent(event: string): string {
   return 'fmpattrs' + encodeNativeAttrName(event)
 }
 
-function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): string {
+function findEventBinding(name: string, boxedAttrs: ReadonlySet<string>): RegExpExecArray | null {
+  return boxedAttrs.has(name) ? null : eventBinding.exec(name)
+}
+
+function renderUnit(unit: Unit, boxedAttrs: ReadonlySet<string>, report: (unit: Unit, detail: string) => void): string {
   const { record, root } = unit
   const base = record.renderedWxml?.content ?? ''
   const result: TemplateTransformResult = { wxml: '', components: new Set(), eventHandlers: new Map() }
@@ -145,7 +154,7 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
   for (let i = 2; modules.has(module); i++) module = 'fmpAttrs' + i
   modules.add(module)
   const context = { ...record.context, templateWxsModules: modules }
-  const helper = new Set<'scalar' | 'prefer'>()
+  const helper = new Set<'scalar' | 'prefer' | 'box' | 'preferDefined'>()
   const string = (value: string) => renderWxmlString(value, result, context)
   const expression = (value: string) => {
     const parts = value.split(/(\{\{[\s\S]*?}})/).filter(Boolean)
@@ -166,18 +175,27 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
     if (isRoot) {
       for (const name of unit.attrs) {
         const existing = attrs.get(name) ?? ''
-        const prop = nativeAttrProperty(name)
+        let prop = nativeAttrProperty(name)
+        const boxed = boxedAttrs.has(name)
+        if (boxed) {
+          prop += '.value'
+          if (!target) {
+            helper.add('scalar')
+            prop = `${module}.scalar(${prop})`
+          }
+        }
         if (name === 'class') {
           attrs.set(name, [existing, ATTR_CLASS].filter(Boolean).join(' '))
         } else if (name === 'style') {
           attrs.set(name, existing ? existing + (existing.endsWith(';') ? '' : ';') + bind(prop) : bind(prop))
         } else if (attrs.has(name)) {
-          helper.add('prefer')
-          attrs.set(name, bind(`${module}.prefer(${prop}, ${expression(existing)})`))
+          const preference = boxed && target ? 'preferDefined' : 'prefer'
+          helper.add(preference)
+          attrs.set(name, bind(`${module}.${preference}(${prop}, ${expression(existing)})`))
         } else attrs.set(name, bind(prop))
       }
       for (const event of unit.events) {
-        const name = [...attrs.keys()].find(key => eventBinding.exec(key)?.[3] === event) ?? 'bind:' + event
+        const name = [...attrs.keys()].find(key => findEventBinding(key, boxedAttrs)?.[3] === event) ?? 'bind:' + event
         const own = attrs.get(name)
         const method = '_fmpAttrsEvent_' + encodeNativeAttrName(event)
         const detail = target ? 'event.detail' : 'event'
@@ -190,8 +208,8 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
     }
     if (target) {
       for (const [name, value] of [...attrs]) {
-        if (nonFallthrough.test(name)) continue
-        const binding = eventBinding.exec(name)
+        if (nonFallthroughAttr.test(name)) continue
+        const binding = findEventBinding(name, boxedAttrs)
         const event = binding?.[3]
         if (event) {
           const declared = declaredEvent(target, event)
@@ -234,7 +252,10 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
         if (name === 'class' && inherits(target)) attrs.set(ATTR_CLASS, value)
         if (name === 'class' && !target.record.context.nativeAttrs?.keys.has(name)) continue
         let next = value ?? bind('true')
-        if (name !== 'style' && name !== 'class' && next.includes('{{')) {
+        if (boxedAttrs.has(name)) {
+          helper.add('box')
+          next = bind(`${module}.box(${expression(value ?? '')})`)
+        } else if (name !== 'style' && name !== 'class' && next.includes('{{')) {
           helper.add('scalar')
           next = bind(`${module}.scalar(${expression(next)})`)
         } else if (!next.includes('{{') && /[&<>]/.test(next)) {
@@ -254,7 +275,9 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
   if (helper.size) {
     const scalar = helper.has('scalar') ? "function scalar(value) { var kind = typeof value; return kind === 'string' || kind === 'number' || kind === 'boolean' ? value : null; }\n" : ''
     const prefer = helper.has('prefer') ? "function prefer(value, own) { return value === null || value === undefined ? own : value; }\n" : ''
-    wxml = `<wxs module="${module}">\n${scalar}${prefer}module.exports = { ${[...helper].map(key => `${key}: ${key}`).join(', ')} };\n</wxs>\n` + wxml
+    const box = helper.has('box') ? "function box(value) { return { value: value }; }\n" : ''
+    const preferDefined = helper.has('preferDefined') ? "function preferDefined(value, own) { return value === undefined ? own : value; }\n" : ''
+    wxml = `<wxs module="${module}">\n${scalar}${prefer}${box}${preferDefined}module.exports = { ${[...helper].map(key => `${key}: ${key}`).join(', ')} };\n</wxs>\n` + wxml
   }
   return patches.length ? finalizeWxmlLiterals(wxml, result, context) : wxml
 }

@@ -1,6 +1,8 @@
 import { mkdtemp, readFile, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { runInNewContext } from 'node:vm'
+import { parse } from 'node-html-parser'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/index.js'
 import { writeFile } from '@/utils/index.js'
@@ -38,6 +40,64 @@ async function compileProject(files: Record<string, string>) {
 }
 
 describe('DX 扫描修复回归测试', () => {
+  it('执行生成的组件代码，模板能读取并计算父组件传入的任意静态非 prop 属性', async () => {
+    const { output, result } = await compileProject({
+      'app.json': JSON.stringify({ pages: ['pages/index/index'] }),
+      'components/AttrProbe.vue': `<template>
+  <text>{{ $attrs.n + 1 }}|{{ $attrs['custom-value'].count }}|{{ $attrs.label === undefined }}|{{ $attrs.missing === undefined }}|{{ $attrs.explicit === null }}|{{ $attrs.bare === '' }}</text>
+  <view />
+</template>
+<script setup>
+defineOptions({ inheritAttrs: false })
+defineProps({ label: String })
+</script>`,
+      'components/AttrWrapper.vue': `<template><AttrProbe :explicit="0" /></template>
+<script setup>import AttrProbe from './AttrProbe.vue'</script>`,
+      'pages/index/index.vue': `<template>
+  <AttrWrapper :n="n" :custom-value="payload" label="declared" :explicit="null" bare />
+</template>
+<script setup>
+import AttrWrapper from '../../components/AttrWrapper.vue'
+const n = 41
+const payload = { count: 7 }
+</script>`
+    })
+
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const page = await loadWeChatRegistration(output, 'pages/index/index', 'Page')
+    const wrapper = await loadWeChatRegistration(output, 'components/AttrWrapper', 'Component')
+    const child = await loadWeChatRegistration(output, 'components/AttrProbe', 'Component')
+    const parent = createWeChatInstance(page.options)
+    runWeChatLifecycle(parent, 'onLoad')
+    await flushWeChatWatchers()
+
+    function bindings(wxml: string, tag: string, data: Record<string, unknown>) {
+      const scope = { ...data }
+      for (const [, name, body] of wxml.matchAll(/<wxs module="([^"]+)">([\s\S]*?)<\/wxs>/g)) {
+        scope[name!] = runInNewContext(`(function(module) { ${body}; return module.exports })({})`)
+      }
+      return Object.fromEntries(Object.entries(parse(wxml).querySelector(tag)!.attributes)
+        .map(([name, value]) => {
+          const expression = /^\{\{([\s\S]*)\}\}$/.exec(value)
+          return [name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()),
+            expression ? runInNewContext(expression[1]!, scope) : value]
+        }))
+    }
+    const middle = createWeChatInstance(wrapper.options, bindings(page.wxml, 'attr-wrapper', parent.viewData))
+    runWeChatLifecycle(middle, 'attached')
+    await flushWeChatWatchers()
+    const incoming = bindings(wrapper.wxml, 'attr-probe', middle.viewData)
+    expect(incoming.label).toBe('declared')
+    for (const name of Object.keys(incoming)) expect(child.options.properties).toHaveProperty(name)
+    const instance = createWeChatInstance(child.options, incoming)
+    runWeChatLifecycle(instance, 'attached')
+    await flushWeChatWatchers()
+    const text = parse(child.wxml).querySelector('text')!.text
+    expect(text.replace(/\{\{([^{}]*)\}\}/g, (_, expression: string) => String(runInNewContext(expression, instance.viewData))))
+      .toBe('42|7|true|true|true|true')
+  })
+
   it('支持组件模板直接读取 $attrs 与 $slots 并在运行时拿到父组件透传值', async () => {
     const { output, result } = await compileProject({
       'app.json': JSON.stringify({ pages: ['pages/index/index'] }),
@@ -106,7 +166,7 @@ import SlotAttrs from '../../components/SlotAttrs.vue'
   })
 
   it('无法原生等价的 $attrs / $slots 模板写法给出带文件与行号的编译期诊断', async () => {
-    const { input, result } = await compileProject({
+    const { input, output, result } = await compileProject({
       'app.json': JSON.stringify({ pages: ['pages/index/index'] }),
       'components/BadSlotAttrs.vue': `<template>
   <view>
@@ -115,6 +175,9 @@ import SlotAttrs from '../../components/SlotAttrs.vue'
     <text>{{ $slots.default() }}</text>
     <text>{{ $slots[dynSlot] }}</text>
   </view>
+  <view v-bind="$attrs" />
+  <text>{{ $attrs[dynKey] + 1 }}</text>
+  <text>{{ $attrs.n ?? 1 }}</text>
 </template>
 <script setup>
 const dynKey = 'title'
@@ -148,6 +211,16 @@ import BadSlotAttrs from '../../components/BadSlotAttrs.vue'
     expect(result.warnings).toContainEqual(expect.objectContaining({
       file: childFile, line: 6, message: expect.stringContaining('$slots')
     }))
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: childFile, line: 8, message: expect.stringContaining('v-bind object spread')
+    }))
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: childFile, line: 9, message: expect.stringContaining('$attrs')
+    }))
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      file: childFile, line: 10, message: expect.stringContaining('non-native WXML expression')
+    }))
+    expect(await readFile(join(output, 'components/BadSlotAttrs.wxml'), 'utf8')).not.toContain('null + 1')
     expect(result.warnings).toContainEqual(expect.objectContaining({
       file: pageFile, line: 3, message: expect.stringContaining('$attrs')
     }))

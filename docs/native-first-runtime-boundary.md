@@ -165,6 +165,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 - class 顺序为根自身的静态 class、动态 class、调用方 class；使用微信原生 `externalClasses` 跨组件边界。style 顺序同样先根后调用方，以 CSS 层叠为准。动态 style 数组中的同名属性后写覆盖；对象键支持 camelCase，非零长度数值补 `px`，无单位属性和 CSS 自定义属性不补单位。
 - 未声明的监听器经根转发；同一事件先运行根自己的处理器，再向父级转发一次。组件使用处的 `.capture` / `.stop` 只能作用于转发事件，不能控制内部原生事件，会给出警告。
 - `defineOptions({ inheritAttrs: false })` 禁用隐式下传。组件内 `const attrs = useAttrs()` 支持静态读取 `class`、`style`、`id`、`title`、`role`、`aria-*` 和 `data-*`，不提供可枚举的对象、动态键或监听器。多根、运行时组件及外部原生组件不走静态 SFC 根透传。
+- 模板可用 `$attrs.n` 或 `$attrs['custom-key']` 读取父组件传入的静态非 prop 属性；即使组件有多个根或关闭了隐式下传，也可以读取。动态键、整对象（包括 `v-bind="$attrs"`）、监听器和原生保留键会在源码位置报告降级；需要这类映射时请改用显式 prop 或事件。
 
 ### `useId`
 

@@ -1,6 +1,7 @@
 import { parseExpression } from '@babel/parser'
 import { VISITOR_KEYS, type Node } from '@babel/types'
 import type { TransformContext } from '@/types/index.js'
+import { nativeAttrProperty } from '@/utils/native-attrs.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/unsupported-template-utils.js'
 
 const WXML_NODES = new Set([
@@ -12,12 +13,15 @@ const WXML_NODES = new Set([
 
 export function validateWxmlExpression(expression: string, context?: TransformContext, line?: number): string {
   if (!context || !expression.trim()) return expression
+  let containsNativeAttr = false
   try {
     const ast = parseExpression(expression)
     if (isWxmlExpression(ast, context.templateWxsModules)) return expression
     if (line !== undefined) {
       const modules = new Set<string>()
+      const nativeAttrs = new Set(Array.from(context.nativeAttrs?.keys ?? [], nativeAttrProperty))
       visitWxmlExpression(ast, node => {
+        if (node.type === 'Identifier' && nativeAttrs.has(node.name)) containsNativeAttr = true
         if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression' || node.callee.object.type !== 'Identifier') return
         const name = node.callee.object.name
         if (name !== 'wxsH' && !context.templateWxsModules?.has(name) && !context.setupInitializers?.has(name) &&
@@ -35,7 +39,8 @@ export function validateWxmlExpression(expression: string, context?: TransformCo
   } catch {
     // Invalid JavaScript cannot be emitted as a native expression.
   }
-  recordUnsupportedTemplateFeatures(context, 'non-native WXML expression')
+  const capability = 'non-native WXML expression'
+  recordUnsupportedTemplateFeatures(context, containsNativeAttr && line !== undefined ? { capability, line } : capability)
   return 'null'
 }
 

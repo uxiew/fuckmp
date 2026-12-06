@@ -1,7 +1,7 @@
 import { parseExpression } from '@babel/parser'
 import * as t from '@babel/types'
 import { recordUnsupportedTemplateFeatures, traverseAST } from '@/utils/index.js'
-import { isReadableNativeAttr, nativeAttrProperty } from '@/utils/native-attrs.js'
+import { isReadableNativeAttr, isReadableTemplateAttr, nativeAttrProperty } from '@/utils/native-attrs.js'
 import { readAttrsMember } from '@/parser/script-native-attrs.js'
 import { slotPresenceKey, slotPresenceProperty } from './vue-template-slot-fallback.js'
 import type { TransformContext } from '@/types/index.js'
@@ -20,6 +20,7 @@ export function applyNativeAttrsToTemplate(source: string, context?: TransformCo
     return source
   }
   const edits: Array<{ start: number; end: number; replacement: string }> = []
+  let unsupportedAttrs = false
   traverseAST(t.file(t.program([t.expressionStatement(expression)])), {
     ReferencedIdentifier(path) {
       const name = path.node.name
@@ -30,21 +31,21 @@ export function applyNativeAttrsToTemplate(source: string, context?: TransformCo
         const parent = path.parentPath
         const member = (parent.isMemberExpression() || parent.isOptionalMemberExpression()) && parent.node.object === path.node
           ? parent.node : undefined
-        const key = member ? readAttrsMember(member) : undefined
+        const key = member?.computed && t.isNumericLiteral(member.property)
+          ? String(member.property.value) : member ? readAttrsMember(member) : undefined
         const { start, end } = member ?? path.node
         if (start == null || end == null) return
-        if (!context.isPage && key && isReadableNativeAttr(key)) {
+        if (!context.isPage && key && isReadableTemplateAttr(key)) {
           const target = context.nativeAttrs ??= { bindings: new Set(), keys: new Set() }
           target.keys.add(key)
-          edits.push({ start, end, replacement: nativeAttrProperty(key) })
+          edits.push({ start, end, replacement: nativeAttrProperty(key) + (isReadableNativeAttr(key) ? '' : '.value') })
         } else {
-          const capability = isDollarAttrs && context.isPage
-            ? '$attrs 仅在组件中可用，页面没有父组件透传属性'
-            : isDollarAttrs
-              ? '$attrs 仅支持静态 class/style/id/title/role/aria-*/data-* 读取，不能透传 attrs 对象或动态键'
-              : 'useAttrs 仅支持静态 class/style/id/title/role/aria-*/data-* 读取，不能透传 attrs 对象或动态键'
+          const api = isDollarAttrs ? '$attrs' : 'useAttrs'
+          const capability = context.isPage
+            ? `${api} 仅在组件中可用，页面没有父组件透传属性`
+            : `${api} 仅支持静态非 prop 属性读取，不支持 attrs 对象、动态键、监听器或原生保留键；可改用显式 prop 或事件`
           recordUnsupportedTemplateFeatures(context, { capability, ...(line !== undefined && { line }) })
-          edits.push({ start, end, replacement: 'null' })
+          unsupportedAttrs = true
         }
         return
       }
@@ -73,6 +74,7 @@ export function applyNativeAttrsToTemplate(source: string, context?: TransformCo
       }
     }
   })
+  if (unsupportedAttrs) return 'null'
   const nonOverlapping: typeof edits = []
   let lastEnd = -1
   for (const edit of edits.sort((a, b) => a.start - b.start || b.end - a.end)) {
