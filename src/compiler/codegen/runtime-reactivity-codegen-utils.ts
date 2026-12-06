@@ -304,6 +304,7 @@ function computed(getter, context, name) {
   let _value;
   let _dirty = true;
   let _computing = false; // 防止循环计算
+  nativeDataBatches.get(context)?.setupSources.set(key, () => _value);
 
   const target = {
     _isComputed: true,

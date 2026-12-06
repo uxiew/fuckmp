@@ -227,7 +227,7 @@ function initializeSetupVariables(instance, variables) {
       const createReactive = variable.shallowReactive ? shallowReactive : reactive;
       instance[name] = createReactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
     } else if (rawObjects.has(value)) {
-      nativeDataBatches.get(instance)?.rawBindings.set(name, value);
+      nativeDataBatches.get(instance)?.setupSources.set(name, () => value);
       Object.defineProperty(instance, name, {
         configurable: true, enumerable: true,
         get: () => {
@@ -237,6 +237,9 @@ function initializeSetupVariables(instance, variables) {
       });
     } else {
       instance[name] = value;
+      if (type === 'data' && value && typeof value === 'object') {
+        nativeDataBatches.get(instance)?.setupSources.set(name, () => instance[name]);
+      }
     }
   }
 }

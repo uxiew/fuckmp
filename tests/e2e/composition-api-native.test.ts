@@ -1473,7 +1473,8 @@ function replace() { state.inner = markRaw({ n: 2 }) }
     expect(first.viewData).toMatchObject({ state: { inner: { n: 0 } }, leafHits: 0, deepHits: 0, rawHits: 0 })
     dispatchWeChatEvent(first, wxml, '#other', 'tap')
     await flushWeChatWatchers()
-    expect(first.viewData).toMatchObject({ state: { inner: { n: 0 } }, other: 1, leafHits: 0, deepHits: 0, rawHits: 0 })
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({ state: { inner: { n: 1 } }, other: 1, leafHits: 0, deepHits: 0, rawHits: 0 })
     dispatchWeChatEvent(first, wxml, '#replace', 'tap')
     await flushWeChatWatchers()
     expect(first.viewData).toMatchObject({ state: { inner: { n: 2 } }, leafHits: 1, deepHits: 1, rawHits: 0 })
@@ -1481,22 +1482,29 @@ function replace() { state.inner = markRaw({ n: 2 }) }
     expect(second.viewData).toMatchObject({ state: { inner: { n: 0 } }, other: 0, leafHits: 0, deepHits: 0 })
   })
 
-  it('includes current markRaw values in published bindings and their direct raw aliases', async () => {
+  it('publishes current markRaw values for all bindings and aliases in one native patch', async () => {
     const { result, output } = await createTempProject({
       'pages/index.vue': `<template><view>
 <button id="raw" @tap="mutateRaw">{{ state.raw.n }}|{{ big.n }}|{{ holder[0].n }}</button>
 <button id="state" @tap="publishState">{{ state.list.length }}|{{ boxed.raw.n }}</button>
 <button id="holder" @tap="publishHolder">{{ holder.length }}</button>
+<button id="unrelated" @tap="mutateAndPublish">{{ k }}|{{ alias.raw.n }}|{{ derived.n }}</button>
+<button id="alias" @tap="publishAlias">{{ state.alias.n }}</button>
 </view></template>
 <script setup>
-import { markRaw, reactive, ref } from 'vue'
-const state = reactive({ raw: markRaw({ n: 0 }), list: [] })
-const boxed = ref({ raw: markRaw({ n: 0 }), list: [] })
+import { computed, markRaw, reactive, ref } from 'vue'
 const big = markRaw({ n: 0 })
+const state = reactive({ raw: markRaw({ n: 0 }), alias: big, list: [] })
+const boxed = ref({ raw: markRaw({ n: 0 }), list: [] })
 let holder = [big]
+const alias = { raw: big }
+const derived = computed(() => state.alias)
+const k = ref(0)
 function mutateRaw() { state.raw.n++; boxed.value.raw.n++; big.n++ }
 function publishState() { state.list.push(1); boxed.value.list.push(1) }
 function publishHolder() { holder.push({ n: 2 }) }
+function mutateAndPublish() { state.raw.n++; k.value++ }
+function publishAlias() { big.n++; k.value++ }
 </script>`
     })
     expect(result.errors).toEqual([])
@@ -1514,13 +1522,15 @@ function publishHolder() { holder.push({ n: 2 }) }
     await flushWeChatWatchers()
     expect(setData).not.toHaveBeenCalled()
     expect(first.viewData).toMatchObject({
-      state: { raw: { n: 0 } }, boxed: { raw: { n: 0 } }, big: { n: 0 }, holder: [{ n: 0 }]
+      state: { raw: { n: 0 }, alias: { n: 0 } }, boxed: { raw: { n: 0 } },
+      big: { n: 0 }, holder: [{ n: 0 }], alias: { raw: { n: 0 } }, derived: { n: 0 }
     })
     dispatchWeChatEvent(first, page.wxml, '#state', 'tap')
     await flushWeChatWatchers()
     expect(setData).toHaveBeenCalledTimes(1)
     expect(first.viewData).toMatchObject({
-      state: { raw: { n: 1 }, list: [1] }, boxed: { raw: { n: 1 }, list: [1] }, big: { n: 0 }
+      state: { raw: { n: 1 }, alias: { n: 1 }, list: [1] }, boxed: { raw: { n: 1 }, list: [1] }, big: { n: 1 },
+      holder: [{ n: 1 }], alias: { raw: { n: 1 } }, derived: { n: 1 }
     })
     setData.mockClear()
 
@@ -1528,8 +1538,25 @@ function publishHolder() { holder.push({ n: 2 }) }
     await flushWeChatWatchers()
     expect(setData).toHaveBeenCalledTimes(1)
     expect(first.viewData).toMatchObject({ big: { n: 1 }, holder: [{ n: 1 }, { n: 2 }] })
+
+    setData.mockClear()
+    dispatchWeChatEvent(first, page.wxml, '#unrelated', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({ k: 1, state: { raw: { n: 2 } } })
+
+    setData.mockClear()
+    dispatchWeChatEvent(first, page.wxml, '#alias', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({
+      k: 2, state: { alias: { n: 2 } }, big: { n: 2 }, holder: [{ n: 2 }, { n: 2 }],
+      alias: { raw: { n: 2 } }, derived: { n: 2 }
+    })
+
     expect(second.viewData).toMatchObject({
-      state: { raw: { n: 0 }, list: [] }, boxed: { raw: { n: 0 }, list: [] }, big: { n: 0 }, holder: [{ n: 0 }]
+      k: 0, state: { raw: { n: 0 }, list: [] }, boxed: { raw: { n: 0 }, list: [] },
+      big: { n: 0 }, holder: [{ n: 0 }], alias: { raw: { n: 0 } }, derived: { n: 0 }
     })
   })
 
