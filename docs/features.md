@@ -38,6 +38,8 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `defineExpose`、`defineOptions`、`defineSlots` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。脚本中读取 `defineSlots` 返回值会在构建时报错。 |
 | 普通模板 ref、`useTemplateRef` | 静态引用返回微信原生组件或 SelectorQuery 句柄；不提供 Vue 公开实例或 DOM。 |
 
+每个独立分包各带一份运行时；composable 的跨页共享状态在独立分包与主包之间不共享。
+
 ## 组件、插槽与依赖注入
 
 - **项目组件**：导入本地 `.vue` 并在模板中引用，编译器默认保留原生组件边界并生成 `usingComponents`。本地 SFC 可通过 `<template fmp-mode="inline">` 显式启用调用点内联，独立 SFC 仍作为编译入口输出。

@@ -198,6 +198,38 @@ export const helper2 = (n: number) => n * 2`,
   expect(log).toMatch(/pages\/index\.vue:3: .*不能转出或加载 Vue 组件.*components\/index\.ts:1.*请直接导入 \.vue 组件/)
 })
 
+it.each([false, true])('merges subPackages when subpackages has entries: %s', async hasLowercaseEntries => {
+  const ordinary = { root: 'ordinary', pages: ['pages/plain'] }
+  const subpackages = hasLowercaseEntries ? [ordinary] : []
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': '<template><view>Offline</view></template>',
+    ...(hasLowercaseEntries && { 'ordinary/pages/plain.vue': '<template><view>Ordinary</view></template>' })
+  }, { subpackages, subPackages: [independent] })
+  expect(status, log).toBe(0)
+  const manifest = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'))
+  expect(manifest.pages).toEqual(['pages/index'])
+  expect(manifest.subpackages).toEqual([...subpackages, independent])
+  expect(manifest).not.toHaveProperty('subPackages')
+  expect(await readFile(join(output, 'feature/offline/pages/entry.js'), 'utf8')).toContain("require('../runtime-injection.js')")
+})
+
+it('rejects conflicting declarations of the same normalized root across both keys', async () => {
+  const { status, log } = await build({}, {
+    subpackages: [independent],
+    subPackages: [{ ...independent, root: './feature/offline/', independent: false }]
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('分包 root "feature/offline" 在 subpackages 和 subPackages 中的配置冲突')
+})
+
+it('deduplicates identical declarations across both keys', async () => {
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': '<template><view>Offline</view></template>'
+  }, { subpackages: [independent], subPackages: [{ ...independent, root: './feature/offline/' }] })
+  expect(status, log).toBe(0)
+  expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).subpackages).toEqual([independent])
+})
+
 it('diagnoses an independent page using a native component outside its package at the tag', async () => {
   const { status, log } = await build({
     'feature/offline/pages/entry.vue': `<template>
@@ -219,6 +251,23 @@ it('shows the registered global component path instead of the tag-derived path',
   }, { subpackages: [{ ...independent, root: 'feature/offline/' }], usingComponents: { 'g-out': '/components/Out' } })
   expect(status, log).toBe(1)
   expect(log).toContain('entry.vue:2: 独立分包 feature/offline 不能引用包外组件 <g-out> (/components/Out)')
+})
+
+it('keeps inherited global registrations only in app.json for main and ordinary pages', async () => {
+  const usingComponents = { 'g-out': '/components/Out' }
+  const page = '<template><g-out /></template>'
+  const { output, status, log } = await build({
+    'pages/index.vue': page,
+    'ordinary/pages/plain.vue': page,
+    'components/Out.vue': '<template><view>shared</view></template>'
+  }, { subpackages: [{ root: 'ordinary', pages: ['pages/plain'] }], usingComponents })
+  expect(status, log).toBe(0)
+  expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).usingComponents).toEqual(usingComponents)
+  for (const route of ['pages/index', 'ordinary/pages/plain']) {
+    const config = JSON.parse(await readFile(join(output, route + '.json'), 'utf8'))
+    expect(config.usingComponents ?? {}).not.toHaveProperty('g-out')
+    expect(await readFile(join(output, route + '.wxml'), 'utf8')).toContain('<g-out')
+  }
 })
 
 it('suggests using a normal package or copying sources for npm native components', async () => {

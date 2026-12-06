@@ -2,6 +2,7 @@
  * 配置生成器纯工具函数。
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import type { UserConfig } from '@/config/user-config.js'
 import type { AppConfig, ComponentConfig, PageConfig, TabBarItem, WindowConfig } from '@/types/index.js'
 export {
@@ -135,9 +136,20 @@ export function isConfiguredSubpackagePage(route: string, app: UserConfig['app']
 }
 
 function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['subpackages']> {
-  return (app?.subpackages ?? app?.subPackages ?? []).map(pkg => ({
+  const normalize = (pkg: NonNullable<AppConfig['subpackages']>[number]) => ({
     ...pkg, root: pkg.root.replace(/^(?:\.\/)+|\/+$/g, '')
-  }))
+  })
+  const lowercase = (app?.subpackages ?? []).map(normalize)
+  const byRoot = new Map(lowercase.map(pkg => [pkg.root, pkg]))
+  const uppercase = (app?.subPackages ?? []).map(normalize).filter(pkg => {
+    const existing = byRoot.get(pkg.root)
+    if (!existing) return true
+    if (!isDeepStrictEqual(existing, pkg)) {
+      throw new Error(`分包 root "${pkg.root}" 在 subpackages 和 subPackages 中的配置冲突`)
+    }
+    return false
+  })
+  return [...lowercase, ...uppercase]
 }
 
 /**
