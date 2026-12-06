@@ -259,6 +259,69 @@ function read() { seen.value = count.value + fallback.value }
   expect(instance.data.seen).toBe(7)
 })
 
+it.each([
+  ['reactive', '', '() => reactive({ n: 3 })', 'fallback.n', 3],
+  ['computed', '', '() => computed(() => 3)', 'fallback.value', 3],
+  ['nested callback', '', '() => ({ value: [1].map(() => ref(4))[0].value })', 'fallback.value', 4],
+  ['named factory', 'function make() { return ref(3) }', 'make', 'fallback.value', 3],
+  ['named helper and namespace API', "import * as Vue from 'vue'; function make() { return Vue.ref(7) }", '() => make()', 'fallback.value', 7],
+  ['another injection', "const seed = inject('seed', ref(8))", '() => computed(() => seed.value + 1)', 'fallback.value', 9],
+  ['factory helpers', 'const make = () => { const source = reactive({ n: 5 }); const n = toRef(source, "n"); source.n++; return readonly(shallowRef(n.value)) }', 'make', 'fallback.value', 6]
+])('executes a %s injection default in native Page and Component JS', async (_, declaration, factory, read, value) => {
+  const script = `
+import { inject, ref, reactive, computed, readonly, shallowRef, toRef } from 'vue'
+${declaration}
+const fallback = inject('missing', ${factory}, true)
+const seen = ref(0)
+function inspect() { seen.value = ${read} }
+`
+  const template = '<template><button @tap="inspect">{{ seen }}</button></template>'
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `${template.replace('</template>', '<Injected /></template>')}<script setup>
+import Injected from '../components/Injected.vue'
+${script}</script>`,
+    'components/Injected.vue': `${template}<script setup>${script}</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  for (const [path, kind, mount] of [
+    ['pages/index', 'Page', 'onLoad'],
+    ['components/Injected', 'Component', 'attached']
+  ] as const) {
+    const entry = await loadWeChatRegistration(output, path, kind)
+    const instance = createWeChatInstance(entry.options)
+    runWeChatLifecycle(instance, mount)
+    dispatchWeChatEvent(instance, entry.wxml, 'button', 'tap')
+    expect(instance.data.seen).toBe(value)
+  }
+})
+
+it('locates unsupported injection factory APIs at build time and can still attach', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><Injected /></template>
+<script setup>import Injected from '../components/Injected.vue'</script>`,
+    'components/Injected.vue': `<template><view>{{ fallback }} {{ ready }}</view></template>
+<script setup>
+import { inject as read, provide as register } from 'vue'
+const fallback = read('missing', () => {
+  register('nested', 'value')
+  return 'attached'
+}, true)
+const ready = 'attached'
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toContainEqual(expect.objectContaining({
+    file: expect.stringMatching(/components\/Injected\.vue$/), line: 5,
+    message: expect.stringContaining('注入默认值工厂')
+  }))
+  const entry = await loadWeChatRegistration(output, 'components/Injected', 'Component')
+  const instance = createWeChatInstance(entry.options)
+  runWeChatLifecycle(instance, 'attached')
+  expect(instance.data.fallback).toBeUndefined()
+  expect(instance.data.ready).toBe('attached')
+})
+
 it('dispatches the payload to the Vue listener and combines an update listener with its model', async () => {
   const { result, output } = await createTempProject({
     'components/Emitter.vue': `<template><button id="emit" @tap="fire">Emit</button></template>

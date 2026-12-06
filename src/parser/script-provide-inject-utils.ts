@@ -2,7 +2,7 @@ import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
-import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
 import { printNativeFunction } from './native-function-codegen.js'
@@ -113,7 +113,7 @@ export function extractNativeProvideInject(
             const id = program.scope.generateUidIdentifier('fmpProvideFunction')
             program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(id, value)]))
             nativeProvides.push({ ...key, valueKind: 'function', expression: id.name })
-          } else if (t.isIdentifier(value) && getSetupFunction(value.name, program.scope)) {
+          } else if (t.isIdentifier(value) && getSetupFunctionPath(value.name, program.scope)) {
             nativeProvides.push({ ...key, valueKind: 'function', expression: value.name })
           } else {
             continue
@@ -131,7 +131,7 @@ export function extractNativeProvideInject(
                 api: 'inject',
                 line: init.loc?.start.line,
                 message: parsed ? '动态注入键无法映射，使用默认值；请改用静态字符串或可静态解析的 Symbol 键' :
-                  '默认值无法在原生实例中执行，使用 undefined；请改用静态值或受支持的 ref 默认值'
+                  '默认值无法在原生实例中执行，使用 undefined；请改用静态值、受支持的 ref 默认值或本地函数工厂'
               })
             }
             nativeInjects.push(parsed ?? spec)
@@ -271,7 +271,7 @@ function readProvideMembers(
       members.push({ name, kind: 'data', expression: member.name })
     } else if (t.isArrowFunctionExpression(member) || t.isFunctionExpression(member)) {
       members.push({ name, kind: 'function', expression: hoistProvideFunction(member, program) })
-    } else if (t.isIdentifier(member) && getSetupFunction(member.name, program.scope)) {
+    } else if (t.isIdentifier(member) && getSetupFunctionPath(member.name, program.scope)) {
       members.push({ name, kind: 'function', expression: member.name })
     } else {
       return null
@@ -284,18 +284,6 @@ function hoistProvideFunction(fn: t.ArrowFunctionExpression | t.FunctionExpressi
   const id = program.scope.generateUidIdentifier('fmpProvideFunction')
   program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(id, fn)]))
   return id.name
-}
-
-function getSetupFunction(name: string, scope: Scope) {
-  const binding = scope.getBinding(name)
-  if (!binding?.constant) return
-  const path = binding.path
-  if (path.isFunctionDeclaration() && isSetupDeclaration(path)) return path.node
-  if (path.isVariableDeclarator() && isSetupDeclaration(path.parentPath)) {
-    const fn = path.node.init
-    if (t.isFunctionExpression(fn) || t.isArrowFunctionExpression(fn)) return fn
-  }
-  return undefined
 }
 
 function parseInjectCall(
@@ -328,10 +316,12 @@ function parseInjectCall(
   }
   const asFactory = t.isBooleanLiteral(factory, { value: true })
   if (t.isArrowFunctionExpression(value) || t.isFunctionExpression(value)) {
-    const code = printNativeFunction(value, filename)
-    return { ...spec, defaultGetter: asFactory ? `(${code}).call(this)` : code }
+    if (!asFactory) return { ...spec, defaultGetter: printNativeFunction(value, filename) }
+    const method = scope.generateUidIdentifier('fmpInjectFactory')
+    program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(method, value)]))
+    return { ...spec, defaultGetter: `this[${JSON.stringify(method.name)}]()` }
   }
-  if (t.isIdentifier(value) && getSetupFunction(value.name, scope)) {
+  if (t.isIdentifier(value) && getSetupFunctionPath(value.name, scope)) {
     const method = `this[${JSON.stringify(value.name)}]`
     return { ...spec, defaultGetter: asFactory ? `${method}()` : `${method}.bind(this)` }
   }

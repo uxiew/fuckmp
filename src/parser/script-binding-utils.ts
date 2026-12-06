@@ -14,17 +14,21 @@ export function getVueCallName(call: t.CallExpression, scope: Scope): string | n
   const binding = scope.getBinding(callee.name)
   if (!binding) return vueNames.has(callee.name) ? callee.name : null
 
-  const specifier = binding.path
-  const declaration = specifier.parentPath
-  if (!specifier.isImportSpecifier() || !declaration?.isImportDeclaration() ||
+  const name = getVueImportName(binding.path)
+  return name !== null && vueNames.has(name) ? name : null
+}
+
+export function getVueImportName(specifier: NodePath | undefined): string | null {
+  const declaration = specifier?.parentPath
+  if (!declaration?.isImportDeclaration() ||
     declaration.node.source.value !== 'vue' || declaration.node.importKind === 'type' ||
-    specifier.node.importKind === 'type') {
+    !specifier) {
     return null
   }
-
+  if (specifier.isImportNamespaceSpecifier() || specifier.isImportDefaultSpecifier()) return '*'
+  if (!specifier.isImportSpecifier() || specifier.node.importKind === 'type') return null
   const { imported } = specifier.node
-  const name = t.isIdentifier(imported) ? imported.name : imported.value
-  return vueNames.has(name) ? name : null
+  return t.isIdentifier(imported) ? imported.name : imported.value
 }
 
 export function isSetupDeclaration(path: NodePath): boolean {
@@ -53,12 +57,14 @@ export function isInjectRefDefault(path: NodePath<t.CallExpression>): boolean {
     t.isIdentifier(parent.parentPath.node.id) && isSetupDeclaration(parent.parentPath.parentPath)
 }
 
-export function isInlineInjectFactory(path: NodePath<t.CallExpression>): boolean {
-  const fn = path.getFunctionParent()
-  if (!fn?.isFunctionExpression() && !fn?.isArrowFunctionExpression()) return false
-  const call = fn.parentPath
-  return call.isCallExpression() && call.node.arguments[1] === fn.node &&
-    t.isBooleanLiteral(call.node.arguments[2], { value: true }) &&
-    getVueCallName(call.node, call.scope) === 'inject' && call.parentPath.isVariableDeclarator() &&
-    t.isIdentifier(call.parentPath.node.id) && isSetupDeclaration(call.parentPath.parentPath)
+export function getSetupFunctionPath(name: string, scope: Scope) {
+  const binding = scope.getBinding(name)
+  if (!binding?.constant) return
+  const path = binding.path
+  if (path.isFunctionDeclaration() && isSetupDeclaration(path)) return path
+  if (path.isVariableDeclarator() && isSetupDeclaration(path.parentPath)) {
+    const fn = path.get('init')
+    if (fn.isFunctionExpression() || fn.isArrowFunctionExpression()) return fn
+  }
+  return undefined
 }

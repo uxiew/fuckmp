@@ -9,7 +9,7 @@
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
-import { getVueCallName, isInjectRefDefault, isInlineInjectFactory, isSetupCall, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
+import { getSetupFunctionPath, getVueCallName, getVueImportName, isInjectRefDefault, isSetupCall, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
 export interface CompositionApiWarning {
@@ -36,7 +36,7 @@ const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
 }
 
 export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.CallExpression>, staticAttrs?: WeakSet<t.CallExpression>): CompositionApiWarning[] {
-  const warnings: CompositionApiWarning[] = []
+  const warnings = lowerInjectFactoryApis(ast)
 
   // 第一步：展开 const { a, b } = toRefs(source) 为独立的 toRef 声明
   expandToRefsDeclarations(ast, warnings)
@@ -120,20 +120,6 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
           return
         }
       }
-      if ((apiName === 'ref' || apiName === 'shallowRef') && isInlineInjectFactory(path)) {
-        const [value = t.unaryExpression('void', t.numericLiteral(0))] = path.node.arguments
-        if (path.node.arguments.length <= 1 && t.isExpression(value)) {
-          path.replaceWith(t.objectExpression([
-            t.objectProperty(t.identifier('_isRef'), t.booleanLiteral(true)),
-            t.objectProperty(t.identifier('value'), value)
-          ]))
-        } else {
-          warnings.push({ api: apiName, message: '注入默认值工厂中的该调用形式不受支持，已改为 undefined', line: path.node.loc?.start.line })
-          path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
-        }
-        return
-      }
-
       if (apiName in UNSUPPORTED_COMPOSITION_APIS) {
         if (apiName === 'useAttrs' && staticAttrs?.has(path.node)) return
         const msg = UNSUPPORTED_COMPOSITION_APIS[apiName]
@@ -269,6 +255,87 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
 
 function compositionCall(name: string, args: t.Expression[]): t.CallExpression {
   return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier(name)), args)
+}
+
+const factoryApis = new Set([
+  'ref', 'shallowRef', 'reactive', 'computed', 'toRef', 'toRefs', 'readonly', 'shallowReadonly',
+  'isRef', 'isReadonly', 'unref', 'toValue', 'markRaw', 'toRaw', 'triggerRef'
+])
+
+function lowerInjectFactoryApis(ast: t.File): CompositionApiWarning[] {
+  const warnings = new Map<t.Node, CompositionApiWarning>()
+  const replacements = new Map<NodePath, string>()
+  const unsupportedDefaults: NodePath[] = []
+
+  traverseAST(ast, {
+    VariableDeclarator(path) {
+      if (!t.isIdentifier(path.node.id) || !isSetupDeclaration(path.parentPath)) return
+      const call = path.get('init')
+      if (!call.isCallExpression() || getVueCallName(call.node, call.scope) !== 'inject' ||
+        !t.isBooleanLiteral(call.node.arguments[2], { value: true })) return
+      const fallback = call.get('arguments')[1]
+      if (!fallback) return
+      const factory = fallback.isIdentifier()
+        ? getSetupFunctionPath(fallback.node.name, fallback.scope)
+        : fallback.isArrowFunctionExpression() || fallback.isFunctionExpression() ? fallback : undefined
+      if (!factory) return
+
+      let unsupported = false
+      const visited = new Set<t.Node>()
+      function reject(path: NodePath, api: string): void {
+        unsupported = true
+        warnings.set(path.node, {
+          api,
+          message: '注入默认值工厂无法在原生实例中映射此用法，使用 undefined；请返回原生数据或使用受支持的响应式 API',
+          line: path.node.loc?.start.line
+        })
+      }
+      function visit(fn: NodePath): void {
+        if (visited.has(fn.node)) return
+        visited.add(fn.node)
+        fn.traverse({
+          ReferencedIdentifier(ref) {
+            if (ref.findParent(parent => parent.isTSType())) return
+            const name = ref.node.name
+            const binding = ref.scope.getBinding(name)
+            const parent = ref.parentPath
+            const isCallee = parent.isCallExpression() && parent.node.callee === ref.node
+            const api = getVueImportName(binding?.path) ?? (isCallee ? getVueCallName(parent.node, ref.scope) : null)
+            if (api === '*') {
+              if (parent.isMemberExpression() && parent.node.object === ref.node) {
+                const { property, computed } = parent.node
+                const member = t.isStringLiteral(property) ? property.value :
+                  !computed && t.isIdentifier(property) ? property.name : undefined
+                if (member !== undefined && factoryApis.has(member)) {
+                  replacements.set(parent, member)
+                  return
+                }
+              }
+              reject(ref, 'inject')
+            } else if (api && factoryApis.has(api)) {
+              replacements.set(ref, api)
+            } else if (api && !(isCallee && api === 'nextTick')) {
+              reject(ref, api)
+            } else if (isCallee && binding) {
+              const helper = getSetupFunctionPath(name, ref.scope)
+              if (helper) visit(helper)
+            }
+          }
+        })
+      }
+      if (factory.node.async || factory.node.generator) reject(factory, 'inject')
+      else visit(factory)
+      if (unsupported) unsupportedDefaults.push(fallback)
+    }
+  })
+
+  for (const [path, api] of replacements) {
+    path.replaceWith(t.memberExpression(t.identifier('__fmpComposition'), t.identifier(api)))
+  }
+  for (const path of unsupportedDefaults) {
+    path.replaceWith(t.arrowFunctionExpression([], t.unaryExpression('void', t.numericLiteral(0))))
+  }
+  return [...warnings.values()]
 }
 
 function expandToRefsDeclarations(ast: t.File, warnings: CompositionApiWarning[]): void {

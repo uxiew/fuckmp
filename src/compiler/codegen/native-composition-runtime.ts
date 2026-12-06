@@ -61,6 +61,47 @@ function toInjectData(value) {
 }
 
 const __fmpComposition = {
+  ref(value) {
+    return __fmpComposition.isRef(value) ? value : ref(value);
+  },
+  shallowRef(value) {
+    return __fmpComposition.isRef(value) ? value : shallowRef(value);
+  },
+  reactive(value) {
+    return proxyTargets.has(value) ? value : createReactiveDataProxy(value, undefined, undefined, undefined, isRefProxyTarget);
+  },
+  computed(options) {
+    const getter = typeof options === 'function' ? options : options.get;
+    const setter = typeof options === 'function' ? undefined : options.set;
+    const result = Object.defineProperty({ _isComputed: true }, 'value', {
+      enumerable: true,
+      get: () => getter(),
+      set: next => setter ? setter(next) : __fmpComposition.warnReadonly('computed')
+    });
+    if (!setter) readonlyValues.add(result);
+    return result;
+  },
+  toRef(value, key, defaultValue) {
+    if (arguments.length > 1 && value && typeof value === 'object') {
+      const existing = value[key];
+      if (__fmpComposition.isRef(existing)) return existing;
+      return Object.defineProperty({ _isRef: true }, 'value', {
+        enumerable: true,
+        get: () => value[key] === undefined ? defaultValue : value[key],
+        set: next => { value[key] = next; }
+      });
+    }
+    if (typeof value === 'function') return __fmpComposition.computed(value);
+    return __fmpComposition.ref(value);
+  },
+  toRefs(value) {
+    const keys = Object.keys(value);
+    const refs = Object.fromEntries(keys.map(key => [key, __fmpComposition.toRef(value, key)]));
+    return Array.isArray(value) ? Object.assign(new Array(value.length), refs) : refs;
+  },
+  shallowReadonly(value) {
+    return __fmpComposition.readonly(value, true);
+  },
   markRaw(value) {
     if (value && typeof value === 'object') rawObjects.add(value);
     return value;
@@ -216,6 +257,7 @@ const __fmpComposition = {
   },
   readInject(instance, packet, key, variable, defaultValue, forData, valueAccess) {
     let value;
+    let isDefault = false;
     const provider = consumerLinks.get(instance)?.get(key);
     const mark = packet?.fmpFunctions?.[key];
     if (provider) {
@@ -233,6 +275,7 @@ const __fmpComposition = {
         value = mark ? providedFunctions.get(packet[key]) : packet[key];
       }
     } else {
+      isDefault = true;
       let defaults = injectionDefaults.get(instance);
       if (!defaults) injectionDefaults.set(instance, defaults = new Map());
       if (!defaults.has(variable)) {
@@ -241,7 +284,8 @@ const __fmpComposition = {
       }
       value = defaults.get(variable);
     }
-    if (valueAccess && providedObjects.has(value)) value = value.value;
+    if (valueAccess && (providedObjects.has(value) ||
+      (isDefault && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;
     else if (valueAccess || forData) value = __fmpComposition.unref(value);
     return forData ? toInjectData(value) : value;
   }
