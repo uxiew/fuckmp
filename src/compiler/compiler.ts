@@ -47,6 +47,7 @@ import { normalizeInlineSfcTag, registerInlineSfc, type InlineSfc } from '@/tran
 import { collectSlotFallbackNames } from '@/transformer/vue-template-slot-fallback.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
+import { composableImportOrigins } from '@/parser/script-setup-modules.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
 import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory } from '@/utils/index.js'
 
@@ -384,7 +385,7 @@ export class Vue3MiniprogramCompiler {
     dynamicCalls: (name: string) => VueTemplateElement[], warnings?: CompileResult['warnings']): Promise<void> {
     const importer = resolve(context.filename)
     for (const statement of script.ast.program.body) {
-      if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
+      if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type' || composableImportOrigins.has(statement)) continue
       const source = statement.source.value
       if (source === 'vue' || source === 'fuckmp/ui') continue
       for (const binding of statement.specifiers) {

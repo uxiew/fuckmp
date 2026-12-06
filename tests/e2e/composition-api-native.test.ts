@@ -311,7 +311,7 @@ function tap() { value = hooks[1]() + ':' + api.show(hooks[0]()) + ':' + api.enc
 
 it('loads JSON and observes live imports in setup, handlers, computed and watch in CLI output', async () => {
   const { root, src, result } = await createTempProject({
-    'utils/conf.json': '{"a":7}',
+    'utils/conf.json': '{"a":7,"x-y":2}',
     'utils/store.ts': `export let n = 0
 export function bump() { 'use strict'; if (this !== undefined) throw new Error('unexpected receiver'); n++ }
 export const format = (n: number) => n * 3
@@ -320,10 +320,10 @@ export const label = (n: number) => '#' + n`,
     'pages/index.vue': `<template><button @tap="tap">{{ banner }}|{{ total }}|{{ out }}|{{ watched }}</button></template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import conf from '../utils/conf.json'
+import conf, { a as factor, 'x-y' as offset } from '../utils/conf.json'
 import { bump, n, format, multiply, label } from '../utils/store'
 const api = { json: () => conf.a, read: () => n, native: typeof window === 'undefined' }
-const banner = format(conf.a)
+const banner = format(factor) + offset
 const count = ref(0)
 const total = computed(() => multiply(count.value))
 const watched = ref('')
@@ -341,14 +341,11 @@ function tap() { bump(); count.value++; out.value = api.json() + ':' + api.read(
   ], { encoding: 'utf8', timeout: 10_000 })
   expect(cli.error).toBeUndefined()
   expect(cli.status, cli.stderr || cli.stdout).toBe(0)
-  const js = join(output, 'pages/index.js')
-  const register = vi.fn()
-  runInNewContext(await readFile(js, 'utf8'), { Page: register, require: createRequire(js) })
-  const instance = createWeChatInstance(register.mock.calls[0]![0])
-  const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
+  const { options, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const instance = createWeChatInstance(options)
   runWeChatLifecycle(instance, 'onLoad')
   await flushWeChatWatchers()
-  expect(instance.viewData).toMatchObject({ banner: 21, out: '', total: 0, watched: '' })
+  expect(instance.viewData).toMatchObject({ banner: 23, out: '', total: 0, watched: '' })
   for (const n of [1, 2]) {
     dispatchWeChatEvent(instance, wxml, 'button', 'tap')
     await flushWeChatWatchers()

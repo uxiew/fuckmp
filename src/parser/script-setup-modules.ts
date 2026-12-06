@@ -2,9 +2,15 @@ import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName } from './script-binding-utils.js'
 
-export type SetupModuleBinding = { source: string; line: number; local?: string; imported?: string }
+export type SetupModuleBinding = { source: string; line: number; local?: string; imported?: string; importer?: string }
 export type SetupModuleImports = { identifier: string; bindings: SetupModuleBinding[] }
 export type SkipSetupModuleImport = (source: string, imported: string) => boolean
+export const composableImportOrigins = new WeakMap<t.ImportDeclaration, string>()
+
+export function isSetupUtilityImport(source: string): boolean {
+  return !/^(?:vue(?:$|\/)|@vue\/|vue-router$|@dcloudio\/uni-app$|fuckmp\/ui$)/.test(source) &&
+    !/\.(?:vue|wxss|css|scss|sass|less|styl|stylus|wxs)$/.test(source)
+}
 
 export function lowerSetupModuleImports(ast: t.File, skip: SkipSetupModuleImport): SetupModuleImports | undefined {
   let result: SetupModuleImports | undefined
@@ -16,8 +22,8 @@ export function lowerSetupModuleImports(ast: t.File, skip: SkipSetupModuleImport
       for (const declaration of program.get('body')) {
         if (!declaration.isImportDeclaration() || declaration.node.importKind === 'type') continue
         const { source: { value: source }, loc } = declaration.node
-        if (/^(?:vue(?:$|\/)|@vue\/|vue-router$|@dcloudio\/uni-app$|fuckmp\/ui$)/.test(source) ||
-          /\.(?:vue|wxss|css|scss|sass|less|styl|stylus|wxs)$/.test(source)) continue
+        if (!isSetupUtilityImport(source)) continue
+        const importer = composableImportOrigins.get(declaration.node)
         const line = loc?.start.line ?? 1
         if (declaration.node.specifiers.length === 0) bindings.push({ source, line })
         for (const { node } of declaration.get('specifiers')) {
@@ -30,8 +36,8 @@ export function lowerSetupModuleImports(ast: t.File, skip: SkipSetupModuleImport
             !path.findParent(parent => parent.isTSType()) &&
             !(path.parentPath.isCallExpression() && path.parentPath.node.arguments[0] === path.node &&
               ['provide', 'inject'].includes(getVueCallName(path.parentPath.node, path.scope) ?? ''))) ?? []
-          if (!references.length || skip(source, imported ?? '*')) continue
-          bindings.push({ source, line, local, ...(imported !== undefined && { imported }) })
+          if (!references.length || !importer && skip(source, imported ?? '*')) continue
+          bindings.push({ source, line, local, ...(imported !== undefined && { imported }), ...(importer && { importer }) })
           for (const path of references) {
             const value = t.memberExpression(t.cloneNode(identifier), t.stringLiteral(local), true)
             const parent = path.parentPath!

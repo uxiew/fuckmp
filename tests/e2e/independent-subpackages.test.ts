@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, runWeChatLifecycle } from '../helpers/native-wechat.js'
+import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
 import type { UserConfig } from '@/config/user-config.js'
 
 let root: string
@@ -105,6 +105,97 @@ const out = format(4)
       expect(instance.viewData.text).toBe(expected)
     }
   }
+})
+
+it('links imported composable utilities from their own directory inside an independent package', async () => {
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': `<template><button @tap="tap">{{ out }}</button></template>
+<script setup>
+import { useCounter } from '../../../composables/use-counter'
+const { out, tap } = useCounter()
+const fmt = 'page binding'
+</script>`,
+    'composables/use-counter.ts': `import { ref, computed } from 'vue'
+import { fmt, change, value } from './format'
+export function useCounter() {
+  const count = ref(1)
+  const out = computed(() => fmt(count.value, value))
+  function tap() { const _fmt = 2; change(); count.value += _fmt }
+  return { out, tap }
+}`,
+    'composables/format.ts': `import { factor } from './factor.json'
+export let value = 1
+export function change() { value++ }
+export const fmt = (count: number, current: number) => count * factor + current`,
+    'composables/factor.json': '{"factor":5}'
+  })
+  expect(status, log).toBe(0)
+  const pkg = join(output, independent.root)
+  const { options, wxml } = await loadWeChatRegistration(pkg, 'pages/entry', 'Page')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData.out).toBe(6)
+  dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData.out).toBe(17)
+  const files = await readdir(pkg, { recursive: true })
+  expect(files.filter(path => path.startsWith('__fmp_setup/') && path.endsWith('.js'))).toHaveLength(3)
+  for (const path of files.filter(path => path.endsWith('.js'))) {
+    const file = join(pkg, path)
+    for (const [, dependency] of (await readFile(file, 'utf8')).matchAll(/\brequire\(['"]([^'"]+)['"]\)/g)) {
+      const target = resolve(dirname(file), dependency!)
+      expect(target.startsWith(pkg + sep), `${path}: ${dependency}`).toBe(true)
+      expect(await readFile(target, 'utf8')).not.toBe('')
+    }
+  }
+})
+
+it.each([
+  ['direct call', 'fmt(1)', 'import { fmt }', 'fmt'],
+  ['namespace call', 'tools.fmt?.(1)', 'import * as tools', 'tools']
+])('diagnoses a template %s to a setup utility on the SFC line', async (_, expression, specifier, name) => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <view>{{ ${expression} }}</view>
+</template>
+<script setup>
+${specifier} from '../utils/format'
+</script>`,
+    'utils/format.ts': 'export const fmt = (n: number) => String(n)'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain(`pages/index.vue:2: 原生模板不能调用导入的工具函数 ${name}；请在 <script setup> 的 computed 中调用`)
+})
+
+it('diagnoses a setup utility importing Vue at the dependency line', async () => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template><view>{{ text }}</view></template>
+<script setup>
+import { format } from '../utils/format'
+const text = format(1)
+</script>`,
+    'utils/format.ts': `// Uses Vue
+import { ref } from 'vue'
+export const format = (n: number) => String(ref(n).value)`
+  })
+  expect(status, log).toBe(1)
+  expect(log).toMatch(/pages\/index\.vue:3: .*工具模块不能依赖 Vue \(vue\).*utils\/format\.ts:2/)
+})
+
+it('diagnoses a relative barrel that combines Vue components and utilities', async () => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template><Kid /><view>{{ text }}</view></template>
+<script setup>
+import { Kid, helper2 } from '../components'
+const text = helper2(1)
+</script>`,
+    'components/index.ts': `export { default as Kid } from './Kid.vue'
+export const helper2 = (n: number) => n * 2`,
+    'components/Kid.vue': '<template><view>kid</view></template>'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toMatch(/pages\/index\.vue:3: .*不能转出或加载 Vue 组件.*components\/index\.ts:1.*请直接导入 \.vue 组件/)
 })
 
 it('diagnoses an independent page using a native component outside its package at the tag', async () => {

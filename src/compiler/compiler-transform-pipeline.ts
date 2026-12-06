@@ -6,6 +6,7 @@
  */
 
 import { mergeScriptTransformContext } from './compiler-context-utils.js'
+import { validateTemplateSetupImports } from './compiler-template-setup-imports.js'
 import {
   transformImportedStyleFiles,
   transformVueStyleBlocks,
@@ -130,6 +131,7 @@ export async function parseAndTransformSfcSections(
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
+  validateTemplateSetupImports(parseResult)
   const dynamic = analyzeDynamicComponents(parseResult)
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
   let declarations = collectSfcWxs(parseResult)

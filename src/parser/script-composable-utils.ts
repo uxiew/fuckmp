@@ -6,6 +6,7 @@ import { getVueCallName, loweredComposableApis } from './script-binding-utils.js
 import { loadExternalComposable, nativeComposablePageHooks, toFunctionDeclaration, type ResolvedExternalComposable } from './script-composable-resolver.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
+import { composableImportOrigins } from './script-setup-modules.js'
 
 type ComposableKind = 'ref' | 'shallowRef' | 'reactive' | 'computed' | 'method' | 'watcher'
 
@@ -32,6 +33,7 @@ export function lowerLocalComposables(ast: t.File, filename: string, isPage: boo
     Program(program) {
       const loweredLocal = new Map<NodePath, Set<t.Node>>()
       const loweredImports = new Map<NodePath<t.ImportSpecifier | t.ImportDefaultSpecifier>, Set<t.Node>>()
+      const utilityImports: t.ImportDeclaration[] = []
       const rememberCall = (target: ComposableTarget, call: t.CallExpression) => {
         if (target.localPath) {
           const calls = loweredLocal.get(target.localPath) ?? new Set<t.Node>()
@@ -51,7 +53,7 @@ export function lowerLocalComposables(ast: t.File, filename: string, isPage: boo
           if (t.isIdentifier(call.callee) && /^use[A-Z]/.test(call.callee.name) && !getVueCallName(call, program.scope)) {
             const target = resolveComposableTarget(call.callee.name, call, program, filename, inputRoot)
             if (target) {
-              statement.replaceWithMultiple(expandComposable(target, null, call, program, filename, isPage))
+              statement.replaceWithMultiple(expandComposable(target, null, call, program, filename, isPage, utilityImports))
               rememberCall(target, call)
             }
           }
@@ -86,7 +88,7 @@ export function lowerLocalComposables(ast: t.File, filename: string, isPage: boo
             throw new ComposableCodegenError(filename, init, '必须用 const 对返回对象进行静态解构')
           }
 
-          declarations.push(...expandComposable(target, id, init, program, filename, isPage))
+          declarations.push(...expandComposable(target, id, init, program, filename, isPage, utilityImports))
           modified = true
           rememberCall(target, init)
         }
@@ -124,6 +126,7 @@ export function lowerLocalComposables(ast: t.File, filename: string, isPage: boo
         }
       }
 
+      if (utilityImports.length) program.unshiftContainer('body', utilityImports)
       if (loweredLocal.size || loweredImports.size) program.scope.crawl()
       program.skip()
     }
@@ -227,7 +230,8 @@ function expandComposable(
   call: t.CallExpression,
   program: NodePath<t.Program>,
   filename: string,
-  isPage: boolean
+  isPage: boolean,
+  utilityImports: t.ImportDeclaration[]
 ): t.Statement[] {
   const fail = (reason: string): never => { throw new ComposableCodegenError(filename, call, reason) }
   const { params, body, generator, async } = target.fnNode
@@ -301,6 +305,9 @@ function expandComposable(
   }
 
   const isolated = t.file(t.program([t.cloneNode(target.fnNode, true)]))
+  const reserved = new Set<string>()
+  t.traverseFast(isolated, node => { if (t.isIdentifier(node)) reserved.add(node.name) })
+  const utilityIds = new Map<string, t.Identifier>()
   const result: t.Statement[] = []
   traverseAST(isolated, {
     FunctionDeclaration(copy) {
@@ -408,6 +415,23 @@ function expandComposable(
           const id = binding ? ids.get(name) : getSharedId(name)
           const localKind = binding ? locals.get(name) : target.external?.sharedState.get(name)?.kind
           if (!id && !binding) {
+            const imported = target.external?.utilityImports.get(name)
+            if (imported && target.external) {
+              let alias = utilityIds.get(name)
+              if (!alias) {
+                do { alias = program.scope.generateUidIdentifier(name) } while (reserved.has(alias.name))
+                utilityIds.set(name, alias)
+                const specifier = t.cloneNode(imported.specifier)
+                specifier.local = t.cloneNode(alias)
+                const declaration = t.importDeclaration([specifier], t.stringLiteral(imported.source))
+                declaration.loc = call.loc ?? null
+                composableImportOrigins.set(declaration, target.external.sourceFile)
+                utilityImports.push(declaration)
+              }
+              path.replaceWith(t.cloneNode(alias))
+              path.skip()
+              return
+            }
             if (target.external?.moduleBindings.has(name) ||
               !['Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'JSON', 'wx'].includes(name)) {
               fail(`不能捕获外部绑定：${name}`)

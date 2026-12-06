@@ -8,6 +8,7 @@ import * as t from '@babel/types'
 import { parseScript, traverseAST } from '@/utils/index.js'
 import { getVueCallName } from './script-binding-utils.js'
 import { readStaticScriptValue, type StaticValue } from './script-static-value.js'
+import { isSetupUtilityImport } from './script-setup-modules.js'
 
 export const nativeComposablePageHooks = new Set([
   'onLoad', 'onShow', 'onReady', 'onHide', 'onUnload', 'onPullDownRefresh'
@@ -25,6 +26,8 @@ export interface ResolvedExternalComposable {
   pageHookAliases: Map<string, string>
   sharedState: Map<string, SharedComposableState>
   moduleBindings: Set<string>
+  sourceFile: string
+  utilityImports: Map<string, { source: string; specifier: t.ImportDeclaration['specifiers'][number] }>
 }
 
 /**
@@ -68,7 +71,16 @@ export function loadExternalComposable(
   const vueAliases = collectImportAliases(ast, 'vue')
   const pageHookAliases = collectImportAliases(ast, '@dcloudio/uni-app')
   const { sharedState, moduleBindings } = collectModuleState(ast, relative(inputRoot, realpathSync(sourceFile)))
-  const moduleInfo = { vueAliases, pageHookAliases, sharedState, moduleBindings }
+  const utilityImports: ResolvedExternalComposable['utilityImports'] = new Map()
+  for (const stmt of ast.program.body) {
+    if (!t.isImportDeclaration(stmt) || stmt.importKind === 'type' || !isSetupUtilityImport(stmt.source.value)) continue
+    for (const specifier of stmt.specifiers) {
+      if (!t.isImportSpecifier(specifier) || specifier.importKind !== 'type') {
+        utilityImports.set(specifier.local.name, { source: stmt.source.value, specifier })
+      }
+    }
+  }
+  const moduleInfo = { vueAliases, pageHookAliases, sharedState, moduleBindings, sourceFile, utilityImports }
   const localFunctions = new Map<string, t.FunctionDeclaration>()
 
   for (const stmt of ast.program.body) {

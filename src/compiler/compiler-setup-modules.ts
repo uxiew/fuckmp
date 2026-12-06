@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { build, type BuildFailure, type Plugin } from 'esbuild'
 import { writeFile } from '@/utils/index.js'
@@ -17,21 +18,31 @@ export async function emitSetupModules(
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
   const locations = new Map<string, number>()
+  const entryImports = new Map(bindings.map((binding, index) => [`fmp-setup:${index}`, binding]))
   const linker: Plugin = {
     name: 'native-setup-modules',
     setup(builder) {
       builder.onResolve({ filter: /.*/ }, async args => {
         if (args.kind === 'entry-point' || args.pluginData === resolving) return
-        const resolved = await builder.resolve(args.path, {
-          kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, pluginData: resolving
+        const binding = args.importer === '<stdin>' ? entryImports.get(args.path) : undefined
+        const request = binding?.source ?? args.path
+        if (/^(?:vue(?:$|\/)|@vue\/)/.test(request)) {
+          return { errors: [{ text: `原生 setup 工具模块不能依赖 Vue (${request})`, detail: '请将 Vue API 移到 <script setup> 或可静态展开的 composable' }] }
+        }
+        const resolved = await builder.resolve(request, {
+          kind: args.kind, importer: binding?.importer ?? args.importer,
+          resolveDir: binding?.importer ? dirname(binding.importer) : args.resolveDir, pluginData: resolving
         })
         if (resolved.errors.length) return { errors: resolved.errors }
+        if (/\.vue$/i.test(resolved.path)) {
+          return { errors: [{ text: `setup 工具模块不能转出或加载 Vue 组件 (${request})`, detail: '请直接导入 .vue 组件，并从不含组件的模块导入工具函数' }] }
+        }
         if (resolved.namespace !== 'file' || resolved.external || resolved.suffix || /(^|[/\\])node_modules[/\\](vue|@vue)[/\\]/.test(resolved.path) ||
           !/\.(?:[cm]?[jt]s|jsx|tsx|json)$/.test(resolved.path)) {
-          return { errors: [{ text: `不能生成原生 JavaScript 模块: ${args.path}` }] }
+          return { errors: [{ text: `不能生成原生 JavaScript 模块: ${request}` }] }
         }
         if (!locations.has(resolved.path)) {
-          const line = locations.get(args.importer) ?? bindings.find(binding => binding.source === args.path)?.line ?? bindings[0]!.line
+          const line = binding?.line ?? locations.get(args.importer) ?? bindings[0]!.line
           locations.set(resolved.path, line)
           moduleSources.set(resolved.path, moduleName(resolved.path))
         }
@@ -39,10 +50,9 @@ export async function emitSetupModules(
       })
     }
   }
-  const entrySource = bindings.map(({ local, imported, source }) => local === undefined ? `import ${JSON.stringify(source)}`
-    : imported === undefined
-    ? `export * as ${local} from ${JSON.stringify(source)}`
-    : `export { ${JSON.stringify(imported)} as ${local} } from ${JSON.stringify(source)}`).join('\n')
+  const entrySource = [...entryImports].map(([specifier, { local, imported }]) => local === undefined ? `import "${specifier}"`
+    : imported === undefined ? `export * as ${local} from "${specifier}"`
+      : `export { ${JSON.stringify(imported)} as ${local} } from "${specifier}"`).join('\n')
   const options = { bundle: true, write: false, format: 'cjs', platform: 'browser', logLevel: 'silent',
     plugins: [linker] as Plugin[] } as const
   const entryFile = moduleName('entry:' + destination)
@@ -54,7 +64,7 @@ export async function emitSetupModules(
       line = locations.get(source)!
       const built = source.endsWith('.json')
         ? await build({ ...options, plugins: [], stdin: {
-          contents: `export { default } from ${JSON.stringify(source)}; export * from ${JSON.stringify(source)};`,
+          contents: await jsonModuleSource(source),
           resolveDir: dirname(source)
         } })
         : await build({ ...options, entryPoints: [source] })
@@ -63,11 +73,22 @@ export async function emitSetupModules(
   } catch (error) {
     const diagnostic = (error as Partial<BuildFailure>).errors?.[0]
     if (diagnostic?.location?.file === '<stdin>') line = bindings[diagnostic.location.line - 1]?.line ?? line
+    const location = diagnostic?.location
+    const origin = location?.file && location.file !== '<stdin>' ? ` (${resolve(location.file)}:${location.line})` : ''
+    const alternative = typeof diagnostic?.detail === 'string' ? diagnostic.detail : '请改用可在小程序运行的 JavaScript/TypeScript 模块'
     throw new NativeFunctionCodegenError(scriptStart + line - 1,
-      `setup 导入不能生成原生模块：${diagnostic?.text ?? String(error)}；请改用可在小程序运行的 JavaScript/TypeScript 模块`, importer, error)
+      `setup 导入不能生成原生模块：${diagnostic?.text ?? String(error)}${origin}；${alternative}`, importer, error)
   }
 
   const directory = independentRoot ? `${independentRoot}/${moduleDirectory}` : moduleDirectory
   await Promise.all([...files].map(([file, content]) => writeFile(resolve(output, directory, file), content)))
   return { file: `${directory}/${entryFile}`, identifier, outputSource: destination, dependencies: [...moduleSources.keys()] }
+}
+
+async function jsonModuleSource(source: string): Promise<string> {
+  const json: unknown = JSON.parse(await readFile(source, 'utf8'))
+  const keys = json && typeof json === 'object' && !Array.isArray(json) ? Object.keys(json) : []
+  const named = keys.filter(key => key !== 'default' && key !== '__esModule').map((key, index) =>
+    `const entry${index} = data[${JSON.stringify(key)}]; export { entry${index} as ${JSON.stringify(key)} };`)
+  return [`import data from ${JSON.stringify(source)}; export default data;`, ...named].join('\n')
 }
