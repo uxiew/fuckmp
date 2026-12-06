@@ -120,7 +120,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 - 编译产物输出 `defineSlots 降级` 注释。
 - 调用方解析作用域插槽时读取子组件 `defineSlots<{ ... }>()` 的类型成员作为插槽名单，使用未声明的插槽会给出警告。
-- 擦除 `defineSlots()` 变量，不让其落入 `data`。
+- 擦除仅用于类型的 `defineSlots()` 变量，不让其落入 `data`。脚本中读取其返回值会给出带行号的构建错误；请在模板中声明静态 `<slot>`。
 - 不生成 `__slots`、Vue slots 对象桥接或额外 runtime 模块。
 
 验证测试：`tests/e2e/define-slots-degrade.test.ts`。
@@ -153,7 +153,9 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 ### 其余不支持的 Composition API
 
-`shallowReactive`、`customRef`、`effectScope`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
+顶层 `shallowReactive` 初始化只代理第一层；内层原地修改不会主动发布到视图。`effectScope` 不生成运行时作用域，调用时报构建错误；可以使用顶层 `watch` / `watchEffect` 及其停止函数。
+
+`customRef`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`。
 

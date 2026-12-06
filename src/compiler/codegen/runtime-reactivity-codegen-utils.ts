@@ -135,7 +135,7 @@ const reactiveArrayMutators = new Set([
 ]);
 
 function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
-  canProxy = value => value && typeof value === 'object' && !(value instanceof Date), publishGraphMutation, registerProxy) {
+  canProxy = value => value && typeof value === 'object' && !(value instanceof Date), publishGraphMutation, registerProxy, shallow) {
   const proxyCache = new WeakMap();
   const rawValues = new WeakMap();
 
@@ -193,7 +193,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
           mutations.set(prop, { method: value, wrapper });
           return wrapper;
         }
-        if (typeof prop === 'string' && canProxy(value)) {
+        if (!shallow && typeof prop === 'string' && canProxy(value)) {
           if (rawValues.has(value)) return value;
           return createProxy(value, () => {
             const path = getPath();
@@ -249,8 +249,16 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
 }
 
 function reactive(obj, context, name) {
+  return createNativeReactive(obj, context, name, false);
+}
+
+function shallowReactive(obj, context, name) {
+  return createNativeReactive(obj, context, name, true);
+}
+
+function createNativeReactive(obj, context, name, shallow) {
   const key = name || \`reactive_\${Math.random().toString(36).substr(2, 9)}\`;
-  const result = createReactiveDataProxy(obj, context, key);
+  const result = createReactiveDataProxy(obj, context, key, undefined, undefined, undefined, undefined, shallow);
 
   if (context && typeof context.setData === 'function') {
     context.setData({ [key]: toNativeSetupData(obj) });

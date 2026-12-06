@@ -296,6 +296,63 @@ function open() { return new Box() }
   ])
 })
 
+it('publishes only top-level writes from a shallowReactive setup binding', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="mutate" @tap="mutate">{{ state.child.n }}</button>
+<button id="replace" @tap="replace">Replace</button>
+</view></template>
+<script setup>
+import { shallowReactive as shallow } from 'vue'
+const seed = 0
+const state = shallow({ child: { n: seed } })
+function mutate() { state.child.n++ }
+function replace() { state.child = { n: state.child.n + 1 } }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  expect(first.viewData.state).toEqual({ child: { n: 0 } })
+  setData.mockClear()
+  dispatchWeChatEvent(first, page.wxml, '#mutate', 'tap')
+  await flushWeChatWatchers()
+  expect(setData).not.toHaveBeenCalled()
+  expect(first.viewData.state).toEqual({ child: { n: 0 } })
+  dispatchWeChatEvent(first, page.wxml, '#replace', 'tap')
+  await flushWeChatWatchers()
+  expect(setData).toHaveBeenCalledTimes(1)
+  expect(first.viewData.state).toEqual({ child: { n: 2 } })
+  expect(second.viewData.state).toEqual({ child: { n: 0 } })
+})
+
+it.each([
+  ['effectScope', "import { effectScope } from 'vue'", 'const scope = effectScope()',
+    'scope.run(() => {})\nfunction tap() { scope.stop() }', /watch \/ watchEffect/],
+  ['defineSlots', '', 'const slots = defineSlots<{ default(): unknown }>()',
+    'function tap() { return !!slots.default }', /静态 <slot>/]
+])('rejects runtime %s usage at the source line', async (api, imports, declaration, body, alternative) => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">Run</button></template>
+<script setup lang="ts">
+${imports}
+${declaration}
+${body}
+</script>`
+  })
+  expect(result.errors).toHaveLength(1)
+  const message = result.errors[0]!.message
+  expect(message).toMatch(/pages\/index\.vue:4:/)
+  expect(message).toContain(api)
+  expect(message).toMatch(alternative)
+})
+
 it('links a Symbol injection of readonly ref without emitting a bare consumer binding', async () => {
   const { output, result } = await createTempProject({
     'count-key.ts': "export const countKey = Symbol('count')",
@@ -2703,9 +2760,7 @@ function run() {
         <script setup lang="ts">
         import {
           ref,
-          shallowReactive,
           customRef,
-          effectScope,
           getCurrentInstance,
           useSlots,
           useAttrs,
@@ -2714,9 +2769,7 @@ function run() {
         } from 'vue'
 
         const ok = ref('yes')
-        const sr = shallowReactive({ a: 1 })
         const cr = customRef((track, trigger) => ({ get() { track(); return 1 }, set() { trigger() } }))
-        const scope = effectScope()
         const inst = getCurrentInstance()
         const slots = useSlots()
         const attrs = useAttrs()
@@ -2728,9 +2781,7 @@ function run() {
 
     expect(result.errors).toEqual([])
     const warningMessages = result.warnings.map(w => w.message)
-    expect(warningMessages.some(m => m.includes('shallowReactive'))).toBe(true)
     expect(warningMessages.some(m => m.includes('customRef'))).toBe(true)
-    expect(warningMessages.some(m => m.includes('effectScope'))).toBe(true)
     expect(warningMessages.some(m => m.includes('getCurrentInstance'))).toBe(true)
     expect(warningMessages.some(m => m.includes('useSlots'))).toBe(true)
     expect(warningMessages.some(m => m.includes('useAttrs'))).toBe(true)

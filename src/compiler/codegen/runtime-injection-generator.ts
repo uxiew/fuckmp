@@ -221,7 +221,8 @@ function initializeSetupVariables(instance, variables) {
       const createRef = variable.shallowRef ? shallowRef : ref;
       instance[name] = createRef(initialize ? value : instance.data?.[name] ?? value, instance, name);
     } else if (type === 'reactive') {
-      instance[name] = reactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
+      const createReactive = variable.shallowReactive ? shallowReactive : reactive;
+      instance[name] = createReactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
     } else {
       instance[name] = value;
     }

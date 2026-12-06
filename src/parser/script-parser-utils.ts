@@ -273,10 +273,8 @@ function createMacroVariableInit(
   }
 
   if (calleeName && [
-    'shallowReactive',
     'shallowReadonly',
     'customRef',
-    'effectScope',
     'getCurrentScope',
     'getCurrentInstance',
     'useSlots',

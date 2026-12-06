@@ -19,9 +19,7 @@ export interface CompositionApiWarning {
 }
 
 const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
-  shallowReactive: 'shallowReactive 依赖浅层 Proxy 语义，原生薄桥未提供等价实现，已降级忽略',
   customRef: 'customRef 依赖 Vue track/trigger 运行时调度，原生目标不支持，已降级忽略',
-  effectScope: 'effectScope 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   getCurrentScope: 'getCurrentScope 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   onScopeDispose: 'onScopeDispose 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   getCurrentInstance: 'getCurrentInstance 依赖 Vue 运行时组件实例，原生小程序无等价实例对象，已降级忽略',
