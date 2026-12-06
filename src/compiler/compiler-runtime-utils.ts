@@ -17,7 +17,7 @@ export type CompiledRuntimeRecord = {
   injectionWxml?: string
   deepStyles?: { selector: string; line: number }[]
   deepStyleApplied?: boolean
-  setupModule?: { file: string; locals: string[] }
+  setupModule?: { file: string; identifier: string; outputSource: string; dependencies: string[] }
 }
 
 /**

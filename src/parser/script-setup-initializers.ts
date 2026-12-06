@@ -6,15 +6,8 @@ import { NativeFunctionCodegenError, printNativeFunction } from './native-functi
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { needsExecutableSetupLiteral, readStaticScriptValue } from './script-static-value.js'
 
-export interface SetupModuleBinding {
-  source: string
-  local: string
-  imported?: string
-  line: number
-}
-
 export function collectSetupInitializers(ast: t.File, filename: string,
-  writableSetup: ReadonlySet<string>, moduleBindings: Map<string, SetupModuleBinding>): Map<string, SetupInitializer> {
+  writableSetup: ReadonlySet<string>, moduleIdentifier?: string): Map<string, SetupInitializer> {
   const initializers = new Map<string, SetupInitializer>()
   const refKinds = new Map<string, string>()
   const containers = new Map<string, { value: t.Expression; declaration: NodePath<t.VariableDeclarator> }>()
@@ -39,7 +32,7 @@ export function collectSetupInitializers(ast: t.File, filename: string,
         initializers.set(id.name, { kind: 'deferred', expression: '', ...(writableSetup.has(id.name) && { writable: true }) })
         containers.set(id.name, { value, declaration: path })
       } else {
-        const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds) : null
+        const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds, moduleIdentifier) : null
         if (expression) {
           initializers.set(id.name, {
             kind: 'deferred',
@@ -60,7 +53,7 @@ export function collectSetupInitializers(ast: t.File, filename: string,
   })
 
   for (const [name, { value, declaration }] of containers) {
-    const expression = lowerSetupContainer(value, declaration, initializers, refKinds, filename, moduleBindings)
+    const expression = lowerSetupContainer(value, declaration, initializers, refKinds, filename)
     initializers.set(name, { kind: 'deferred', expression, ...(writableSetup.has(name) && { writable: true }) })
   }
 
@@ -84,8 +77,7 @@ function lowerSetupContainer(
   declaration: NodePath<t.VariableDeclarator>,
   initializers: ReadonlyMap<string, SetupInitializer>,
   refKinds: ReadonlyMap<string, string>,
-  filename: string,
-  moduleBindings: Map<string, SetupModuleBinding>
+  filename: string
 ): string {
   const file = t.file(t.program([t.expressionStatement(t.cloneNode(expression))]))
   function unsupported(path: NodePath, name: string): never {
@@ -118,20 +110,9 @@ function lowerSetupContainer(
         path.findParent(parent => parent.isFunction() && !parent.isArrowFunctionExpression()))) return
       const binding = declaration.scope.getBinding(name)
       if (!binding) {
-        if (name === 'window') unsupported(path, name)
-        return
-      }
-      const specifier = binding.path
-      const importPath = specifier.parentPath
-      if (importPath?.isImportDeclaration() && importPath.node.importKind !== 'type' &&
-        !/^(vue$|@vue\/)/.test(importPath.node.source.value) &&
-        !/\.(vue|wxss|css|scss|sass|less|styl|wxs)$/.test(importPath.node.source.value)) {
-        if (specifier.isImportSpecifier() && specifier.node.importKind === 'type') unsupported(path, name)
-        const imported = specifier.isImportDefaultSpecifier() ? 'default' :
-          specifier.isImportSpecifier() ? (t.isIdentifier(specifier.node.imported)
-            ? specifier.node.imported.name : specifier.node.imported.value) : undefined
-        moduleBindings.set(name, { local: name, source: importPath.node.source.value,
-          line: importPath.node.loc?.start.line ?? 1, ...(imported !== undefined && { imported }) })
+        if (name === 'window' && !path.parentPath.isUnaryExpression({ operator: 'typeof', argument: path.node })) {
+          unsupported(path, name)
+        }
         return
       }
       const parent = path.parentPath
@@ -163,7 +144,8 @@ function lowerExpression(
   expression: t.Expression,
   declaration: NodePath<t.VariableDeclarator>,
   initializers: ReadonlyMap<string, SetupInitializer>,
-  refKinds: ReadonlyMap<string, string>
+  refKinds: ReadonlyMap<string, string>,
+  moduleIdentifier?: string
 ): t.Expression | null {
   const clone = t.cloneNode(expression)
   const file = t.file(t.program([t.expressionStatement(clone)]))
@@ -181,7 +163,7 @@ function lowerExpression(
         !t.isBooleanLiteral(node) && !t.isNullLiteral(node) && !t.isTemplateLiteral(node) && !t.isArrayExpression(node) &&
         !t.isObjectExpression(node) && !t.isObjectProperty(node) && !t.isTemplateElement(node) &&
         !t.isMemberExpression(node) && !t.isOptionalMemberExpression(node) &&
-        !t.isCallExpression(node) && !t.isNewExpression(node) && !t.isUnaryExpression(node) &&
+        !t.isCallExpression(node) && !t.isNewExpression(node) && !t.isUnaryExpression(node) && !t.isSequenceExpression(node) &&
         !t.isBinaryExpression(node) && !t.isLogicalExpression(node) && !t.isConditionalExpression(node)) {
         supported = false
         path.stop()
@@ -191,6 +173,8 @@ function lowerExpression(
       const name = path.node.name
       const binding = declaration.scope.getBinding(name)
       const parent = path.parentPath
+      if (!binding && name === moduleIdentifier) return
+      if (!binding && name === 'window' && parent.isUnaryExpression({ operator: 'typeof', argument: path.node })) return
       if (!binding && name === '__fmpComposition' && parent.isMemberExpression({ object: path.node })) return
       if (!binding && name === 'Date' &&
         (parent.isNewExpression({ callee: path.node }) || parent.isCallExpression({ callee: path.node }) ||

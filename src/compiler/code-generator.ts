@@ -30,7 +30,7 @@ interface NativeCodeSource extends Record<string, unknown> {
 function linkSetupModule(source: NativeCodeSource | null | undefined, path: string, options: string): string {
   const module = source?.setupModule
   if (!module) return options
-  return `(({ ${module.locals.join(', ')} }) => (${options}))(require(${JSON.stringify(getRelativeRuntimePath(path, module.file))}))`
+  return `((${module.identifier}) => (${options}))(require(${JSON.stringify(getRelativeRuntimePath(path, module.file))}))`
 }
 
 function generateNativeComments(context: TransformContext | undefined, target: string): string {

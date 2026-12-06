@@ -7,7 +7,8 @@
  * - 不支持 Composition API 的显式 warning 降级边界
  */
 
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -307,6 +308,121 @@ function tap() { value = hooks[1]() + ':' + api.show(hooks[0]()) + ':' + api.enc
   expect(setData).toHaveBeenCalledTimes(1)
   expect(second.viewData.value).toBe('')
 })
+
+it('loads JSON and observes live imports in setup, handlers, computed and watch in CLI output', async () => {
+  const { root, src, result } = await createTempProject({
+    'utils/conf.json': '{"a":7}',
+    'utils/store.ts': `export let n = 0
+export function bump() { 'use strict'; if (this !== undefined) throw new Error('unexpected receiver'); n++ }
+export const format = (n: number) => n * 3
+export const multiply = (n: number) => n * 2
+export const label = (n: number) => '#' + n`,
+    'pages/index.vue': `<template><button @tap="tap">{{ banner }}|{{ total }}|{{ out }}|{{ watched }}</button></template>
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import conf from '../utils/conf.json'
+import { bump, n, format, multiply, label } from '../utils/store'
+const api = { json: () => conf.a, read: () => n, native: typeof window === 'undefined' }
+const banner = format(conf.a)
+const count = ref(0)
+const total = computed(() => multiply(count.value))
+const watched = ref('')
+watch(count, value => { watched.value = label(value) })
+const out = ref('')
+function tap() { bump(); count.value++; out.value = api.json() + ':' + api.read() + ':' + api.native }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([expect.objectContaining({ message: expect.stringContaining('computed total 无法提取完整静态依赖') })])
+  const output = join(root, 'cli-dist')
+  const cli = spawnSync(process.execPath, [
+    '--import', 'tsx', 'src/cli/index.ts', 'build',
+    '--input', src, '--output', output, '--app-id', 'touristappid'
+  ], { encoding: 'utf8', timeout: 10_000 })
+  expect(cli.error).toBeUndefined()
+  expect(cli.status, cli.stderr || cli.stdout).toBe(0)
+  const js = join(output, 'pages/index.js')
+  const register = vi.fn()
+  runInNewContext(await readFile(js, 'utf8'), { Page: register, require: createRequire(js) })
+  const instance = createWeChatInstance(register.mock.calls[0]![0])
+  const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ banner: 21, out: '', total: 0, watched: '' })
+  for (const n of [1, 2]) {
+    dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+    await flushWeChatWatchers()
+    expect(instance.viewData).toMatchObject({ out: '7:' + n + ':true', total: n * 2, watched: '#' + n })
+  }
+})
+
+it('reports an unresolved setup module at its SFC import line', async () => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ out }}</button></template>
+<script setup>
+import { format } from '../utils/missing'
+let out = ''
+function tap() { out = format(1) }
+</script>`
+  })
+  expect(result.errors.map(error => error.message)).toEqual([
+    expect.stringMatching(/pages\/index\.vue:3: setup 导入不能生成原生模块：Could not resolve "\.\.\/utils\/missing"/)
+  ])
+})
+
+it('rebuilds only the consumers of changed direct and transitive setup modules in CLI dev', async () => {
+  const consumer = `<template><button @tap="tap">{{ out }}</button></template>
+<script setup>
+import { fmt } from '../utils/fmt'
+let out = ''
+function tap() { out = fmt() }
+</script>`
+  const { root, src } = await createTempProject({
+    'utils/step.ts': 'export const step = "initialStep"',
+    'utils/fmt.ts': 'import { step } from "./step"; export const fmt = () => "initialFmt" + step',
+    'pages/index.vue': consumer,
+    'pages/other.vue': consumer,
+    'pages/unrelated.vue': '<template><view>unrelated</view></template>'
+  })
+  const output = join(root, 'cli-dist')
+  const dev = spawn(process.execPath, [
+    '--import', 'tsx', 'src/cli/index.ts', 'dev',
+    '--input', src, '--output', output, '--app-id', 'touristappid'
+  ])
+  let logs = ''
+  dev.stdout.on('data', data => { logs += data })
+  dev.stderr.on('data', data => { logs += data })
+  const exited = once(dev, 'exit')
+  try {
+    await vi.waitFor(async () => {
+      expect(await readFile(join(output, 'pages/other.js'), 'utf8')).toContain('__fmp_setup')
+      expect(await readFile(join(output, 'pages/unrelated.js'), 'utf8')).toContain('Page(')
+    }, { timeout: 6_000 })
+    for (const [file, source] of [
+      ['fmt.ts', 'import { step } from "./step"; export const fmt = () => "updatedFmt" + step'],
+      ['step.ts', 'export const step = "updatedStep"']
+    ] as const) {
+      const start = logs.length
+      await writeFile(join(src, 'utils', file), source)
+      await vi.waitFor(() =>
+        expect(logs.slice(start)).toContain('setup 模块引用方重新编译完成:'), { timeout: 5_000 })
+      expect(logs.slice(start)).toContain('/pages/index.vue')
+      expect(logs.slice(start)).toContain('/pages/other.vue')
+      expect(logs.slice(start)).not.toContain('/pages/unrelated.vue')
+    }
+    const js = join(output, 'pages/index.js')
+    const register = vi.fn()
+    runInNewContext(await readFile(js, 'utf8'), { Page: register, require: createRequire(js) })
+    const instance = createWeChatInstance(register.mock.calls[0]![0])
+    runWeChatLifecycle(instance, 'onLoad')
+    dispatchWeChatEvent(instance, await readFile(join(output, 'pages/index.wxml'), 'utf8'), 'button', 'tap')
+    await flushWeChatWatchers()
+    expect(instance.viewData.out).toBe('updatedFmtupdatedStep')
+  } finally {
+    dev.kill()
+    await exited
+  }
+}, 20_000)
 
 it('refreshes raw aliases in callable setup objects without detaching their live state', async () => {
   const { result, output } = await createTempProject({

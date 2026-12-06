@@ -372,7 +372,8 @@ export class Vue3MiniprogramCompiler {
         styleTransformer: this.styleTransformer
       },
       {
-        inputRoot: input, setupModuleTarget: { outputSource, output },
+        inputRoot: input,
+        setupModuleTarget: { outputSource, output, skipImport: (source, name) => Boolean(this.packageResolver.resolve(source, name, context.filename)) },
         ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
@@ -538,15 +539,13 @@ export class Vue3MiniprogramCompiler {
     })
   }
 
-  /**
-   * 监听模式编译
-   */
   async watch(): Promise<FSWatcher> {
     const { input, output } = this.configManager.getOptions()
     return watchCompiler(input, output, this.wxs, {
       compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
-      removeSourceFile: filePath => this.removeSourceFile(filePath)
+      removeSourceFile: filePath => this.removeSourceFile(filePath),
+      setupModuleRecords: () => [this.appConfig, ...this.compiledPages.values(), ...this.compiledComponents.values()]
     })
   }
 
