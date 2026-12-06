@@ -11,7 +11,7 @@ import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
-import { ComposableCodegenError, lowerLocalComposables } from './script-composable-utils.js'
+import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
 import { extractWxsImports, type WxsDeclaration } from './wxs-declarations.js'
 import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
@@ -217,7 +217,7 @@ export class ScriptParser {
       return result
 
     } catch (error) {
-      if (!(error instanceof ComposableCodegenError)) logger.error(`脚本解析失败: ${filename}`, error as Error)
+      if (!(error instanceof NativeFunctionCodegenError)) logger.error(`脚本解析失败: ${filename}`, error as Error)
       throw error
     }
   }

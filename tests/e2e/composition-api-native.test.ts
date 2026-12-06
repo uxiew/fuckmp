@@ -7,6 +7,7 @@
  * - 不支持 Composition API 的显式 warning 降级边界
  */
 
+import { spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { runInNewContext } from 'node:vm'
@@ -125,7 +126,7 @@ function replace() {
 })
 
 it('reports setup classes before emitted handlers can reference a missing constructor', async () => {
-  const { result } = await createTempProject({
+  const { result, src, output } = await createTempProject({
     'pages/index.vue': `<template><button @tap="open">Open</button></template>
 <script setup>
 class Box {}
@@ -134,6 +135,15 @@ function open() { return new Box() }
   })
   expect(result.errors.map(error => error.message)).toEqual([
     expect.stringMatching(/pages\/index\.vue:3: .*顶层类声明 Box.*工厂函数/)
+  ])
+  const cli = spawnSync(process.execPath, [
+    '--import', 'tsx', 'src/cli/index.ts', 'build',
+    '--input', src, '--output', output, '--app-id', 'touristappid'
+  ], { encoding: 'utf8', timeout: 10_000 })
+  expect(cli.error).toBeUndefined()
+  expect(cli.status).toBe(1)
+  expect((cli.stdout + cli.stderr).split('\n').filter(line => line.includes('顶层类声明 Box'))).toEqual([
+    expect.stringContaining(result.errors[0]!.message)
   ])
 })
 

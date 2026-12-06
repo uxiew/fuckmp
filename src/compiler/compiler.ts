@@ -3,6 +3,7 @@
  */
 
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
+import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
@@ -118,7 +119,7 @@ export class Vue3MiniprogramCompiler {
    */
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     const previousPackages = this.packageCompilations.size
-    await this.compileSourceFile(filePath, warnings)
+    await this.compileSourceFile(filePath, warnings, filePath, true)
     const { input, output } = this.configManager.getOptions()
     await refreshDeepStyles(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     const changedAttrs = refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings, filePath)
@@ -135,7 +136,9 @@ export class Vue3MiniprogramCompiler {
     })
   }
 
-  private async compileSourceFile(filePath: string, warnings?: CompileResult['warnings'], outputSource = filePath): Promise<void> {
+  private async compileSourceFile(
+    filePath: string, warnings?: CompileResult['warnings'], outputSource = filePath, logNativeDiagnostic = false
+  ): Promise<void> {
     try {
       logger.info(`编译文件: ${filePath}`)
 
@@ -237,7 +240,9 @@ export class Vue3MiniprogramCompiler {
       logger.success(`文件编译完成: ${filePath}`)
 
     } catch (error) {
-      logger.error(`文件编译失败: ${filePath}`, error as Error)
+      if (logNativeDiagnostic || !(error instanceof NativeFunctionCodegenError)) {
+        logger.error(`文件编译失败: ${filePath}`, error as Error)
+      }
       throw error
     }
   }
@@ -529,7 +534,7 @@ export class Vue3MiniprogramCompiler {
   async watch(): Promise<FSWatcher> {
     const { input, output } = this.configManager.getOptions()
     return watchCompiler(input, output, this.wxs, {
-      compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource),
+      compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
       removeSourceFile: filePath => this.removeSourceFile(filePath)
     })
