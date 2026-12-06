@@ -18,6 +18,7 @@ export type CompiledRuntimeRecord = {
   deepStyles?: { selector: string; line: number }[]
   deepStyleApplied?: boolean
   setupModule?: { file: string; identifier: string; outputSource: string; dependencies: string[] }
+  composableDependencies?: { outputSource: string; sources: string[] }
   independentRoot?: string
 }
 
@@ -38,6 +39,7 @@ export interface CollectCompiledRuntimeRecordOptions {
   renderedWxml?: CompiledRuntimeRecord['renderedWxml']
   deepStyles?: CompiledRuntimeRecord['deepStyles']
   setupModule?: CompiledRuntimeRecord['setupModule']
+  composableSources?: string[]
   independentRoot?: string | undefined
   /** 应用入口的全局 WXSS。 */
   appStyles?: string
@@ -57,6 +59,9 @@ export function collectCompiledRuntimeRecord(options: CollectCompiledRuntimeReco
   if (options.renderedWxml) record.renderedWxml = options.renderedWxml
   if (options.deepStyles?.length) record.deepStyles = options.deepStyles
   if (options.setupModule) record.setupModule = options.setupModule
+  if (options.composableSources?.length) {
+    record.composableDependencies = { outputSource: options.filePath, sources: options.composableSources }
+  }
   if (options.independentRoot) record.independentRoot = options.independentRoot
 
   options.compiledPages.delete(options.filePath)

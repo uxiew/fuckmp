@@ -53,6 +53,7 @@ export interface ScriptParseResult {
   nativeMacroReferencesLowered?: true
   setupInitializers?: Map<string, SetupInitializer>
   setupModuleImports?: SetupModuleImports
+  composableSources?: string[]
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
   compositionWarnings?: CompositionApiWarning[]
   nativeAttrs?: NativeAttrsReads
@@ -143,7 +144,7 @@ export class ScriptParser {
       // 解析为 AST
       const ast = parseScript(content)
       const wxsDeclarations = extractWxsImports(ast, filename)
-      lowerLocalComposables(ast, filename, isPage, inputRoot)
+      const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
@@ -171,6 +172,7 @@ export class ScriptParser {
         nativeMacroReferencesLowered: true,
         setupInitializers,
         ...(setupModuleImports && { setupModuleImports }),
+        ...(composableSources.length > 0 && { composableSources }),
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),

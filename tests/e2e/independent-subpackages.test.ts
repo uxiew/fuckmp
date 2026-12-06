@@ -168,6 +168,37 @@ ${specifier} from '../utils/format'
   expect(log).toContain(`pages/index.vue:2: 原生模板不能调用导入的工具函数 ${name}；请在 <script setup> 的 computed 中调用`)
 })
 
+it.each([
+  ['@tap', 'fmt(3)'],
+  ['v-on:tap', 'fmt']
+])('diagnoses a template event %s="%s" bound to an imported utility', async (directive, expression) => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <button ${directive}="${expression}">Tap</button>
+</template>
+<script setup>
+import { fmt } from '../utils/format'
+</script>`,
+    'utils/format.ts': 'export const fmt = (n: number) => String(n)'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:2: 原生模板事件不能直接绑定导入的工具函数 fmt；请在 <script setup> 中定义本地事件处理函数')
+})
+
+it.each([true, false])('diagnoses a missing JSON key at the import line (used: %s)', async used => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template><view>{{ text }}</view></template>
+<script setup>
+import conf from '../utils/conf.json'
+import { missing as textValue } from '../utils/conf.json'
+const text = conf.a + ${used ? 'textValue' : '1'}
+</script>`,
+    'utils/conf.json': '{"a":7}'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:4: setup 导入不能生成原生模块：JSON 模块 ../utils/conf.json 没有命名导出 "missing"')
+})
+
 it('diagnoses a setup utility importing Vue at the dependency line', async () => {
   const { status, log } = await build({
     'pages/index.vue': `<template><view>{{ text }}</view></template>

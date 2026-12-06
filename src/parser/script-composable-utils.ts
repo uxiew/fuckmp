@@ -28,13 +28,15 @@ export class ComposableCodegenError extends NativeFunctionCodegenError {
   }
 }
 
-export function lowerLocalComposables(ast: t.File, filename: string, isPage: boolean, inputRoot: string): void {
+export function lowerLocalComposables(ast: t.File, filename: string, isPage: boolean, inputRoot: string): string[] {
+  const sources = new Set<string>()
   traverseAST(ast, {
     Program(program) {
       const loweredLocal = new Map<NodePath, Set<t.Node>>()
       const loweredImports = new Map<NodePath<t.ImportSpecifier | t.ImportDefaultSpecifier>, Set<t.Node>>()
       const utilityImports: t.ImportDeclaration[] = []
       const rememberCall = (target: ComposableTarget, call: t.CallExpression) => {
+        if (target.external) sources.add(target.external.sourceFile)
         if (target.localPath) {
           const calls = loweredLocal.get(target.localPath) ?? new Set<t.Node>()
           calls.add(call.callee)
@@ -131,6 +133,7 @@ export function lowerLocalComposables(ast: t.File, filename: string, isPage: boo
       program.skip()
     }
   })
+  return [...sources]
 }
 
 function resolveComposableTarget(

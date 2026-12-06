@@ -320,7 +320,7 @@ export const label = (n: number) => '#' + n`,
     'pages/index.vue': `<template><button @tap="tap">{{ banner }}|{{ total }}|{{ out }}|{{ watched }}</button></template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import conf, { a as factor, 'x-y' as offset } from '../utils/conf.json'
+import conf, { a as factor, a as unusedFactor, 'x-y' as offset } from '../utils/conf.json'
 import { bump, n, format, multiply, label } from '../utils/store'
 const api = { json: () => conf.a, read: () => n, native: typeof window === 'undefined' }
 const banner = format(factor) + offset
@@ -418,6 +418,64 @@ function tap() { out = fmt() }
     dispatchWeChatEvent(instance, await readFile(join(output, 'pages/index.wxml'), 'utf8'), 'button', 'tap')
     await flushWeChatWatchers()
     expect(instance.viewData.out).toBe('updatedFmtupdatedStep')
+  } finally {
+    dev.kill()
+    await exited
+  }
+}, 20_000)
+
+it('rebuilds only consumers of an edited composable in CLI dev without a linked utility module', async () => {
+  const page = `<template><button @tap="tap">{{ out }}</button></template>
+<script setup>
+import { useCounter } from '../composables/counter'
+const { out, tap } = useCounter()
+</script>`
+  const composable = (increment: number) => `import { ref } from 'vue'
+export function useCounter() {
+  const out = ref(1)
+  function tap() { out.value += ${increment} }
+  return { out, tap }
+}`
+  const { root, src } = await createTempProject({
+    'composables/counter.ts': composable(2),
+    'pages/index.vue': page,
+    'pages/other.vue': page,
+    'pages/unrelated.vue': '<template><view>unrelated</view></template>'
+  })
+  const output = join(root, 'cli-dist')
+  const dev = spawn(process.execPath, [
+    '--import', 'tsx', 'src/cli/index.ts', 'dev',
+    '--input', src, '--output', output, '--app-id', 'touristappid'
+  ])
+  let logs = ''
+  dev.stdout.on('data', data => { logs += data })
+  dev.stderr.on('data', data => { logs += data })
+  const exited = once(dev, 'exit')
+  const source = join(src, 'composables/counter.ts')
+  try {
+    await vi.waitFor(() => {
+      for (const name of ['index', 'other', 'unrelated']) {
+        expect(logs).toMatch(new RegExp('新文件编译完成:[^\\n]*/pages/' + name + '\\.vue'))
+      }
+    }, { timeout: 6_000 })
+    const js = join(output, 'pages/index.js')
+    const initialJs = await readFile(js, 'utf8')
+    expect(initialJs).not.toContain('__fmp_setup')
+    const start = logs.length
+    await writeFile(source, composable(5))
+    await vi.waitFor(() => expect(logs.slice(start)).toContain('setup 模块引用方重新编译完成: ' + source), { timeout: 5_000 })
+    expect(logs.slice(start)).toContain('/pages/index.vue')
+    expect(logs.slice(start)).toContain('/pages/other.vue')
+    expect(logs.slice(start)).not.toContain('/pages/unrelated.vue')
+    for (const route of ['pages/index', 'pages/other']) {
+      const { options, wxml, js: changed } = await loadWeChatRegistration(output, route, 'Page')
+      expect(changed).not.toContain('__fmp_setup')
+      const instance = createWeChatInstance(options)
+      runWeChatLifecycle(instance, 'onLoad')
+      dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+      await flushWeChatWatchers()
+      expect(instance.viewData.out).toBe(6)
+    }
   } finally {
     dev.kill()
     await exited

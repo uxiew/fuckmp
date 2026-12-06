@@ -8,7 +8,7 @@ import { parseScript, traverseAST } from '@/utils/index.js'
 
 export function validateTemplateSetupImports(parsed: ParseResult): void {
   const { template, scriptSetup } = parsed.descriptor
-  if (!template?.ast || !scriptSetup || !template.content.includes('(')) return
+  if (!template?.ast || !scriptSetup || !/[(@]|v-on:/.test(template.content)) return
   const names = new Set<string>()
   for (const node of parseScript(scriptSetup.content).program.body) {
     if (!t.isImportDeclaration(node) || node.importKind === 'type' || !isSetupUtilityImport(node.source.value)) continue
@@ -30,7 +30,8 @@ export function validateTemplateSetupImports(parsed: ParseResult): void {
       for (const prop of node.props) {
         if (prop.type !== 7 || prop.name === 'for' || prop.name === 'slot') continue
         const exp = prop.exp
-        if (prop.name !== 'on') inspect(exp?.type === 4 ? exp.content : exp?.loc.source, exp?.loc.start.line, prop.name === 'if' ? locals : scoped)
+        inspect(exp?.type === 4 ? exp.content : exp?.loc.source, exp?.loc.start.line,
+          prop.name === 'if' ? locals : scoped, prop.name === 'on')
         const arg = prop.arg
         if (arg?.type === 4 && !arg.isStatic) inspect(arg.content, arg.loc.start.line, scoped)
       }
@@ -40,21 +41,28 @@ export function validateTemplateSetupImports(parsed: ParseResult): void {
     for (const child of node.children) visit(child, scoped)
   }
 
-  function inspect(source: string | undefined, line: number | undefined, locals: ReadonlySet<string>): void {
-    if (!source || !source.includes('(') || line === undefined) return
+  function inspect(source: string | undefined, line: number | undefined, locals: ReadonlySet<string>, event = false): void {
+    if (!source || line === undefined || (!event && !source.includes('('))) return
     const expression = readExpression(source)
     if (!expression) return
+    const startLine = line
+    if (event) rejectImport(expression)
     traverseAST(t.file(t.program([t.expressionStatement(expression)])), {
       'CallExpression|OptionalCallExpression'(path) {
         const call = path.node
         if (!t.isCallExpression(call) && !t.isOptionalCallExpression(call)) return
-        let callee = call.callee
-        while (t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)) callee = callee.object
-        if (!t.isIdentifier(callee) || !names.has(callee.name) || locals.has(callee.name) || path.scope.hasBinding(callee.name)) return
-        throw new NativeFunctionCodegenError(line + (callee.loc?.start.line ?? 1) - 1,
-          `原生模板不能调用导入的工具函数 ${callee.name}；请在 <script setup> 的 computed 中调用，再在模板中读取结果`, parsed.filename)
+        rejectImport(call.callee, name => path.scope.hasBinding(name))
       }
     })
+
+    function rejectImport(callee: t.Node, isShadowed?: (name: string) => boolean): void {
+      while (t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)) callee = callee.object
+      if (!t.isIdentifier(callee) || !names.has(callee.name) || locals.has(callee.name) || isShadowed?.(callee.name)) return
+      const message = event
+        ? `原生模板事件不能直接绑定导入的工具函数 ${callee.name}；请在 <script setup> 中定义本地事件处理函数，在其中调用该导入，再绑定本地函数`
+        : `原生模板不能调用导入的工具函数 ${callee.name}；请在 <script setup> 的 computed 中调用，再在模板中读取结果`
+      throw new NativeFunctionCodegenError(startLine + (callee.loc?.start.line ?? 1) - 1, message, parsed.filename)
+    }
   }
 }
 

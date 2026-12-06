@@ -14,10 +14,16 @@ const moduleName = (id: string) => createHash('sha256').update(id).digest('hex')
 export async function emitSetupModules(
   { bindings, identifier }: SetupModuleImports, importer: string, destination: string, output: string, scriptStart: number,
   independentRoot?: string
-): Promise<NonNullable<CompiledRuntimeRecord['setupModule']>> {
+): Promise<CompiledRuntimeRecord['setupModule']> {
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
   const locations = new Map<string, number>()
+  const jsonExports = new Map<string, Promise<string[]>>()
+  const readJsonExports = (source: string) => {
+    let keys = jsonExports.get(source)
+    if (!keys) jsonExports.set(source, keys = jsonModuleKeys(source))
+    return keys
+  }
   const entryImports = new Map(bindings.map((binding, index) => [`fmp-setup:${index}`, binding]))
   const linker: Plugin = {
     name: 'native-setup-modules',
@@ -41,6 +47,14 @@ export async function emitSetupModules(
           !/\.(?:[cm]?[jt]s|jsx|tsx|json)$/.test(resolved.path)) {
           return { errors: [{ text: `不能生成原生 JavaScript 模块: ${request}` }] }
         }
+        if (resolved.path.endsWith('.json') && binding?.imported !== undefined && binding.imported !== 'default') {
+          const keys = await readJsonExports(resolved.path)
+          if (!keys.includes(binding.imported)) return { errors: [{
+            text: `JSON 模块 ${request} 没有命名导出 ${JSON.stringify(binding.imported)}`,
+            detail: '请检查 JSON 顶层键名，或改用默认导入'
+          }] }
+        }
+        if (binding?.validateOnly) return { path: resolved.path, external: true, sideEffects: false }
         if (!locations.has(resolved.path)) {
           const line = binding?.line ?? locations.get(args.importer) ?? bindings[0]!.line
           locations.set(resolved.path, line)
@@ -64,7 +78,7 @@ export async function emitSetupModules(
       line = locations.get(source)!
       const built = source.endsWith('.json')
         ? await build({ ...options, plugins: [], stdin: {
-          contents: await jsonModuleSource(source),
+          contents: jsonModuleSource(source, await readJsonExports(source)),
           resolveDir: dirname(source)
         } })
         : await build({ ...options, entryPoints: [source] })
@@ -80,15 +94,20 @@ export async function emitSetupModules(
       `setup 导入不能生成原生模块：${diagnostic?.text ?? String(error)}${origin}；${alternative}`, importer, error)
   }
 
+  if (bindings.every(binding => binding.validateOnly)) return undefined
   const directory = independentRoot ? `${independentRoot}/${moduleDirectory}` : moduleDirectory
   await Promise.all([...files].map(([file, content]) => writeFile(resolve(output, directory, file), content)))
   return { file: `${directory}/${entryFile}`, identifier, outputSource: destination, dependencies: [...moduleSources.keys()] }
 }
 
-async function jsonModuleSource(source: string): Promise<string> {
+async function jsonModuleKeys(source: string): Promise<string[]> {
   const json: unknown = JSON.parse(await readFile(source, 'utf8'))
-  const keys = json && typeof json === 'object' && !Array.isArray(json) ? Object.keys(json) : []
-  const named = keys.filter(key => key !== 'default' && key !== '__esModule').map((key, index) =>
+  return json && typeof json === 'object' && !Array.isArray(json)
+    ? Object.keys(json).filter(key => key !== 'default' && key !== '__esModule') : []
+}
+
+function jsonModuleSource(source: string, keys: string[]): string {
+  const named = keys.map((key, index) =>
     `const entry${index} = data[${JSON.stringify(key)}]; export { entry${index} as ${JSON.stringify(key)} };`)
   return [`import data from ${JSON.stringify(source)}; export default data;`, ...named].join('\n')
 }

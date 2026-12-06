@@ -119,6 +119,7 @@ export interface CompilerTransformPipelineResult {
   styles: StyleTransformResult[]
   wxs?: string[]
   setupModule?: CompiledRuntimeRecord['setupModule']
+  composableSources?: string[]
 }
 
 /**
@@ -141,6 +142,7 @@ export async function parseAndTransformSfcSections(
     const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
       options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport)
+    if (scriptParseResult.composableSources) results.composableSources = scriptParseResult.composableSources
     if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
       const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1

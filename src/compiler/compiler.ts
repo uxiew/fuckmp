@@ -221,6 +221,7 @@ export class Vue3MiniprogramCompiler {
         filePath: outputSource,
         context,
         generateResult, independentRoot, ...(results.setupModule && { setupModule: results.setupModule }),
+        ...(results.composableSources && { composableSources: results.composableSources }),
         ...(results.template && { template: results.template }),
         deepStyles: collectDeepStyles(parseResult.descriptor.styles, results.styles.slice(results.template?.uiStyles?.size ?? 0)),
         ...('wxml' in generateResult && {
