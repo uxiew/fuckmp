@@ -152,9 +152,10 @@ export const fmt = (count: number, current: number) => count * factor + current`
 })
 
 it.each([
-  ['direct call', 'fmt(1)', 'import { fmt }', 'fmt'],
-  ['namespace call', 'tools.fmt?.(1)', 'import * as tools', 'tools']
-])('diagnoses a template %s to a setup utility on the SFC line', async (_, expression, specifier, name) => {
+  ['direct call', 'fmt(1)', 'import { fmt }', '导入的工具函数 fmt'],
+  ['namespace call', 'tools.fmt?.(1)', 'import * as tools', '导入值 tools 的成员'],
+  ['number method', 'K.toFixed(1)', 'import { K }', '导入值 K 的成员']
+])('diagnoses a template %s to a setup utility on the SFC line', async (_, expression, specifier, target) => {
   const { status, log } = await build({
     'pages/index.vue': `<template>
   <view>{{ ${expression} }}</view>
@@ -162,10 +163,10 @@ it.each([
 <script setup>
 ${specifier} from '../utils/format'
 </script>`,
-    'utils/format.ts': 'export const fmt = (n: number) => String(n)'
+    'utils/format.ts': 'export const fmt = (n: number) => String(n); export const K = 1'
   })
   expect(status, log).toBe(1)
-  expect(log).toContain(`pages/index.vue:2: 原生模板不能调用导入的工具函数 ${name}；请在 <script setup> 的 computed 中调用`)
+  expect(log).toContain(`pages/index.vue:2: 原生模板不能调用${target}；请在 <script setup> 的 computed 中调用`)
 })
 
 it.each([
@@ -246,6 +247,33 @@ export const meta = { title: 'ready' } as const`,
       expect(await readFile(target, 'utf8')).not.toBe('')
     }
   }
+})
+
+it.each([
+  'O.a = 5',
+  'O.a++',
+  'delete O.a',
+  '([O.a] = [5])',
+  'O = { a: 5 }',
+  'O.list.push(5)',
+  "const list = O.list; list['splice'](0, 1)",
+  'Object.assign(O, { a: 5 })',
+  "Reflect.set(O, 'a', 5)"
+])('diagnoses writes to template imports at the script line: %s', async write => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <view>{{ O.a }}</view>
+</template>
+<script setup>
+import O from '../utils/value.json'
+function mutate() {
+  ${write}
+}
+</script>`,
+    'utils/value.json': '{"a":1,"list":[1]}'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:7: 不能修改模板读取的导入值 O，否则视图快照不会更新')
 })
 
 it.each(['() => 1', 'new Date(0)', '{ nested: () => 1 }'])('diagnoses a template import of an unmappable export %s', async initializer => {

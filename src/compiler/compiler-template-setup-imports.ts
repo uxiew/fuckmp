@@ -1,4 +1,5 @@
 import { parseExpression } from '@babel/parser'
+import type { Binding, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import type { ParseResult } from '@/types/index.js'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
@@ -13,7 +14,8 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
   if (!template?.ast || !scriptSetup) return imports
   const names = new Set<string>()
   const wxsModules = new Set(parsed.wxsDeclarations?.flatMap(({ name }) => name ? [name] : []))
-  for (const node of parseScript(scriptSetup.content).program.body) {
+  const ast = parseScript(scriptSetup.content)
+  for (const node of ast.program.body) {
     if (!t.isImportDeclaration(node) || node.importKind === 'type') continue
     if (node.source.value.endsWith('.wxs')) {
       for (const specifier of node.specifiers) wxsModules.add(specifier.local.name)
@@ -28,6 +30,7 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
     }
   }
   if (names.size) visit(template.ast, new Set())
+  if (imports.size) validateTemplateImportWrites(ast, imports, parsed.filename, scriptSetup.loc.start.line)
   return imports
 
   function visit(node: VueTemplateNode, locals: ReadonlySet<string>, inLoop = false): void {
@@ -91,13 +94,86 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
     }
 
     function rejectImport(callee: t.Node, isShadowed?: (name: string) => boolean): void {
+      const member = t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)
       while (t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)) callee = callee.object
       if (!t.isIdentifier(callee) || !names.has(callee.name) || locals.has(callee.name) || isShadowed?.(callee.name)) return
+      const target = member ? `导入值 ${callee.name} 的成员` : `导入的工具函数 ${callee.name}`
       const message = event
-        ? `原生模板事件不能直接绑定导入的工具函数 ${callee.name}；请在 <script setup> 中定义本地事件处理函数，在其中调用该导入，再绑定本地函数`
-        : `原生模板不能调用导入的工具函数 ${callee.name}；请在 <script setup> 的 computed 中调用，再在模板中读取结果`
+        ? `原生模板事件不能直接绑定${target}；请在 <script setup> 中定义本地事件处理函数，在其中调用该导入，再绑定本地函数`
+        : `原生模板不能调用${target}；请在 <script setup> 的 computed 中调用，再在模板中读取结果`
       throw new NativeFunctionCodegenError(startLine + (callee.loc?.start.line ?? 1) - 1, message, parsed.filename)
     }
+  }
+}
+
+const mutatingMethods = new Set(['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'])
+const objectMutators = new Set(['assign', 'defineProperties', 'defineProperty', 'freeze', 'preventExtensions', 'seal', 'setPrototypeOf'])
+const reflectMutators = new Set(['defineProperty', 'deleteProperty', 'preventExtensions', 'set', 'setPrototypeOf'])
+
+function validateTemplateImportWrites(ast: t.File, imports: ReadonlyMap<string, number>, filename: string, startLine: number): void {
+  traverseAST(ast, {
+    AssignmentExpression(path) { checkTarget(path.node.left, path.scope) },
+    UpdateExpression(path) { checkTarget(path.node.argument, path.scope) },
+    UnaryExpression(path) {
+      if (path.node.operator === 'delete') checkTarget(path.node.argument, path.scope)
+    },
+    'ForInStatement|ForOfStatement'(path) {
+      if (path.isForInStatement() || path.isForOfStatement()) checkTarget(path.node.left, path.scope)
+    },
+    'CallExpression|OptionalCallExpression'(path) {
+      if (!path.isCallExpression() && !path.isOptionalCallExpression()) return
+      const { callee, arguments: args } = path.node
+      if (!t.isMemberExpression(callee) && !t.isOptionalMemberExpression(callee)) return
+      const method = !callee.computed && t.isIdentifier(callee.property) ? callee.property.name :
+        t.isStringLiteral(callee.property) ? callee.property.value : ''
+      if (mutatingMethods.has(method)) check(callee.object, path.scope, path.node)
+      if (t.isIdentifier(callee.object) && !path.scope.getBinding(callee.object.name) &&
+          (callee.object.name === 'Object' && objectMutators.has(method) ||
+           callee.object.name === 'Reflect' && reflectMutators.has(method))) {
+        check(args[0], path.scope, path.node)
+      }
+    }
+  })
+
+  function checkTarget(target: t.Node | null, scope: Scope): void {
+    const node = unwrap(target)
+    if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) check(node.object, scope, node)
+    else if (t.isIdentifier(node) && imported(scope.getBinding(node.name))) check(node, scope, node)
+    else if (t.isArrayPattern(node)) node.elements.forEach(element => checkTarget(element, scope))
+    else if (t.isObjectPattern(node)) node.properties.forEach(property =>
+      checkTarget(t.isRestElement(property) ? property.argument : property.value, scope))
+    else if (t.isAssignmentPattern(node)) checkTarget(node.left, scope)
+    else if (t.isRestElement(node)) checkTarget(node.argument, scope)
+  }
+
+  function check(value: t.Node | null | undefined, scope: Scope, write: t.Node): void {
+    const name = origin(value, scope, new Set())
+    if (!name) return
+    throw new NativeFunctionCodegenError(startLine + (write.loc?.start.line ?? 1) - 1,
+      `不能修改模板读取的导入值 ${name}，否则视图快照不会更新；请在 <script setup> 中创建本地响应式副本，并在脚本和模板中使用该副本`, filename)
+  }
+
+  function origin(value: t.Node | null | undefined, scope: Scope, seen: Set<Binding>): string | undefined {
+    const node = unwrap(value)
+    if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) return origin(node.object, scope, seen)
+    if (!t.isIdentifier(node)) return
+    const binding = scope.getBinding(node.name)
+    if (imported(binding)) return node.name
+    if (!binding?.constant || !binding.path.isVariableDeclarator() || seen.has(binding)) return
+    const { id, init } = binding.path.node
+    if (!t.isIdentifier(id)) return
+    seen.add(binding)
+    return origin(init, binding.path.scope, seen)
+  }
+
+  function imported(binding: Binding | undefined): boolean {
+    return binding?.kind === 'module' && imports.has(binding.identifier.name)
+  }
+
+  function unwrap(node: t.Node | null | undefined): t.Node | null | undefined {
+    while (t.isTSAsExpression(node) || t.isTSSatisfiesExpression(node) || t.isTSTypeAssertion(node) ||
+      t.isTSNonNullExpression(node) || t.isParenthesizedExpression(node)) node = node.expression
+    return node
   }
 }
 
