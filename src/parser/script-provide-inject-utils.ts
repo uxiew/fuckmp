@@ -13,6 +13,7 @@ export interface NativeProvideSpec {
   packetKey: string
   valueKind: 'reactive' | 'static' | 'function' | 'object'
   expression: string
+  readonlyRef?: 'r' | 's'
   staticValue?: unknown
   members?: NativeProvideMember[]
 }
@@ -94,9 +95,9 @@ export function extractNativeProvideInject(
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
-          } else if (t.isIdentifier(readonlySource) && refNames.has(readonlySource.name)) {
-            nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.name })
-          } else if (t.isIdentifier(readonlySource) && reactiveNames.has(readonlySource.name)) {
+          } else if (readonlySource && t.isIdentifier(readonlySource.value) && refNames.has(readonlySource.value.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.value.name, readonlyRef: readonlySource.mark })
+          } else if (readonlySource && t.isIdentifier(readonlySource.value) && reactiveNames.has(readonlySource.value.name)) {
             warnings.push({
               api: 'provide',
               line: callPath.node.loc?.start.line,
@@ -151,6 +152,18 @@ export function extractNativeProvideInject(
               path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
             const targets = injectedWriteTargets(target, path.scope, injectBindings)
             if (!targets.size) return
+            if ((path.isAssignmentExpression() || path.isUpdateExpression()) &&
+              t.isMemberExpression(target) && isRefValue(target) && t.isIdentifier(target.object)) {
+              const binding = path.scope.getBinding(target.object.name)
+              const spec = binding && injectBindings.get(binding)
+              if (spec) {
+                warnings.push({ api: 'inject', message: `注入值 "${spec.variable}" 为只读，原生实例将拒绝写入`, line: path.node.loc?.start.line })
+                target.object = t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('protectInjectWrite')), [
+                  nativeInjectRead(spec)
+                ])
+                return
+              }
+            }
             for (const variable of targets) {
               warnings.push({ api: 'inject', message: `注入值 "${variable}" 为只读，已省略写入操作`, line: path.node.loc?.start.line })
             }
@@ -183,11 +196,11 @@ export function extractNativeProvideInject(
   return { nativeProvides, nativeInjects }
 }
 
-function readReadonlySource(node: t.Node | undefined): t.Node | undefined {
+function readReadonlySource(node: t.Node | undefined): { value: t.Node | undefined; mark: 'r' | 's' } | undefined {
   if (!t.isCallExpression(node) || !t.isMemberExpression(node.callee) || node.callee.loc ||
     !t.isIdentifier(node.callee.object, { name: '__fmpComposition' }) ||
     !t.isIdentifier(node.callee.property, { name: 'readonly' })) return
-  return node.arguments[0]
+  return { value: node.arguments[0], mark: t.isBooleanLiteral(node.arguments[1], { value: true }) ? 's' : 'r' }
 }
 
 function isRefValue(node: t.MemberExpression | t.OptionalMemberExpression): boolean {

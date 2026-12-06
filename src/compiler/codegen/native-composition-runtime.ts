@@ -2,6 +2,7 @@ export const nativeCompositionRuntime = `
 const rawObjects = new WeakSet();
 const proxyTargets = new WeakMap();
 const readonlyViews = [new WeakMap(), new WeakMap()];
+const readonlyValues = new WeakSet();
 const triggerVersions = new WeakMap();
 const injectionDefaults = new WeakMap();
 const providedFunctions = new Map();
@@ -77,6 +78,9 @@ const __fmpComposition = {
   isRef(value) {
     return !!(value && (value._isRef || value._isComputed));
   },
+  isReadonly(value) {
+    return readonlyValues.has(value);
+  },
   readonly(value, shallow) {
     const raw = __fmpComposition.toRaw(value);
     if (!raw || typeof raw !== 'object' || rawObjects.has(raw)) return value;
@@ -100,7 +104,12 @@ const __fmpComposition = {
     });
     cache.set(value, proxy);
     proxyTargets.set(proxy, value);
+    readonlyValues.add(proxy);
     return proxy;
+  },
+  protectInjectWrite(value) {
+    return __fmpComposition.isReadonly(value) ? value :
+      __fmpComposition.readonly({ _isRef: true, value: __fmpComposition.unref(value) }, true);
   },
   warnReadonly(name) {
     console.warn('不能写入只读绑定: ' + name);
@@ -218,7 +227,11 @@ const __fmpComposition = {
         value = readProvided(owner, key);
       }
     } else if (packet && Object.prototype.hasOwnProperty.call(packet, key)) {
-      value = mark ? providedFunctions.get(packet[key]) : packet[key];
+      if (mark === 'r' || mark === 's') {
+        value = __fmpComposition.readonly({ _isRef: true, value: packet[key] }, mark === 's');
+      } else {
+        value = mark ? providedFunctions.get(packet[key]) : packet[key];
+      }
     } else {
       let defaults = injectionDefaults.get(instance);
       if (!defaults) injectionDefaults.set(instance, defaults = new Map());

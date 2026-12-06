@@ -9,7 +9,7 @@
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
-import { getVueCallName, isInjectRefDefault, isInlineInjectFactory, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
+import { getVueCallName, isInjectRefDefault, isInlineInjectFactory, isSetupCall, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 
 export interface CompositionApiWarning {
@@ -103,6 +103,23 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
     CallExpression(path) {
       const apiName = getVueCallName(path.node, path.scope)
       if (!apiName) return
+      const [arg] = path.node.arguments
+      if (apiName === 'isReadonly' && path.node.arguments.length === 1 && t.isIdentifier(arg)) {
+        const injected = path.scope.getBinding(arg.name)?.path
+        if (injected?.isVariableDeclarator() && isSetupDeclaration(injected.parentPath) &&
+          t.isCallExpression(injected.node.init) && getVueCallName(injected.node.init, injected.scope) === 'inject') {
+          const read = compositionCall('isReadonly', [arg])
+          const declaration = path.parentPath
+          if (isSetupCall(path) && declaration.isVariableDeclarator() && t.isIdentifier(declaration.node.id)) {
+            const binding = declaration.scope.getBinding(declaration.node.id.name)
+            if (binding) readonlyBindings.set(binding, { shallow: false, unwrap: true })
+            path.replaceWith(t.callExpression(t.identifier('computed'), [t.arrowFunctionExpression([], read)]))
+          } else {
+            path.replaceWith(read)
+          }
+          return
+        }
+      }
       if ((apiName === 'ref' || apiName === 'shallowRef') && isInlineInjectFactory(path)) {
         const [value = t.unaryExpression('void', t.numericLiteral(0))] = path.node.arguments
         if (path.node.arguments.length <= 1 && t.isExpression(value)) {

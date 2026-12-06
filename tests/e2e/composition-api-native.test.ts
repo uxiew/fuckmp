@@ -100,31 +100,53 @@ const count = ref(0)
 provide(countKey, readonly(count))
 function increment() { count.value++ }
 </script>`,
-    'components/Injected.vue': `<template><button @tap="mutate">{{ count }}</button></template>
-<script setup>
+    'components/Injected.vue': `<template>
+  <view>
+    <text>injected:{{ count }} readonly:{{ readOnly }}</text>
+    <button @tap="mutate">Try mutation</button>
+  </view>
+</template>
+<script setup lang="ts">
 import { inject, isReadonly, ref } from 'vue'
 import { countKey } from '../count-key'
 const count = inject(countKey, ref(-1))
-function mutate() { if (!isReadonly(count)) count.value++ }
+const readOnly = isReadonly(count)
+const seen = ref(false)
+function mutate() {
+  seen.value = readOnly && isReadonly(count)
+  count.value++
+  const target = count
+  target.value++
+}
 </script>`
   })
   expect(result.errors).toEqual([])
   const parent = await loadWeChatRegistration(output, 'pages/provide', 'Page')
   const child = await loadWeChatRegistration(output, 'components/Injected', 'Component')
   expect(parent.wxml).toContain('fmp-inject=')
+  expect(child.wxml).toContain('readonly:{{readOnly}}')
   expect(child.js).not.toMatch(/(?<![.\w])count\.value/)
   const page = createWeChatInstance(parent.options)
   const instance = createWeChatInstance(child.options)
   runWeChatLifecycle(page, 'onLoad')
   runWeChatLifecycle(instance, 'attached')
-  expect(instance.data.count).toBe(-1)
+  expect(instance.data).toMatchObject({ count: -1, readOnly: false })
   setWeChatProperties(instance, { fmpInject: readInjectionPacket(parent.wxml, page.data) })
-  expect(instance.data.count).toBe(0)
-  dispatchWeChatEvent(instance, child.wxml, 'button', 'tap')
-  expect(instance.data.count).toBe(0)
+  expect(instance.data).toMatchObject({ count: 0, readOnly: true })
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ count: 0, readOnly: true })
   dispatchWeChatEvent(page, parent.wxml, 'button', 'tap')
   setWeChatProperties(instance, { fmpInject: readInjectionPacket(parent.wxml, page.data) })
   expect(instance.data.count).toBe(1)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    dispatchWeChatEvent(instance, child.wxml, 'button', 'tap')
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('只读'))).toHaveLength(2)
+    await flushWeChatWatchers()
+    expect(instance.viewData).toMatchObject({ count: 1, readOnly: true, seen: true })
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 it('keeps a ref fallback usable when an injection key cannot be resolved', async () => {

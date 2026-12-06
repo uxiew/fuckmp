@@ -186,6 +186,7 @@ export interface TransformContext {
     key: string
     packetKey: string
     valueKind: 'reactive' | 'static' | 'function' | 'object'
+    readonlyRef?: 'r' | 's'
     expression: string
     staticValue?: unknown
     members?: NativeProvideMember[]

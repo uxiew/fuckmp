@@ -86,7 +86,9 @@ export function applyNativeProvideInject(
 function providedReadExpression(item: NativeProvideSpec): string {
   switch (item.valueKind) {
     case 'static': return JSON.stringify(item.staticValue ?? null)
-    case 'reactive': return `this.data[${JSON.stringify(item.expression)}]`
+    case 'reactive': return item.readonlyRef
+      ? `__fmpComposition.readonly(__fmpComposition.providedRef(this, ${JSON.stringify(item.expression)}), ${item.readonlyRef === 's'})`
+      : `this.data[${JSON.stringify(item.expression)}]`
     case 'function': return `this[${JSON.stringify(item.expression)}].bind(this)`
     case 'object': return `__fmpComposition.providedObject({ ${(item.members ?? []).map(member =>
       `${JSON.stringify(member.name)}: ${providedMemberExpression(member)}`).join(', ')} })`
@@ -113,7 +115,11 @@ export function injectProvidedAttrsToWxml(
   const entries = Object.values(context.providedValues ?? {})
   if (!tagNames.size || !targets.size) return { wxml, skipped, forwarded }
 
-  const entriesArgs = entries.map(entry => `['${entry.packetKey}', ${entry.expression}${entry.valueKind === 'function' ? ', true' : entry.valueKind === 'object' ? ", 'o'" : ''}]`)
+  const entriesArgs = entries.map(entry => {
+    const mark = entry.valueKind === 'function' ? ', true' : entry.valueKind === 'object' ? ", 'o'" :
+      entry.readonlyRef ? `, '${entry.readonlyRef}'` : ''
+    return `['${entry.packetKey}', ${entry.expression}${mark}]`
+  })
   const expression = entries.length
     ? `fmpInjection.merge(${context.isPage ? 'null' : NATIVE_INJECT_PROPERTY}, [${entriesArgs.join(', ')}])`
     : NATIVE_INJECT_PROPERTY
