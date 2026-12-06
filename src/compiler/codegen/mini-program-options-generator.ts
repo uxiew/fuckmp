@@ -62,7 +62,8 @@ export class MiniProgramOptionsGenerator {
     }
 
     const setup = serializeSetupVariables(context)
-    if (setup.some(variable => 'initialize' in variable || variable.type === 'templateRef') || context.nativeWatcherEntries) {
+    if (setup.some(variable => 'initialize' in variable || variable.type === 'templateRef' || variable.type === 'writableData') ||
+      context.nativeWatcherEntries) {
       options._reactiveVariables = setup
     }
     return this.serializer.stringifyWithFunctions(filterInvalidOptions(options))
@@ -204,7 +205,7 @@ export class MiniProgramOptionsGenerator {
 
 type SetupVariable = {
   name: string
-  type: ReactiveVariableInfo['type'] | 'data' | 'templateRef'
+  type: ReactiveVariableInfo['type'] | 'data' | 'writableData' | 'templateRef'
   shallowRef?: true
   sharedKey?: string
   initialValue?: unknown
@@ -240,8 +241,11 @@ function serializeSetupVariables(context: SetupContext, template?: TemplateTrans
         ...(variable?.shallowRef && { shallowRef: true }),
         initialize: new ExecutableOptionValue(`function() { return (${initializer.expression}); }`)
       })
-    } else if (initializer.kind === 'static' && variable) {
-      appendStatic(variable)
+    } else if (initializer.kind === 'static') {
+      if (variable) appendStatic(variable)
+      else if (initializer.writable) setup.push({
+        name, type: 'writableData', initialValue: new LiteralOptionValue(initializer.value)
+      })
     }
   }
   remaining.forEach(appendStatic)

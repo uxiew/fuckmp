@@ -5,7 +5,7 @@ import { generateCode, traverseAST } from '@/utils/index.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
 
-export function collectSetupInitializers(ast: t.File): Map<string, SetupInitializer> {
+export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet<string> = new Set()): Map<string, SetupInitializer> {
   const initializers = new Map<string, SetupInitializer>()
   const refKinds = new Map<string, string>()
   traverseAST(ast, {
@@ -24,7 +24,7 @@ export function collectSetupInitializers(ast: t.File): Map<string, SetupInitiali
       const staticValue = readStaticScriptValue(value)
       if (staticValue !== undefined || (!value && macro !== 'reactive') ||
         (t.isIdentifier(value, { name: 'undefined' }) && !path.scope.getBinding('undefined'))) {
-        initializers.set(id.name, { kind: 'static', value: staticValue })
+        initializers.set(id.name, { kind: 'static', value: staticValue, ...(writableSetup.has(id.name) && { writable: true }) })
       } else {
         const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds) : null
         if (expression) {

@@ -32,6 +32,99 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
+it('keeps setup let writes in the instance when a watcher calls a helper', async () => {
+  const { output, result } = await createTempProject({
+    'pages/watch.vue': `<template><button @tap="increment">{{ record }}</button></template>
+<script setup>
+import { ref, watch } from 'vue'
+const source = ref(0)
+let record = ''
+function stamp(s) { record += s }
+watch(source, n => stamp(n + ';'), { immediate: true })
+function increment() { source.value++ }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/watch', 'Page')
+  expect(page.js).toContain('this._fmpWritableSetup.record += s')
+  expect(page.wxml).toContain('{{record}}')
+  const instance = createWeChatInstance(page.options)
+  runWeChatLifecycle(instance, 'onLoad')
+  expect(instance.data.record).toBe('0;')
+  dispatchWeChatEvent(instance, page.wxml, 'button', 'tap')
+  await flushWeChatWatchers(instance)
+  expect(instance.data.record).toBe('0;1;')
+  const fresh = createWeChatInstance(page.options)
+  runWeChatLifecycle(fresh, 'onLoad')
+  expect(fresh.data.record).toBe('0;')
+})
+
+it('links a Symbol injection of readonly ref without emitting a bare consumer binding', async () => {
+  const { output, result } = await createTempProject({
+    'count-key.ts': "export const countKey = Symbol('count')",
+    'pages/provide.vue': `<template><view><button @tap="increment">Increment</button><Injected /></view></template>
+<script setup>
+import { readonly, ref, provide } from 'vue'
+import { countKey } from '../count-key'
+import Injected from '../components/Injected.vue'
+const count = ref(0)
+provide(countKey, readonly(count))
+function increment() { count.value++ }
+</script>`,
+    'components/Injected.vue': `<template><button @tap="mutate">{{ count }}</button></template>
+<script setup>
+import { inject, isReadonly, ref } from 'vue'
+import { countKey } from '../count-key'
+const count = inject(countKey, ref(-1))
+function mutate() { if (!isReadonly(count)) count.value++ }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const parent = await loadWeChatRegistration(output, 'pages/provide', 'Page')
+  const child = await loadWeChatRegistration(output, 'components/Injected', 'Component')
+  expect(parent.wxml).toContain('fmp-inject=')
+  expect(child.js).not.toMatch(/(?<![.\w])count\.value/)
+  const page = createWeChatInstance(parent.options)
+  const instance = createWeChatInstance(child.options)
+  runWeChatLifecycle(page, 'onLoad')
+  runWeChatLifecycle(instance, 'attached')
+  expect(instance.data.count).toBe(-1)
+  setWeChatProperties(instance, { fmpInject: readInjectionPacket(parent.wxml, page.data) })
+  expect(instance.data.count).toBe(0)
+  dispatchWeChatEvent(instance, child.wxml, 'button', 'tap')
+  expect(instance.data.count).toBe(0)
+  dispatchWeChatEvent(page, parent.wxml, 'button', 'tap')
+  setWeChatProperties(instance, { fmpInject: readInjectionPacket(parent.wxml, page.data) })
+  expect(instance.data.count).toBe(1)
+})
+
+it('keeps a ref fallback usable when an injection key cannot be resolved', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><Injected /></template>
+<script setup>import Injected from '../components/Injected.vue'</script>`,
+    'components/Injected.vue': `<template><button @tap="mutate">{{ count }} {{ seen }}</button></template>
+<script setup>
+import { inject, ref } from 'vue'
+let countKey = Symbol('count')
+const count = inject(countKey, ref(-1))
+const seen = ref(0)
+function mutate() { count.value++; seen.value = count.value }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual(expect.arrayContaining([
+    expect.objectContaining({ file: expect.stringMatching(/Injected\.vue$/), line: 5, message: expect.stringContaining('使用默认值') })
+  ]))
+  const child = await loadWeChatRegistration(output, 'components/Injected', 'Component')
+  expect(child.js).toContain('__fmpComposition.readInject(this, null,')
+  expect(child.js).not.toMatch(/(?<![.\w])count\.value/)
+  const instance = createWeChatInstance(child.options)
+  runWeChatLifecycle(instance, 'attached')
+  expect(instance.data.count).toBe(-1)
+  dispatchWeChatEvent(instance, child.wxml, 'button', 'tap')
+  expect(instance.data).toMatchObject({ count: -1, seen: -1 })
+})
+
 it('dispatches the payload to the Vue listener and combines an update listener with its model', async () => {
   const { result, output } = await createTempProject({
     'components/Emitter.vue': `<template><button id="emit" @tap="fire">Emit</button></template>

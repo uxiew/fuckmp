@@ -22,6 +22,7 @@ export interface NativeInjectSpec {
   variable: string
   packetKey: string
   isPage: boolean
+  fallbackOnly?: true
   defaultValue?: SetupStaticValue
   defaultGetter?: string
 }
@@ -32,7 +33,7 @@ export const NATIVE_INJECT_PROPERTY = 'fmpInject'
 function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false): t.CallExpression {
   return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('readInject')), [
     t.thisExpression(),
-    spec.isPage ? t.nullLiteral() : t.memberExpression(
+    spec.isPage || spec.fallbackOnly ? t.nullLiteral() : t.memberExpression(
       t.memberExpression(t.thisExpression(), t.identifier('properties')),
       t.identifier(NATIVE_INJECT_PROPERTY)
     ),
@@ -87,11 +88,14 @@ export function extractNativeProvideInject(
           const [keyNode, value] = callPath.node.arguments
           const key = resolveInjectionKey(keyNode, program.scope, filename, inputRoot)
           if (!key) continue
+          const readonlySource = readReadonlySource(value)
           const staticValue = readStaticScriptValue(value)
           if (staticValue !== undefined) {
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
+          } else if (t.isIdentifier(readonlySource) && refNames.has(readonlySource.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.name })
           } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
           } else if (t.isObjectExpression(value)) {
@@ -113,10 +117,17 @@ export function extractNativeProvideInject(
             const { id, init } = decl.node
             if (!t.isIdentifier(id) || !t.isCallExpression(init) || getVueCallName(init, program.scope) !== 'inject') continue
             const key = resolveInjectionKey(init.arguments[0], program.scope, filename, inputRoot)
-            if (!key) continue
-            const parsed = parseInjectCall({ ...key, variable: id.name, isPage }, init, program, filename)
-            if (!parsed) continue
-            nativeInjects.push(parsed)
+            const spec: NativeInjectSpec = { ...(key ?? { key: '', packetKey: '', fallbackOnly: true }), variable: id.name, isPage }
+            const parsed = parseInjectCall(spec, init, program, filename)
+            if (!key || !parsed) {
+              warnings.push({
+                api: 'inject',
+                line: init.loc?.start.line,
+                message: parsed ? '动态注入键无法映射，使用默认值；请改用静态字符串或可静态解析的 Symbol 键' :
+                  '默认值无法在原生实例中执行，使用 undefined；请改用静态值或受支持的 ref 默认值'
+              })
+            }
+            nativeInjects.push(parsed ?? spec)
             toRemove.push(decl)
           }
         }
@@ -164,6 +175,13 @@ export function extractNativeProvideInject(
   })
 
   return { nativeProvides, nativeInjects }
+}
+
+function readReadonlySource(node: t.Node | undefined): t.Node | undefined {
+  if (!t.isCallExpression(node) || !t.isMemberExpression(node.callee) || node.callee.loc ||
+    !t.isIdentifier(node.callee.object, { name: '__fmpComposition' }) ||
+    !t.isIdentifier(node.callee.property, { name: 'readonly' })) return
+  return node.arguments[0]
 }
 
 function isRefValue(node: t.MemberExpression | t.OptionalMemberExpression): boolean {

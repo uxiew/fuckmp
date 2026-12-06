@@ -247,7 +247,7 @@ export interface TransformContext {
 export type SetupStaticValue = null | string | number | boolean | SetupStaticValue[] | { [key: string]: SetupStaticValue }
 
 export type SetupInitializer =
-  | { kind: 'static'; value: SetupStaticValue | undefined }
+  | { kind: 'static'; value: SetupStaticValue | undefined; writable?: true }
   | { kind: 'deferred'; expression: string }
   | { kind: 'unsupported'; reason: string; line?: number }
 

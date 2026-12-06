@@ -5,7 +5,7 @@ import { getVueCallName, isInjectRefDefault, isSetupDeclaration } from './script
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 
-export function lowerMacroReferences(ast: t.File, filename: string): CompositionApiWarning[] {
+export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>()): CompositionApiWarning[] {
   const emitBindings = new Set<Binding>()
   const warnings: CompositionApiWarning[] = []
   const modelBindings = new Map<Binding, string>()
@@ -14,6 +14,16 @@ export function lowerMacroReferences(ast: t.File, filename: string): Composition
   const reactiveBindings = new Set<Binding>()
   const refBindings = new Set<Binding>()
   const staticBindings = new Set<Binding>()
+  const writableBindings = new Set<Binding>()
+
+  function rewriteTarget(path: NodePath): void {
+    if (!isInstanceExpression(path)) return
+    const targets = path.getBindingIdentifierPaths(true)
+    for (const paths of Object.values(targets)) for (const identifier of paths) {
+      const binding = identifier.scope.getBinding(identifier.node.name)
+      if (binding && writableBindings.has(binding)) identifier.replaceWith(writableValue(identifier.node.name))
+    }
+  }
 
   traverseAST(ast, {
     FunctionDeclaration(path) {
@@ -30,8 +40,13 @@ export function lowerMacroReferences(ast: t.File, filename: string): Composition
       }
       if (t.isIdentifier(id)) {
         const binding = path.scope.getBinding(id.name)
-        if (binding?.kind === 'const' && binding.constant && readStaticScriptValue(init) !== undefined) {
+        const value = readStaticScriptValue(init)
+        if (binding?.kind === 'const' && binding.constant && value !== undefined) {
           staticBindings.add(binding)
+        } else if ((binding?.kind === 'let' || binding?.kind === 'var') && (!init || value !== undefined) &&
+          binding.constantViolations.some(write => write.getFunctionParent())) {
+          writableBindings.add(binding)
+          writableSetup.add(id.name)
         }
       }
       if (!t.isCallExpression(init)) return
@@ -68,6 +83,10 @@ export function lowerMacroReferences(ast: t.File, filename: string): Composition
   })
 
   traverseAST(ast, {
+    AssignmentExpression(path) { rewriteTarget(path.get('left')) },
+    UpdateExpression(path) { rewriteTarget(path.get('argument')) },
+    ForInStatement(path) { if (!t.isVariableDeclaration(path.node.left)) rewriteTarget(path.get('left')) },
+    ForOfStatement(path) { if (!t.isVariableDeclaration(path.node.left)) rewriteTarget(path.get('left')) },
     ReferencedIdentifier(path) {
       if (path.findParent(parent => parent.isTSType())) return
       const binding = path.scope.getBinding(path.node.name)
@@ -77,7 +96,9 @@ export function lowerMacroReferences(ast: t.File, filename: string): Composition
           ? t.memberExpression(t.thisExpression(), t.identifier('properties'))
           : modelData(prop.property))
       } else if (binding && isInstanceExpression(path)) {
-        if (reactiveBindings.has(binding) || refBindings.has(binding)) {
+        if (writableBindings.has(binding)) {
+          path.replaceWith(writableValue(path.node.name))
+        } else if (reactiveBindings.has(binding) || refBindings.has(binding)) {
           path.replaceWith(t.memberExpression(t.thisExpression(), t.identifier(path.node.name)))
         } else if (staticBindings.has(binding)) {
           path.replaceWith(modelData(path.node.name))
@@ -127,6 +148,10 @@ export function lowerMacroReferences(ast: t.File, filename: string): Composition
     }
   })
   return warnings
+}
+
+function writableValue(name: string): t.MemberExpression {
+  return t.memberExpression(t.memberExpression(t.thisExpression(), t.identifier('_fmpWritableSetup')), t.identifier(name))
 }
 
 function isInstanceExpression(path: NodePath): boolean {

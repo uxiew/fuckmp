@@ -167,6 +167,19 @@ function initializeSetupVariables(instance, variables) {
       continue;
     }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
+    if (type === 'writableData') {
+      let current = value;
+      Object.defineProperty(instance._fmpWritableSetup ||= Object.create(null), name, {
+        configurable: true,
+        get: () => current,
+        set(next) {
+          if (Object.is(current, next)) return;
+          current = next;
+          instance.setData?.({ [name]: toNativeSetupData(next) });
+        }
+      });
+      continue;
+    }
     if (variable.sharedKey) {
       attachSharedSetupState(instance, variable, value);
       continue;

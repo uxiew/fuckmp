@@ -55,11 +55,13 @@ export function applyNativeProvideInject(
   }
 
   if (!injects?.length) return
-  if (!context.isPage) enableInjectionPacket(context)
-  const injectedValues = context.injectedValues ??= Object.create(null) as NonNullable<TransformContext['injectedValues']>
+  if (!context.isPage && injects.some(inj => !inj.fallbackOnly)) enableInjectionPacket(context)
   const defaultsToPrime: string[] = []
   for (const inj of injects) {
-    injectedValues[inj.variable] = inj
+    if (!inj.fallbackOnly) {
+      const injectedValues = context.injectedValues ??= Object.create(null) as NonNullable<TransformContext['injectedValues']>
+      injectedValues[inj.variable] = inj
+    }
     const expression = buildNativeInjectRead(inj)
     if (inj.defaultGetter) {
       context.methods[`_fmpDefault_${inj.variable}`] = {
