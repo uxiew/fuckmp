@@ -2,7 +2,7 @@ import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
-import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
+import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
 import { printNativeFunction } from './native-function-codegen.js'
@@ -13,6 +13,7 @@ export interface NativeProvideSpec {
   packetKey: string
   valueKind: 'reactive' | 'static' | 'function' | 'object'
   expression: string
+  readonlyRef?: 'r' | 's'
   staticValue?: unknown
   members?: NativeProvideMember[]
 }
@@ -22,6 +23,7 @@ export interface NativeInjectSpec {
   variable: string
   packetKey: string
   isPage: boolean
+  fallbackOnly?: true
   defaultValue?: SetupStaticValue
   defaultGetter?: string
 }
@@ -32,7 +34,7 @@ export const NATIVE_INJECT_PROPERTY = 'fmpInject'
 function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false): t.CallExpression {
   return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('readInject')), [
     t.thisExpression(),
-    spec.isPage ? t.nullLiteral() : t.memberExpression(
+    spec.isPage || spec.fallbackOnly ? t.nullLiteral() : t.memberExpression(
       t.memberExpression(t.thisExpression(), t.identifier('properties')),
       t.identifier(NATIVE_INJECT_PROPERTY)
     ),
@@ -87,11 +89,20 @@ export function extractNativeProvideInject(
           const [keyNode, value] = callPath.node.arguments
           const key = resolveInjectionKey(keyNode, program.scope, filename, inputRoot)
           if (!key) continue
+          const readonlySource = readReadonlySource(value)
           const staticValue = readStaticScriptValue(value)
           if (staticValue !== undefined) {
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
+          } else if (readonlySource && t.isIdentifier(readonlySource.value) && refNames.has(readonlySource.value.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.value.name, readonlyRef: readonlySource.mark })
+          } else if (readonlySource && t.isIdentifier(readonlySource.value) && reactiveNames.has(readonlySource.value.name)) {
+            warnings.push({
+              api: 'provide',
+              line: callPath.node.loc?.start.line,
+              message: '原生注入数据包无法保留 readonly(reactive(...)) 的只读代理，已省略；请用 computed(() => state.field) 提供所需字段'
+            })
           } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
           } else if (t.isObjectExpression(value)) {
@@ -102,7 +113,7 @@ export function extractNativeProvideInject(
             const id = program.scope.generateUidIdentifier('fmpProvideFunction')
             program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(id, value)]))
             nativeProvides.push({ ...key, valueKind: 'function', expression: id.name })
-          } else if (t.isIdentifier(value) && getSetupFunction(value.name, program.scope)) {
+          } else if (t.isIdentifier(value) && getSetupFunctionPath(value.name, program.scope)) {
             nativeProvides.push({ ...key, valueKind: 'function', expression: value.name })
           } else {
             continue
@@ -113,10 +124,17 @@ export function extractNativeProvideInject(
             const { id, init } = decl.node
             if (!t.isIdentifier(id) || !t.isCallExpression(init) || getVueCallName(init, program.scope) !== 'inject') continue
             const key = resolveInjectionKey(init.arguments[0], program.scope, filename, inputRoot)
-            if (!key) continue
-            const parsed = parseInjectCall({ ...key, variable: id.name, isPage }, init, program, filename)
-            if (!parsed) continue
-            nativeInjects.push(parsed)
+            const spec: NativeInjectSpec = { ...(key ?? { key: '', packetKey: '', fallbackOnly: true }), variable: id.name, isPage }
+            const parsed = parseInjectCall(spec, init, program, filename)
+            if (!key || !parsed) {
+              warnings.push({
+                api: 'inject',
+                line: init.loc?.start.line,
+                message: parsed ? '动态注入键无法映射，使用默认值；请改用静态字符串或可静态解析的 Symbol 键' :
+                  '默认值无法在原生实例中执行，使用 undefined；请改用静态值、受支持的 ref 默认值或本地函数工厂'
+              })
+            }
+            nativeInjects.push(parsed ?? spec)
             toRemove.push(decl)
           }
         }
@@ -134,6 +152,18 @@ export function extractNativeProvideInject(
               path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
             const targets = injectedWriteTargets(target, path.scope, injectBindings)
             if (!targets.size) return
+            if ((path.isAssignmentExpression() || path.isUpdateExpression()) &&
+              t.isMemberExpression(target) && isRefValue(target) && t.isIdentifier(target.object)) {
+              const binding = path.scope.getBinding(target.object.name)
+              const spec = binding && injectBindings.get(binding)
+              if (spec) {
+                warnings.push({ api: 'inject', message: `注入值 "${spec.variable}" 为只读，原生实例将拒绝写入`, line: path.node.loc?.start.line })
+                target.object = t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('protectInjectWrite')), [
+                  nativeInjectRead(spec)
+                ])
+                return
+              }
+            }
             for (const variable of targets) {
               warnings.push({ api: 'inject', message: `注入值 "${variable}" 为只读，已省略写入操作`, line: path.node.loc?.start.line })
             }
@@ -164,6 +194,13 @@ export function extractNativeProvideInject(
   })
 
   return { nativeProvides, nativeInjects }
+}
+
+function readReadonlySource(node: t.Node | undefined): { value: t.Node | undefined; mark: 'r' | 's' } | undefined {
+  if (!t.isCallExpression(node) || !t.isMemberExpression(node.callee) || node.callee.loc ||
+    !t.isIdentifier(node.callee.object, { name: '__fmpComposition' }) ||
+    !t.isIdentifier(node.callee.property, { name: 'readonly' })) return
+  return { value: node.arguments[0], mark: t.isBooleanLiteral(node.arguments[1], { value: true }) ? 's' : 'r' }
 }
 
 function isRefValue(node: t.MemberExpression | t.OptionalMemberExpression): boolean {
@@ -234,7 +271,7 @@ function readProvideMembers(
       members.push({ name, kind: 'data', expression: member.name })
     } else if (t.isArrowFunctionExpression(member) || t.isFunctionExpression(member)) {
       members.push({ name, kind: 'function', expression: hoistProvideFunction(member, program) })
-    } else if (t.isIdentifier(member) && getSetupFunction(member.name, program.scope)) {
+    } else if (t.isIdentifier(member) && getSetupFunctionPath(member.name, program.scope)) {
       members.push({ name, kind: 'function', expression: member.name })
     } else {
       return null
@@ -247,18 +284,6 @@ function hoistProvideFunction(fn: t.ArrowFunctionExpression | t.FunctionExpressi
   const id = program.scope.generateUidIdentifier('fmpProvideFunction')
   program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(id, fn)]))
   return id.name
-}
-
-function getSetupFunction(name: string, scope: Scope) {
-  const binding = scope.getBinding(name)
-  if (!binding?.constant) return
-  const path = binding.path
-  if (path.isFunctionDeclaration() && isSetupDeclaration(path)) return path.node
-  if (path.isVariableDeclarator() && isSetupDeclaration(path.parentPath)) {
-    const fn = path.node.init
-    if (t.isFunctionExpression(fn) || t.isArrowFunctionExpression(fn)) return fn
-  }
-  return undefined
 }
 
 function parseInjectCall(
@@ -291,10 +316,12 @@ function parseInjectCall(
   }
   const asFactory = t.isBooleanLiteral(factory, { value: true })
   if (t.isArrowFunctionExpression(value) || t.isFunctionExpression(value)) {
-    const code = printNativeFunction(value, filename)
-    return { ...spec, defaultGetter: asFactory ? `(${code}).call(this)` : code }
+    if (!asFactory) return { ...spec, defaultGetter: printNativeFunction(value, filename) }
+    const method = scope.generateUidIdentifier('fmpInjectFactory')
+    program.pushContainer('body', t.variableDeclaration('const', [t.variableDeclarator(method, value)]))
+    return { ...spec, defaultGetter: `this[${JSON.stringify(method.name)}]()` }
   }
-  if (t.isIdentifier(value) && getSetupFunction(value.name, scope)) {
+  if (t.isIdentifier(value) && getSetupFunctionPath(value.name, scope)) {
     const method = `this[${JSON.stringify(value.name)}]`
     return { ...spec, defaultGetter: asFactory ? `${method}()` : `${method}.bind(this)` }
   }

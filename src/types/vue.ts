@@ -102,7 +102,7 @@ export const VUE_DIRECTIVE_MAP = {
 export const LIFECYCLE_MAP = {
   // 组件生命周期
   onBeforeMount: 'created',
-  onMounted: 'attached',
+  onMounted: 'ready',
   onBeforeUpdate: 'beforeUpdate',
   onUpdated: 'updated',
   onBeforeUnmount: 'detached',

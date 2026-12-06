@@ -7,9 +7,11 @@ import type { TemplateTransformResult } from './template-transformer.js'
 import { toKebabCase } from './vue-template-node-basic-utils.js'
 import { renderWxmlString } from './wxml-literals.js'
 import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
+import { collectSuppliedSlots, expandSuppliedSlot, staticSlotOutletName } from './vue-template-slot-fallback.js'
 
 type Prop = { default?: unknown; type?: unknown; stringLiterals?: string[] }
 export interface InlineSfc {
+  filename: string
   root: VueTemplateElement
   scope: string
   css: string[]
@@ -105,7 +107,7 @@ export function inlineTemplateIssue(definition: InlineSfc): InlineTemplateIssue 
         if (prop.type === 6) return prop.name === 'ref' || prop.name === 'slot' || /^(?:bind|catch|capture-|wx:)/.test(prop.name)
         if (prop.name === 'on') return !isWxsInlineHandler(prop.exp, definition, prop.modifiers)
         return prop.name !== 'bind' || prop.arg?.type !== 4 || !prop.arg.isStatic ||
-          prop.arg.content === 'ref' || node.tag === 'slot' || !validExpression(prop.exp)
+          prop.arg.content === 'ref' || node.tag === 'slot' && prop.arg.content === 'name' || !validExpression(prop.exp)
       })
       if (unsupported) return issue(unsupported.loc.source, unsupported.loc.start.line)
       return visitChildren(node.children)
@@ -134,6 +136,8 @@ export function inlineTemplateIssue(definition: InlineSfc): InlineTemplateIssue 
 export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineSfc): InlineTemplateIssue | undefined {
   const supportedProp = (prop: VueTemplateProp) => {
     if (prop.type === 7 && ['if', 'else', 'else-if', 'for'].includes(prop.name)) return true
+    if (prop.type === 7 && prop.name === 'slot') return !prop.arg ||
+      prop.arg.type === 4 && prop.arg.isStatic && prop.arg.content === 'default'
     if (prop.type === 7 && prop.name === 'on') {
       return prop.arg?.type === 4 && prop.arg.isStatic && definition.root.tag !== 'block'
     }
@@ -150,7 +154,8 @@ export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineS
     if (child.type !== 1) return false
     const slot = child.props.find(prop => prop.type === 7 && prop.name === 'slot')
     if (!slot) return child.props.some(prop => prop.type === 6 && prop.name === 'slot')
-    return !(child.tag === 'template' && child.props.length === 1 && slot.type === 7 && !slot.exp && slot.arg?.type === 4 && slot.arg.isStatic)
+    return !(child.tag === 'template' && child.props.every(prop => prop === slot || prop.type === 7 && prop.name === 'if') && slot.type === 7 &&
+      (!slot.arg || slot.arg.type === 4 && slot.arg.isStatic))
   })
   return unsupportedSlot ? { line: unsupportedSlot.loc.start.line, reason: 'unsupported slot content' } : undefined
 }
@@ -163,6 +168,7 @@ export function expandInlineSfc(
   const values = new Map<string, string>()
   const attrs: VueTemplateProp[] = []
   for (const attr of node.props) {
+    if (attr.type === 7 && attr.name === 'slot') continue
     const name = propName(attr)
     const prop = name && findProp(definition, name)
     if (!prop) {
@@ -183,16 +189,7 @@ export function expandInlineSfc(
     const fallback = prop?.default ?? (isBoolean(prop) ? false : null)
     return typeof fallback === 'string' ? renderWxmlString(fallback, result, context) : JSON.stringify(fallback)
   }
-  const slots = new Map<string, VueTemplateChild[]>()
-  for (const child of node.children) {
-    const slot = child.type === 1 && child.props.find(prop => prop.type === 7 && prop.name === 'slot')
-    if (slot && child.type === 1 && slot.type === 7 && slot.arg?.type === 4) slots.set(slot.arg.content, child.children)
-    else if (child.type !== 3 && (child.type !== 2 || child.content.trim())) {
-      const defaults = slots.get('default') ?? []
-      defaults.push(child)
-      slots.set('default', defaults)
-    }
-  }
+  const slots = collectSuppliedSlots(node.children)
   return element(definition.root, true)
 
   function expression(exp: VueTemplateExpression): VueTemplateExpression {
@@ -202,8 +199,7 @@ export function expandInlineSfc(
   function child(item: VueTemplateChild): VueTemplateChild[] {
     if (item.type === 1) {
       if (item.tag !== 'slot') return [element(item)]
-      const name = item.props.find(prop => prop.type === 6 && prop.name === 'name')
-      return slots.get(name?.type === 6 ? name.value?.content ?? 'default' : 'default') ?? item.children.flatMap(child)
+      return expandSuppliedSlot(slots.get(staticSlotOutletName(item) ?? 'default'), () => item.children.flatMap(child))
     }
     if (item.type === 5) return [{ ...item, content: expression(item.content) }]
     if (item.type === 8) return [{ ...item, children: item.children.map(part =>

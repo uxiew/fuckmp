@@ -27,7 +27,7 @@ describe('mini-program-options-generator', () => {
     expect(options).toContain('this.trackShow()')
   })
 
-  it('生成 app options 时把组件式 attached 生命周期归一为 App onLaunch', () => {
+  it('生成 app options 时把 attached 初始化和 mounted 归一为 App onLaunch', () => {
     const generator = new MiniProgramOptionsGenerator()
 
     const options = generator.generateAppOptions({
@@ -36,13 +36,15 @@ describe('mini-program-options-generator', () => {
       computed: {},
       watch: {},
       lifecycle: {
-        attached: "console.log('app mounted')",
+        attached: 'this.init()',
+        ready: "console.log('app mounted')",
         onShow: 'this.trackShow()'
       }
     })
 
     expect(options).toContain('onLaunch: function(options)')
     expect(options).toContain("console.log('app mounted')")
+    expect(options.indexOf('this.init()')).toBeLessThan(options.indexOf("console.log('app mounted')"))
     expect(options).toContain('onShow: function()')
     expect(options).toContain('this.trackShow()')
     expect(options).not.toContain('lifetimes: {')

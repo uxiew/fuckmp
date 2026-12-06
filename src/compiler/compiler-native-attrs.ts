@@ -14,6 +14,7 @@ interface Site {
   end: number
   close: string
   attrs: Map<string, string | null>
+  refClass?: string
 }
 
 interface Unit {
@@ -39,7 +40,8 @@ export function refreshNativeAttrs(
 ): boolean {
   const units = new Map<string, Unit>()
   for (const [file, record] of [...pages, ...components]) {
-    const { sites, root } = scanSites(record.renderedWxml?.content ?? '')
+    const refs = new Set(record.template?.nativeTemplateRefs?.filter(ref => ref.component).map(ref => ref.selector.slice(1)))
+    const { sites, root } = scanSites(record.renderedWxml?.content ?? '', refs)
     units.set(file, { file, record, sites, ...(root && { root }), attrs: new Set(), events: new Set(), children: new Map() })
   }
   for (const unit of units.values()) {
@@ -63,7 +65,7 @@ export function refreshNativeAttrs(
       for (const site of unit.sites) {
         const target = unit.children.get(site.tag)
         if (!target) continue
-        const attrs = [...site.attrs.keys()]
+        const attrs = [...site.attrs.keys()].filter(name => name !== 'class' || site.attrs.get(name) !== site.refClass)
         if (unit.root === site && inherits(unit)) {
           attrs.push(...unit.attrs, ...Array.from(unit.events, event => 'bind:' + event))
         }
@@ -156,6 +158,11 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
     const isRoot = site === root && inherits(unit)
     if (!target && !isRoot) return []
     const attrs = new Map(site.attrs)
+    if (site.refClass) {
+      const authored = attrs.get('class')!.slice(site.refClass.length).trimStart()
+      if (authored) attrs.set('class', authored)
+      else attrs.delete('class')
+    }
     if (isRoot) {
       for (const name of unit.attrs) {
         const existing = attrs.get(name) ?? ''
@@ -236,6 +243,7 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
         attrs.set(kebabCase(nativeAttrProperty(name)), next)
       }
     }
+    if (site.refClass) attrs.set('class', [site.refClass, attrs.get('class')].filter(Boolean).join(' '))
     if ([...attrs].every(([key, value]) => site.attrs.get(key) === value) && attrs.size === site.attrs.size) return []
     const rendered = Array.from(attrs, ([name, value]) => value === null ? name : `${name}="${value.replace(/"/g, '&quot;')}"`).join(' ')
     return [{ start: site.start, end: site.end, value: `<${site.tag}${rendered ? ' ' + rendered : ''}${site.close ? ' /' : ''}>` }]
@@ -251,7 +259,7 @@ function renderUnit(unit: Unit, report: (unit: Unit, detail: string) => void): s
   return patches.length ? finalizeWxmlLiterals(wxml, result, context) : wxml
 }
 
-function scanSites(wxml: string): { sites: Site[]; root?: Site } {
+function scanSites(wxml: string, refs: ReadonlySet<string>): { sites: Site[]; root?: Site } {
   const stack: string[] = []
   const roots: Site[] = []
   const sites: Site[] = []
@@ -273,6 +281,8 @@ function scanSites(wxml: string): { sites: Site[]; root?: Site } {
       parsed.set(attr[1]!, attr[2] ?? attr[3] ?? null)
     }
     const site: Site = { tag, start: match.index, end: offset, close, attrs: parsed }
+    const marker = parsed.get('class')?.split(' ', 1)[0]
+    if (marker && refs.has(marker)) site.refClass = marker
     sites.push(site)
     if (!stack.length && tag !== 'import' && !(tag === 'template' && parsed.has('name'))) roots.push(site)
     if (!close) stack.push(tag)

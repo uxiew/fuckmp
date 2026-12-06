@@ -99,18 +99,21 @@ function getRuntime() {
 ${nativeDataRuntime}
 ${nativeStructuralRuntime}
 
-function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false) {
+function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false, onCycle) {
   if (typeof value === 'function' || typeof value === 'symbol') return undefined;
   if (value && typeof value === 'object') {
     if (nativeIsDate(value)) {
       const date = new Date(Date.prototype.getTime.call(value));
       return preserveDates ? date : date.toJSON();
     }
-    if (parents.has(value)) return undefined;
+    if (parents.has(value)) {
+      onCycle?.();
+      return undefined;
+    }
     parents.add(value);
-    const data = Array.isArray(value) ? Array.from(value, entry => toNativeSetupData(entry, parents, preserveDates) ?? null) :
+    const data = Array.isArray(value) ? Array.from(value, entry => toNativeSetupData(entry, parents, preserveDates, onCycle) ?? null) :
       Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
-        const projected = toNativeSetupData(entry, parents, preserveDates);
+        const projected = toNativeSetupData(entry, parents, preserveDates, onCycle);
         return projected === undefined ? [] : [[key, projected]];
       }));
     parents.delete(value);
@@ -119,11 +122,87 @@ function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false
   return value;
 }
 
+const sharedSetupState = new Map();
+const sharedSetupSubscriptions = new WeakMap();
+
+function attachSharedSetupState(instance, variable, value) {
+  const { name, type, sharedKey } = variable;
+  let state = sharedSetupState.get(sharedKey);
+  if (!state) {
+    const subscribers = new Map();
+    const context = {
+      setData() {
+        for (const [subscriber, names] of subscribers) {
+          for (const alias of names) {
+            subscriber.setData?.({ [alias]: toNativeSetupData(read()) });
+          }
+        }
+      }
+    };
+    const binding = type === 'ref' ? ref(value, context, 'shared') : reactive(value, context, 'shared');
+    function read() { return type === 'ref' ? binding.value : binding; }
+    state = { binding, read, subscribers };
+    sharedSetupState.set(sharedKey, state);
+  }
+  let names = state.subscribers.get(instance);
+  if (!names) state.subscribers.set(instance, names = new Set());
+  names.add(name);
+  let subscriptions = sharedSetupSubscriptions.get(instance);
+  if (!subscriptions) sharedSetupSubscriptions.set(instance, subscriptions = new Set());
+  subscriptions.add(state);
+  instance[name] = type === 'ref' ? new Proxy(state.binding, {
+    get(target, key) { return key === '_key' ? name : Reflect.get(target, key); }
+  }) : state.binding;
+  instance.setData?.({ [name]: toNativeSetupData(state.read()) });
+}
+
+function releaseSharedSetupState(instance) {
+  for (const state of sharedSetupSubscriptions.get(instance) || []) state.subscribers.delete(instance);
+  sharedSetupSubscriptions.delete(instance);
+}
+
+const setupProxyGraphs = new WeakMap();
+
+function createSetupData(instance) {
+  const bindings = Object.create(null);
+  const refs = new Map();
+  const graph = { instance, refs };
+  function publish(entries) {
+    if (entries.length) instance.setData(Object.fromEntries(nativeDataBatches.has(instance) ? entries :
+      entries.map(([name, value]) => [name, toNativeSetupData(value)])));
+  }
+  return createReactiveDataProxy(bindings, instance, '', undefined, isRefProxyTarget, (target, prop) => {
+    if (target === bindings) {
+      publish([[prop, bindings[prop]]]);
+      return;
+    }
+    function contains(value, seen) {
+      if (value === target) return true;
+      if (!isRefProxyTarget(value) || seen.has(value)) return false;
+      seen.add(value);
+      return Object.values(value).some(child => contains(child, seen));
+    }
+    publish([...Object.entries(bindings), ...refs].filter(([, value]) => contains(value, new WeakSet())));
+  }, proxy => setupProxyGraphs.set(proxy, graph));
+}
+
 function initializeSetupVariables(instance, variables) {
   instance._nextTick ||= nativeNextTick;
   for (const variable of variables || []) {
     const { name, type, initialize } = variable;
+    if (type === 'templateRef') {
+      instance[name] = shallowRef(null, undefined, name);
+      continue;
+    }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
+    if (type === 'writableData') {
+      (instance._fmpWritableSetup ||= createSetupData(instance))[name] = toNativeSetupData(value);
+      continue;
+    }
+    if (variable.sharedKey) {
+      attachSharedSetupState(instance, variable, value);
+      continue;
+    }
     if (type === 'computed') {
       instance[name] = computed(value, instance, name);
       continue;
@@ -184,7 +263,7 @@ function decodeRouteQuery(options) {
 }
 
 function createPage(pageConfig) {
-  const { _reactiveVariables: setup, ...options } = pageConfig;
+  const { _reactiveVariables: setup, _fmpTemplateRefs: templateRefs, ...options } = pageConfig;
   pageConfig = options;
   ${hasNativeWatchers ? 'attachNativeWatchers(pageConfig);' : ''}
   const originalOnLoad = pageConfig.onLoad || function() {};
@@ -192,6 +271,7 @@ function createPage(pageConfig) {
     if (args.length) this.options = args[0] = decodeRouteQuery(args[0]);
     initializeNativeData(this);
     initializeSetupVariables(this, setup);
+    initializeNativeTemplateRefs(this, templateRefs, true);
     this._fmpPrimeInject?.();
     this.__computedReady = !!setup?.some(variable => variable.type === 'computed');
     if (pageConfig._fmpProvideKeys?.length) {
@@ -210,12 +290,19 @@ function createPage(pageConfig) {
     if (this.__computedReady) this._updateComputed();
   };
   pageConfig._nextTick = nativeNextTick;
+  if (templateRefs?.length) {
+    const originalOnReady = pageConfig.onReady;
+    pageConfig.onReady = function() {
+      return mountWithNativeTemplateRefs(this, originalOnReady, arguments);
+    };
+  }
   const originalOnUnload = pageConfig.onUnload;
   pageConfig.onUnload = function() {
     try {
       return originalOnUnload?.apply(this, arguments);
     } finally {
       __fmpComposition.releaseProvider(this);
+      releaseSharedSetupState(this);
       disposeNativeData(this);
     }
   };
@@ -223,30 +310,86 @@ function createPage(pageConfig) {
   return pageConfig;
 }
 
+const nativeMounts = new WeakMap();
+
+function trackNativeMount(instance) {
+  const state = { instance, waiting: 0, parent: null, ready: null };
+  // Native ready can arrive parent first. Wait for already attached Vue descendants.
+  for (let owner = instance.selectOwnerComponent?.(); owner; owner = owner.selectOwnerComponent?.()) {
+    const parent = nativeMounts.get(owner);
+    if (parent) {
+      parent.waiting++;
+      state.parent = parent;
+      break;
+    }
+  }
+  nativeMounts.set(instance, state);
+}
+
+function runNativeMount(state) {
+  if (state.ready && !state.waiting && nativeMounts.get(state.instance) === state) {
+    finishNativeMount(state, state.ready);
+  }
+}
+
+function finishNativeMount(state, callback) {
+  nativeMounts.delete(state.instance);
+  try {
+    callback?.();
+  } finally {
+    const { parent } = state;
+    if (parent && --parent.waiting === 0 && parent.ready) {
+      if (callback) runNativeMount(parent);
+      // During teardown the parent may receive detached later in this same turn.
+      else Promise.resolve().then(() => runNativeMount(parent));
+    }
+  }
+}
+
 /**
  * 创建组件
  */
 function createComponent(componentConfig) {
+  const { _fmpTemplateRefs: templateRefs, ...options } = componentConfig;
+  componentConfig = options;
   ${hasNativeWatchers ? 'attachNativeWatchers(componentConfig.methods);' : ''}
   __fmpComposition.installProvideRelations(componentConfig);
   const lifetimes = componentConfig.lifetimes || (componentConfig.lifetimes = {});
   const originalAttached = lifetimes.attached || componentConfig.attached || function() {};
+  const originalReady = lifetimes.ready;
   lifetimes.attached = function() {
     initializeNativeData(this);
     initializeSetupVariables(this, componentConfig._reactiveVariables);
+    initializeNativeTemplateRefs(this, templateRefs, false);
     this._fmpPrimeInject?.();
     this.__computedReady = !!componentConfig._reactiveVariables?.some(variable => variable.type === 'computed');
     originalAttached.apply(this, arguments);
     if (this.__computedReady) this._updateComputed();
+    if (originalReady) trackNativeMount(this);
+  };
+  if (originalReady) lifetimes.ready = function(...args) {
+    const state = nativeMounts.get(this);
+    if (!state) return;
+    state.ready = () => originalReady.apply(this, args);
+    runNativeMount(state);
   };
   (componentConfig.methods || (componentConfig.methods = {}))._nextTick = nativeNextTick;
+  if (templateRefs?.length) {
+    const originalReady = lifetimes.ready || componentConfig.ready;
+    lifetimes.ready = function() {
+      return mountWithNativeTemplateRefs(this, originalReady, arguments);
+    };
+  }
   const originalDetached = lifetimes.detached || componentConfig.detached;
   lifetimes.detached = function() {
+    const mount = originalReady && nativeMounts.get(this);
+    if (mount) finishNativeMount(mount);
     try {
       return originalDetached?.apply(this, arguments);
     } finally {
       __fmpComposition.releaseInjects(this);
       __fmpComposition.releaseProvider(this);
+      releaseSharedSetupState(this);
       disposeNativeData(this);
     }
   };

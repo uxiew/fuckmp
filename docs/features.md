@@ -29,13 +29,14 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `ref`、`reactive`、`computed` | 可编译的状态和派生值通过原生 `setData` 发布；不是把整个 Vue 响应式运行时带进小程序。 |
 | 响应式工具 | 支持 `shallowRef` / `triggerRef`、`toRef` / `toRefs`、`readonly` / `shallowReadonly`、`unref`、`toValue`、`isRef`、`markRaw`、`toRaw`、`nextTick` 的原生映射；`customRef`、`shallowReactive` 等不能等价映射的调用会告警。 |
 | `watch` / `watchEffect` | 静态可追踪的 ref、reactive、getter 和多源数组支持原生映射；支持可静态解析的 `immediate` / `deep` / `once`、effect 变体和 `onWatcherCleanup`。通过数据依赖变更与组件 `observers` 触发，并在卸载时清理；动态源、动态配置及无法分析的依赖降级，不补轮询。 |
-| 本地 composable | 可静态展开同一 SFC 或相对路径 JS / TS 模块中的状态、同步方法与顶层 watcher；不等同于执行任意第三方 composable。 |
-| 生命周期与 ID | 受支持的生命周期映射到微信钩子，如页面 `onMounted` 对应 `onReady`，组件对应 `attached`。`useId` 生成原生数据 ID。 |
+| 本地 composable | 可静态展开同一 SFC 或相对路径 JS / TS 模块中的状态、同步方法、顶层 watcher 和受支持的生命周期；支持静态初值的模块级共享状态，不等同于执行任意第三方 composable。 |
+| 生命周期与 ID | 受支持的生命周期映射到微信钩子，如页面 `onMounted` 对应 `onReady`，组件对应 `ready`。`useId` 生成原生数据 ID。 |
 | 页面查询参数 | 生成页面在传给 `onLoad` 和 `this.options` 前对普通查询的字符串值做一次百分号解码，详见[页面查询参数解码](migration-guide.md#页面查询参数解码)。 |
 | `defineProps` / `withDefaults` | 转为 `Component.properties`，支持可解析的内联、本地和相对路径导入类型，以及静态默认值、静态数组／对象工厂和响应式 props 解构。 |
 | `defineEmits` | 提取声明事件并映射到 `this.triggerEvent`；Vue 监听器直接拿到单个 payload。原生标签的事件监听器仍收到事件对象。类型声明支持可解析的调用签名、具名元组和相对导入类型。 |
 | `defineModel` / `v-model` | 默认或静态具名模型映射为属性、`update:*` 事件及写回。支持已覆盖的微信原生控件，以及元组解构配合 `.trim`、`.number` 的用法；不支持动态模型名。 |
-| `defineExpose`、`defineOptions`、`defineSlots`、`useTemplateRef` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。 |
+| `defineExpose`、`defineOptions`、`defineSlots` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。 |
+| 普通模板 ref、`useTemplateRef` | 静态引用返回微信原生组件或 SelectorQuery 句柄；不提供 Vue 公开实例或 DOM。 |
 
 ## 组件、插槽与依赖注入
 
@@ -59,7 +60,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | --- | --- |
 | `fuckmp create <name>` | 生成项目；可加 `--typescript` 和 `--scss`。 |
 | `fuckmp build` | 构建原生工程；用 `--input`、`--output`、`--app-id` 或 `--config` 指定输入、输出、AppID 或配置文件。 |
-| `fuckmp dev` | 等价于 `build --watch`，监听输入目录的 `.vue` 新增、修改与删除；有 `tsconfig.json` 时也监听 `.wxs` 变更，仅更新类型声明。不提供浏览器式热替换，也不单独监听 SCSS 等依赖文件。 |
+| `fuckmp dev` | 等价于 `build --watch`，监听输入目录的 `.vue` 和 `.wxs` 新增、修改与删除。WXS 变更会更新产物、重编引用方；有 `tsconfig.json` 时也同步声明。不提供浏览器式热替换，不单独监听 SCSS。 |
 | `fuckmp wxs-types [--check] <files...>` | 为静态 WXS 导出[生成 TypeScript 成员声明](wxs-guide.md#生成-wxs-成员类型)；`--check` 只检查是否最新，不修改文件。 |
 | `fuckmp analyze` / `clean` / `config` | 分析项目结构、清理输出、管理配置；用各命令的 `--help` 查看选项。 |
 

@@ -15,7 +15,7 @@ WXML 表达式和实体、WXS 与 WXSS 的实测例子见[微信原生行为与�
 | 其他事件修饰符 | .prevent、.self、.once、.passive、按键/鼠标等没有对应的原生绑定协议；输出诊断并省略监听器，不偷偷改变语义。mut-bind 是微信互斥事件的原生概念，和这些 Vue 修饰符都不等价。 |
 | v-model | 已覆盖的原生输入和静态参数组件模型映射到属性、事件、回写；复杂 Vue transform 不应推断为支持。 |
 | v-html | 近似：在宿主中生成 rich-text 的 nodes 绑定，用微信支持的富文本子集渲染；不是 HTML DOM 注入，不执行脚本，内部不能承载 Vue 事件或组件；只传入可信内容。 |
-| 静态 slots、scoped/dynamic slots | 默认/具名静态 slot 使用原生 WXML slot 和 JS Component() 多插槽选项；可静态解析的 scoped slot 参数在编译期替换，其他 scoped slots 和动态插槽名明确降级。`Transition` / `KeepAlive` 也明确降级。 |
+| 静态 slots、scoped/dynamic slots | 默认/具名静态 slot 使用原生 WXML slot 和 JS Component() 多插槽选项；可静态解析的 scoped slot 参数在编译期替换，其他 scoped slots 和动态插槽名明确降级。未提供静态插槽内容时渲染 `<slot>…</slot>` 中的默认内容：内联组件直接展开，原生 Component 由编译器在 SFC 调用处传递插槽存在标记。标记按模板结构确定，不跟踪运行时条件、循环结果或原生 WXML 手写的调用。`Transition` / `KeepAlive` 也明确降级。 |
 
 对于通过 `defineEmits` 声明的 SFC 事件，生成的微信事件处理器从 `event.detail` 提取 payload，再调用 Vue 监听器；普通原生事件保留事件对象。
 

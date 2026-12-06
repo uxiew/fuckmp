@@ -16,6 +16,7 @@ import { renderCheckboxSelectionWxs } from './ui/group-selection.js'
 import { finalizeWxmlLiterals } from './wxml-literals.js'
 import { getInlineSfc } from './sfc-inline.js'
 import { renderBindingNormalizer } from './wxml-binding-normalization.js'
+import { isDynamicComponentTag } from './vue-template-dynamic-components.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -81,6 +82,7 @@ export class VueTemplateTransformer {
 
       // 收集组件信息
       parseResult.components.forEach((component: string) => {
+        if (isDynamicComponentTag(component)) return
         if (/^(?:Teleport|teleport|RouterView|router-view|Transition|transition)$/.test(component)) return
         if (resolveUiTag(component, context) !== undefined || getInlineSfc(context, component)) return
         result.components.add(component)

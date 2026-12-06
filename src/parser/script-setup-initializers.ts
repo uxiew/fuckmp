@@ -5,7 +5,7 @@ import { generateCode, traverseAST } from '@/utils/index.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
 
-export function collectSetupInitializers(ast: t.File): Map<string, SetupInitializer> {
+export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet<string> = new Set()): Map<string, SetupInitializer> {
   const initializers = new Map<string, SetupInitializer>()
   const refKinds = new Map<string, string>()
   traverseAST(ast, {
@@ -14,12 +14,17 @@ export function collectSetupInitializers(ast: t.File): Map<string, SetupInitiali
       if (!t.isIdentifier(id) || !isSetupDeclaration(path.parentPath) ||
         t.isFunctionExpression(init) || t.isArrowFunctionExpression(init)) return
       const macro = t.isCallExpression(init) ? getVueCallName(init, path.scope) : null
+      if (macro === 'useTemplateRef') {
+        initializers.set(id.name, { kind: 'static', value: null })
+        refKinds.set(id.name, 'ref')
+        return
+      }
       if (macro && macro !== 'ref' && macro !== 'reactive') return
       const value = macro && t.isCallExpression(init) ? init.arguments[0] : init
       const staticValue = readStaticScriptValue(value)
       if (staticValue !== undefined || (!value && macro !== 'reactive') ||
         (t.isIdentifier(value, { name: 'undefined' }) && !path.scope.getBinding('undefined'))) {
-        initializers.set(id.name, { kind: 'static', value: staticValue })
+        initializers.set(id.name, { kind: 'static', value: staticValue, ...(writableSetup.has(id.name) && { writable: true }) })
       } else {
         const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds) : null
         if (expression) {
@@ -99,7 +104,9 @@ function lowerExpression(
       if (initial && initial.kind !== 'unsupported' && binding?.path.isVariableDeclarator() &&
         binding.path.node !== declaration.node && isSetupDeclaration(binding.path.parentPath)) {
         const kind = refKinds.get(name)
-        path.replaceWith(kind || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name))
+        path.replaceWith(initial.kind === 'static' && initial.writable
+          ? t.memberExpression(instanceValue('_fmpWritableSetup'), t.identifier(name))
+          : kind || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name))
         return
       }
       supported = false

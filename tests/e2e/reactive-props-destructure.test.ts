@@ -163,7 +163,7 @@ onMounted(() => {
 
     expect(jsContent).toContain('title: {')
     expect(jsContent).toContain('value: "Hello Native"')
-    expect(jsContent).toContain('attached: function()')
+    expect(jsContent).toContain('ready: function()')
     expect(jsContent).toContain('console.log(this.data.title)')
     expect(jsContent).not.toContain('console.log(displayTitle)')
   })

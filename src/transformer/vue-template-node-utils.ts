@@ -5,7 +5,7 @@ import type { IndexedModelSegment } from './vue-template-model-path.js'
  * 这些 helper 只依赖传入参数，不持有 `VueTemplateTransformer` 实例状态，
  * 便于让主转换器聚焦 AST 遍历与上下文流转。
  */
-import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateElement, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
+import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
 import { isMiniprogramNativeComponentTag } from '@/parser/template-parser-utils.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
@@ -26,13 +26,6 @@ import {
 } from './vue-template-node-basic-utils.js'
 
 const SELF_CLOSING_TEMPLATE_TAGS = ['input', 'image', 'icon', 'progress', 'slider', 'switch']
-
-export function resolveStaticSlotTemplateName(node: VueTemplateElement): string | null {
-  if (node.tag !== 'template') return null
-  const slot = node.props.find(prop => prop.type === 7 && prop.name === 'slot')
-  if (slot?.type !== 7 || slot.exp || (slot.arg && 'isStatic' in slot.arg && slot.arg.isStatic === false)) return null
-  return getSimpleVueExpression(slot.arg) || 'default'
-}
 
 /**
  * 将 Vue/HTML 标签名转换为微信小程序目标标签名。

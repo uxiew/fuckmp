@@ -53,6 +53,9 @@ export function mergeScriptTransformContext(
   if (scriptContext.templateRefs) {
     target.templateRefs = scriptContext.templateRefs
   }
+  if (scriptContext.nativeTemplateRefBindings) {
+    target.nativeTemplateRefBindings = scriptContext.nativeTemplateRefBindings
+  }
 
   if (scriptContext.useIds) {
     target.useIds = scriptContext.useIds

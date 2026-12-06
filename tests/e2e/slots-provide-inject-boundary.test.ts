@@ -218,4 +218,101 @@ const extra = ref(['x'])
     expect(wxml).not.toMatch(/\{\{(?:internal|props\.internal)\}\}/)
     expect(wxml).not.toContain('&quot;')
   })
+
+  it.each(['native', 'inline'])('应该按实例渲染默认、具名和作用域插槽的 fallback（%s）', async mode => {
+    const component = 'components/FallbackCard.vue'
+    const page = 'pages/FallbackCardPage.vue'
+    const componentPath = await createTestFile(component, `<template fmp-mode="${mode}">
+  <view class="card">
+    <slot>Fallback default</slot>
+    <slot name="h"><text>Fallback heading</text></slot>
+    <slot name="s" :x="1">Fallback scoped</slot>
+  </view>
+</template>`)
+    const pagePath = await createTestFile(page, `<template>
+  <FallbackCard id="omitted">
+    <!-- comment only -->
+  </FallbackCard>
+  <FallbackCard id="supplied">
+    Override default
+    <template #h><text>Override heading</text></template>
+    <template #s="{ x }"><text>Override scoped:{{ x }}</text></template>
+  </FallbackCard>
+  <FallbackCard id="partial">
+    <template #default><!-- comment only --></template>
+    <template #h></template>
+    <template #s><text>Override partial</text></template>
+  </FallbackCard>
+</template>
+<script setup>
+import FallbackCard from '../components/FallbackCard.vue'
+</script>`)
+    testFiles.push(component, page)
+    if (mode === 'native') await compiler.compileFile(componentPath)
+    await compiler.compileFile(pagePath)
+    await compiler.refreshProjectOutputs()
+
+    const caller = await readTestFile('output/pages/FallbackCardPage.wxml')
+    if (mode === 'inline') {
+      expect(caller).toMatch(/<view [^>]*id="omitted"[^>]*>\s*Fallback default<text>Fallback heading<\/text>Fallback scoped<\/view>/)
+      expect(caller).toMatch(/<view [^>]*id="supplied"[^>]*>\s*Override default\s*<text>Override heading<\/text><text>Override scoped:\{\{1\}\}<\/text><\/view>/)
+      expect(caller).toMatch(/<view [^>]*id="partial"[^>]*>\s*Fallback default<text>Fallback heading<\/text><text>Override partial<\/text><\/view>/)
+      expect(caller).not.toContain('<slot')
+      return
+    }
+
+    expect(caller).toContain('<fallback-card fmp-attr-x6964="omitted"></fallback-card>')
+    expect(caller).toMatch(/<fallback-card fmp-slot-presence="\{\{.*\}\}" fmp-attr-x6964="supplied">\s*Override default\s*<view slot="h"><text>Override heading<\/text><\/view><view slot="s"><text>Override scoped:\{\{1\}\}<\/text><\/view><\/fallback-card>/)
+    expect(caller).toContain('<fallback-card fmp-slot-presence="{{ { s_73: true } }}" fmp-attr-x6964="partial"><view slot="s"><text>Override partial</text></view></fallback-card>')
+    expect(caller).toContain('fmp-slot-presence="{{ { s_64656661756c74: true, s_68: true, s_73: true } }}"')
+
+    const callee = await readTestFile('output/components/FallbackCard.wxml')
+    expect(callee).toContain('<slot></slot></block><block wx:else>Fallback default</block>')
+    expect(callee).toContain('<slot name="h"></slot></block><block wx:else><text>Fallback heading</text></block>')
+    expect(callee).toMatch(/<slot name="s"[^>]*><\/slot><\/block><block wx:else>Fallback scoped<\/block>/)
+    for (const key of ['s_64656661756c74', 's_68', 's_73']) {
+      expect(callee).toContain(`wx:if="{{fmpSlotPresence.${key}}}"`)
+    }
+
+    const runtimeModule = { exports: {} }
+    runInNewContext(await readTestFile('output/runtime-injection.js'), { module: runtimeModule })
+    let options: any
+    runInNewContext(await readTestFile('output/components/FallbackCard.js'), {
+      require: () => runtimeModule.exports,
+      Component: (config: unknown) => { options = config }
+    })
+    expect(options.options).toEqual({ multipleSlots: true })
+    expect(options.properties.fmpSlotPresence.type.name).toBe('Object')
+    expect(options.properties.fmpSlotPresence.value).toEqual({})
+  })
+
+  it.each(['native', 'inline'])('应该保留具名插槽的条件和 fallback（%s）', async mode => {
+    const component = 'components/ConditionalSlotCard.vue'
+    const page = 'pages/ConditionalSlotPage.vue'
+    const componentPath = await createTestFile(component, `<template fmp-mode="${mode}">
+  <view><slot name="x"><text>Fallback</text></slot></view>
+</template>`)
+    const pagePath = await createTestFile(page, `<template>
+  <ConditionalSlotCard><template #x v-if="on"><text>Override</text></template></ConditionalSlotCard>
+</template>
+<script setup>
+import { ref } from 'vue'
+import ConditionalSlotCard from '../components/ConditionalSlotCard.vue'
+const on = ref(false)
+</script>`)
+    testFiles.push(component, page)
+    if (mode === 'native') await compiler.compileFile(componentPath)
+    await compiler.compileFile(pagePath)
+    await compiler.refreshProjectOutputs()
+
+    const caller = await readTestFile('output/pages/ConditionalSlotPage.wxml')
+    if (mode === 'inline') {
+      expect(caller).toContain('<text wx:if="{{on}}">Override</text><text wx:else>Fallback</text>')
+    } else {
+      expect(caller).toContain('fmp-slot-presence="{{ { s_78: (on) } }}"')
+      expect(caller).toContain('<view slot="x" wx:if="{{on}}"><text>Override</text></view>')
+      const callee = await readTestFile('output/components/ConditionalSlotCard.wxml')
+      expect(callee).toContain('<block wx:if="{{fmpSlotPresence.s_78}}"><slot name="x"></slot></block><block wx:else><text>Fallback</text></block>')
+    }
+  })
 })

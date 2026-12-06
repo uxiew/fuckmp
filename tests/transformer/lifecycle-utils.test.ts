@@ -13,7 +13,7 @@ describe('lifecycle utils', () => {
     expect(resolveMiniprogramLifecycleHook('onMounted', true)).toBe('onReady')
     expect(resolveMiniprogramLifecycleHook('onUnmounted', true)).toBe('onUnload')
     expect(resolveMiniprogramLifecycleHook('onActivated', true)).toBe('onShow')
-    expect(resolveMiniprogramLifecycleHook('onMounted', false)).toBe('attached')
+    expect(resolveMiniprogramLifecycleHook('onMounted', false)).toBe('ready')
     expect(resolveMiniprogramLifecycleHook('onUnmounted', false)).toBe('detached')
     expect(resolveMiniprogramLifecycleHook('onActivated', false)).toBe('pageLifetimes.show')
   })

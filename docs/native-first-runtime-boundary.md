@@ -49,7 +49,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 | 响应式 props 解构 | `Component.properties.value` + 模板别名 / computed getter / 生命周期回调 / setup 方法访问静态还原 | 不注入 props runtime |
 | `defineModel` | `Component.properties` + `update:*` 事件；tuple 解构配合原生 input 修饰符 handler | 不注入 v-model runtime |
 | `defineEmits` | 运行时声明 / TypeScript call signature / named tuple / 本地类型 / 相对 import type 事件名提取 + `this.triggerEvent` | 不注入 event runtime |
-| 本地静态 composable（同 SFC + 跨文件相对路径） | 顶层 `const { count, increment } = useCounter(0)` 展开为独立的原生状态、方法与静态 watcher | 复用原有响应式薄桥，无 composable 专用运行时 |
+| 本地静态 composable（同 SFC + 跨文件相对路径） | 展开为原生状态、方法、静态 watcher 和支持的生命周期；模块级状态可跨实例共享 | 复用响应式薄桥，通过 `setData` 同步仍存活的实例 |
 | 响应式工具 API（`shallowRef`/`triggerRef`/`toRef`/`toRefs`/`readonly`/`shallowReadonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 浅 ref 整体替换或手动刷新；深浅只读写入警告；原始对象、ref 工具和 `wx.nextTick`（含 Promise 回退） | 复用原生薄桥，不加载 Vue 运行时 |
 | 生命周期 | Page/Component 原生生命周期 | 不注入 lifecycle runtime |
 | 样式与 SCSS | `wxss` | 不注入 style runtime |
@@ -60,7 +60,9 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 ### 静态 composable 边界
 
-支持同一 SFC 内或通过相对路径导入的本地 `.ts`/`.js` 模块中以 `useXxx` 命名的顶层同步函数/箭头函数。实参是静态标量，函数体只允许简单 `const` 声明、具名同步函数声明、顶层静态 watcher 注册和末尾返回局部绑定的对象。局部绑定支持静态初始值的 `ref`/`shallowRef`/`reactive`、无参箭头 `computed` 和同步方法；不支持捕获外部状态、第三方包 composable 或保留运行时调用，违反契约直接报错。每次静态调用拥有独立状态和 watcher。
+支持同一 SFC 内或通过相对路径导入的本地 `.ts`/`.js` 模块中以 `useXxx` 命名的顶层同步函数/箭头函数。实参是静态标量，函数体只允许简单 `const` 声明、具名同步函数声明和顶层静态 watcher 或生命周期注册。解构调用必须以返回静态对象结束；不取返回值时可直接在 setup 顶层调用。局部状态与 watcher 仍按调用隔离。同一模块中以静态字面量初始化的模块级 `const ref` / `const reactive` 可跨实例共享；模块不会作为任意 JS 执行。
+
+`onMounted` / `onUnmounted` 编入当前原生实例的生命周期；Page 还可静态映射 `onLoad`、`onShow`、`onReady`、`onHide`、`onUnload`、`onPullDownRefresh`（包括从 `@dcloudio/uni-app` 具名导入这些 Page hooks 的写法，不引入其运行时）。不支持动态注册、任意外部捕获或第三方 composable；编译会在调用点给出文件与行号以及替代方案。
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
 
@@ -175,13 +177,14 @@ Vue 3.5 `useId` 用于生成应用内唯一、SSR 与客户端渲染稳定一致
 
 ### `useTemplateRef`
 
-Vue 3.5 `useTemplateRef` 用于获取模板 ref 对应的 DOM 或组件实例引用。微信原生小程序目标没有 Vue DOM/component instance 等价桥接，因此当前处理为**明确降级**：
+静态 `ref="target"` 可绑定 `const target = ref(null)` 或 `const handle = useTemplateRef('target')`。编译器保留用户的 id 和 class，并添加供微信原生查询使用的 class：
 
-- 编译产物输出 `useTemplateRef 降级` 注释和 template refs。
-- 不生成 `__templateRef`、DOM/组件实例代理或额外 runtime 模块。
-- 不把该能力加入 thin runtime 白名单。
+- 对独立小程序组件，`.value` 是 `selectComponent` 的返回值，不是 Vue 公开实例；跨组件数据流优先用 props/emits。
+- 对微信原生元素，`.value` 是带 `selector` 和 `query()` 的句柄。比如用 `handle.value?.query()?.boundingClientRect(callback).exec()` 查询布局，不能调用 DOM API。
+- 初次查询在原生 ready 时执行，有模板 ref 的 SFC 会在查询完成后执行 `onMounted`；`await nextTick()` 等待本批渲染及查询。被 `v-if` 移除的引用及卸载后的引用为 `null`。
+- 句柄只用于脚本，不同步至 WXML data。动态 key、动态或函数引用、`v-for` 引用数组及无独立原生节点的标签会产生带行号的降级诊断；需要这些形态时可直接使用原生选择器。
 
-验证测试：`tests/e2e/use-template-ref-degrade.test.ts`。
+验证测试：`tests/e2e/use-template-ref-native.test.ts`。
 
 ### `Transition` / `KeepAlive`
 
@@ -223,7 +226,7 @@ Vue `<Transition>` 负责进入/离开阶段的 class、hook 与时序管理；`
 - `tests/e2e/watcher-degrade.test.ts`
 - `tests/e2e/composition-api-native.test.ts`
 - `tests/e2e/use-id-native.test.ts`
-- `tests/e2e/use-template-ref-degrade.test.ts`
+- `tests/e2e/use-template-ref-native.test.ts`
 - `tests/e2e/unsupported-template-boundary.test.ts`
 
 ## 后续开发顺序

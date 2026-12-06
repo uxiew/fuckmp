@@ -2,15 +2,29 @@
  * 跨文件本地 composable 模块解析工具。
  */
 
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, extname, resolve } from 'node:path'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, extname, relative, resolve } from 'node:path'
 import * as t from '@babel/types'
-import { parseScript } from '@/utils/index.js'
+import { parseScript, traverseAST } from '@/utils/index.js'
+import { getVueCallName } from './script-binding-utils.js'
+import { readStaticScriptValue, type StaticValue } from './script-static-value.js'
+
+export const nativeComposablePageHooks = new Set([
+  'onLoad', 'onShow', 'onReady', 'onHide', 'onUnload', 'onPullDownRefresh'
+])
+
+export interface SharedComposableState {
+  kind: 'ref' | 'reactive'
+  value: StaticValue
+  key: string
+}
 
 export interface ResolvedExternalComposable {
   fnNode: t.FunctionDeclaration
   vueAliases: Map<string, string>
-  sourceFile: string
+  pageHookAliases: Map<string, string>
+  sharedState: Map<string, SharedComposableState>
+  moduleBindings: Set<string>
 }
 
 /**
@@ -44,13 +58,17 @@ export function resolveLocalComposableFile(importerFilename: string, source: str
 export function loadExternalComposable(
   importerFilename: string,
   source: string,
-  exportName: string | 'default'
+  exportName: string | 'default',
+  inputRoot: string
 ): ResolvedExternalComposable | null {
   const sourceFile = resolveLocalComposableFile(importerFilename, source)
   if (!sourceFile) return null
 
   const ast = parseScript(readFileSync(sourceFile, 'utf8'))
-  const vueAliases = collectVueImportAliases(ast)
+  const vueAliases = collectImportAliases(ast, 'vue')
+  const pageHookAliases = collectImportAliases(ast, '@dcloudio/uni-app')
+  const { sharedState, moduleBindings } = collectModuleState(ast, relative(inputRoot, realpathSync(sourceFile)))
+  const moduleInfo = { vueAliases, pageHookAliases, sharedState, moduleBindings }
   const localFunctions = new Map<string, t.FunctionDeclaration>()
 
   for (const stmt of ast.program.body) {
@@ -73,25 +91,25 @@ export function loadExternalComposable(
         const named = decl.id
           ? decl
           : t.functionDeclaration(t.identifier('__defaultComposable'), decl.params, decl.body, decl.generator, decl.async)
-        return { fnNode: named, vueAliases, sourceFile }
+        return { fnNode: named, ...moduleInfo }
       }
       if (t.isIdentifier(decl) && localFunctions.has(decl.name)) {
-        return { fnNode: localFunctions.get(decl.name)!, vueAliases, sourceFile }
+        return { fnNode: localFunctions.get(decl.name)!, ...moduleInfo }
       }
       const converted = toFunctionDeclaration('__defaultComposable', decl)
-      if (converted) return { fnNode: converted, vueAliases, sourceFile }
+      if (converted) return { fnNode: converted, ...moduleInfo }
     }
 
     if (exportName !== 'default' && t.isExportNamedDeclaration(stmt)) {
       if (stmt.declaration) {
         if (t.isFunctionDeclaration(stmt.declaration) && stmt.declaration.id?.name === exportName) {
-          return { fnNode: stmt.declaration, vueAliases, sourceFile }
+          return { fnNode: stmt.declaration, ...moduleInfo }
         }
         if (t.isVariableDeclaration(stmt.declaration, { kind: 'const' })) {
           for (const decl of stmt.declaration.declarations) {
             if (t.isIdentifier(decl.id, { name: exportName }) && decl.init) {
               const converted = toFunctionDeclaration(exportName, decl.init)
-              if (converted) return { fnNode: converted, vueAliases, sourceFile }
+              if (converted) return { fnNode: converted, ...moduleInfo }
             }
           }
         }
@@ -100,7 +118,7 @@ export function loadExternalComposable(
         if (t.isExportSpecifier(spec)) {
           const exported = t.isIdentifier(spec.exported) ? spec.exported.name : spec.exported.value
           if (exported === exportName && localFunctions.has(spec.local.name)) {
-            return { fnNode: localFunctions.get(spec.local.name)!, vueAliases, sourceFile }
+          return { fnNode: localFunctions.get(spec.local.name)!, ...moduleInfo }
           }
         }
       }
@@ -126,10 +144,10 @@ export function toFunctionDeclaration(name: string, node: t.Node): t.FunctionDec
   return null
 }
 
-function collectVueImportAliases(ast: t.File): Map<string, string> {
+function collectImportAliases(ast: t.File, source: string): Map<string, string> {
   const aliases = new Map<string, string>()
   for (const stmt of ast.program.body) {
-    if (!t.isImportDeclaration(stmt) || stmt.source.value !== 'vue' || stmt.importKind === 'type') continue
+    if (!t.isImportDeclaration(stmt) || stmt.source.value !== source || stmt.importKind === 'type') continue
     for (const spec of stmt.specifiers) {
       if (t.isImportSpecifier(spec) && spec.importKind !== 'type') {
         const imported = t.isIdentifier(spec.imported) ? spec.imported.name : spec.imported.value
@@ -138,4 +156,28 @@ function collectVueImportAliases(ast: t.File): Map<string, string> {
     }
   }
   return aliases
+}
+
+function collectModuleState(ast: t.File, sourceFile: string) {
+  const sharedState = new Map<string, SharedComposableState>()
+  const moduleBindings = new Set<string>()
+  traverseAST(ast, {
+    Program(path) {
+      for (const [name, binding] of Object.entries(path.scope.bindings)) {
+        moduleBindings.add(name)
+        if (binding.kind !== 'const' || !binding.constant || !binding.path.isVariableDeclarator() ||
+          binding.referencePaths.some(reference => !reference.getFunctionParent() &&
+            !reference.isExportSpecifier() && !reference.isExportNamedDeclaration())) continue
+        const { init } = binding.path.node
+        if (!t.isCallExpression(init) || init.arguments.length !== 1) continue
+        const kind = getVueCallName(init, path.scope)
+        if (kind !== 'ref' && kind !== 'reactive') continue
+        const value = readStaticScriptValue(init.arguments[0])
+        if (value === undefined || (kind === 'reactive' && (value === null || typeof value !== 'object'))) continue
+        sharedState.set(name, { kind, value, key: `${sourceFile}:${name}` })
+      }
+      path.stop()
+    }
+  })
+  return { sharedState, moduleBindings }
 }

@@ -48,7 +48,9 @@ export interface TemplateTransformResult {
   modelWarnings?: Array<{ message: string; line: number }>
   uiWarnings?: Array<{ message: string; line: number }>
   slotWarnings?: Array<{ message: string; line: number }>
+  hasNativeSlotFallback?: boolean
   eventWarnings?: Array<{ message: string; line: number }>
+  nativeTemplateRefs?: Array<{ names: string[]; selector: string; component: boolean }>
   uiStyles?: Set<string>
   uiCheckboxModule?: string
   wxmlLiterals?: { module: string; values: Map<string, string> }
@@ -56,6 +58,7 @@ export interface TemplateTransformResult {
   uiSlotTemplates?: string[]
   implicitComponentLines?: Map<string, number>
   uiNativeComponents?: Map<string, string>
+  loweredDynamicComponents?: Set<number>
 }
 
 export interface NativeModelHandler {

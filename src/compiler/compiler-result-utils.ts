@@ -4,6 +4,7 @@
 
 import type { CompileResult } from '@/types/index.js'
 import { WxsError } from '@/parser/wxs-declarations.js'
+import { DynamicComponentError } from './compiler-dynamic-components.js'
 
 export class InlineSfcError extends Error {
   constructor(readonly file: string, readonly line: number, message: string) {
@@ -79,7 +80,7 @@ export function createCompileError(
   error: unknown
 ): CompileResult['errors'][number] {
   const normalizedError = normalizeError(error)
-  const hasLocation = error instanceof WxsError || error instanceof InlineSfcError
+  const hasLocation = error instanceof WxsError || error instanceof InlineSfcError || error instanceof DynamicComponentError
   const compileError: CompileResult['errors'][number] = {
     file: hasLocation ? error.file : filePath,
     message: normalizedError.message

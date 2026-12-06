@@ -9,6 +9,7 @@ import { logger } from '@/utils/index.js'
 import type { NodePath } from '@babel/traverse'
 import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
+import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
@@ -95,6 +96,7 @@ export interface VariableInfo {
   computedSetter?: string
   computedWarning?: string
   shallowRef?: true
+  sharedKey?: string
   type: 'const' | 'let' | 'var'
   init?: ScriptVariableInitializer | undefined
   literalStringInitializer?: string
@@ -129,20 +131,21 @@ export class ScriptParser {
   /**
    * 解析脚本内容
    */
-  async parseScript(content: string, filename: string, inputRoot = process.cwd()): Promise<ScriptParseResult> {
+  async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
       // 解析为 AST
       const ast = parseScript(content)
       const wxsDeclarations = extractWxsImports(ast, filename)
-      lowerLocalComposables(ast, filename)
+      lowerLocalComposables(ast, filename, isPage, inputRoot)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
         ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
       compositionWarnings.push(...omitNestedWatchers(ast))
-      compositionWarnings.push(...lowerMacroReferences(ast, filename))
+      const writableSetup = new Set<string>()
+      compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
       const nativeWatchers = extractNativeWatchers(ast, filename)
@@ -158,7 +161,7 @@ export class ScriptParser {
         functions: new Map(),
         exports: [],
         nativeMacroReferencesLowered: true,
-        setupInitializers: collectSetupInitializers(ast),
+        setupInitializers: collectSetupInitializers(ast, writableSetup),
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),
@@ -194,6 +197,12 @@ export class ScriptParser {
         FunctionDeclaration: (path) => {
           if (isSetupDeclaration(path)) this.handleFunctionDeclaration(path.node, result)
         },
+        ClassDeclaration(path) {
+          if (!isSetupDeclaration(path)) return
+          const name = path.node.id?.name
+          throw new NativeFunctionCodegenError(path.node.loc?.start.line,
+            `原生实例不支持顶层类声明${name ? ` ${name}` : ''}；请改用工厂函数`, filename)
+        },
         ExportDefaultDeclaration: (path) => {
           this.handleExportDeclaration(path.node, result, 'default')
         },
@@ -208,7 +217,7 @@ export class ScriptParser {
       return result
 
     } catch (error) {
-      logger.error(`脚本解析失败: ${filename}`, error as Error)
+      if (!(error instanceof NativeFunctionCodegenError)) logger.error(`脚本解析失败: ${filename}`, error as Error)
       throw error
     }
   }

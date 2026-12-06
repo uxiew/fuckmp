@@ -12,6 +12,13 @@ import { generateStyleScopeId } from '@/transformer/style-transformer-utils.js'
 import { transformVueStyleBlocks, type CompilerStylePipelineDependencies, type CompilerStylePipelineOptions } from './compiler-style-utils.js'
 
 export type InlineIssue = { file: string; line: number; reason: string }
+export type SfcCandidate = {
+  mode: string | undefined
+  definition?: InlineSfc
+  emits?: readonly string[]
+  issue?: InlineIssue
+  fallbackSlots?: ReadonlySet<string>
+}
 type ReportInlineIssue = (line: number, reason: string) => undefined
 
 export async function analyzeInlineSfc(
@@ -42,6 +49,7 @@ export async function analyzeInlineSfc(
     return report(start + (root?.loc.start.line ?? 1) - 1, reason)
   }
   const definition: InlineSfc = {
+    filename,
     root,
     scope: descriptor.styles.length ? `fmp-sfc-${createHash('sha256').update(filename).digest('hex').slice(0, 12)}` : '',
     css: [],
@@ -88,8 +96,9 @@ function componentCalls(caller: ParseResult, name: string): VueTemplateElement[]
   }
 }
 
-export function inlineCallerIssue(caller: ParseResult, name: string, definition: InlineSfc, importLine: number): InlineIssue | undefined {
-  const calls = componentCalls(caller, name)
+export function inlineCallerIssue(caller: ParseResult, name: string, definition: InlineSfc, importLine: number,
+  dynamicCalls: readonly VueTemplateElement[] = []): InlineIssue | undefined {
+  const calls = [...componentCalls(caller, name), ...dynamicCalls]
   if (calls.length === 0) return { file: caller.filename, line: importLine, reason: 'component is not used in the template' }
   for (const call of calls) {
     const issue = inlineSfcCallIssue(call, definition)

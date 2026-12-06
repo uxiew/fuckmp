@@ -6,6 +6,7 @@ import { ObjectLiteralSerializer } from './object-serializer'
 import { ExecutableOptionValue, LiteralOptionValue, convertArrowFunctionToRegular } from './object-serializer-utils.js'
 import type { ReactiveVariableInfo, TransformContext } from '@/types/compiler.js'
 import type { TemplateTransformResult } from '@/transformer/index.js'
+import { slotPresenceProperty } from '@/transformer/vue-template-slot-fallback.js'
 import {
   createComputedOptions,
   createLifecycleOptions,
@@ -21,7 +22,7 @@ import {
 
 type SetupContext = Partial<Pick<TransformContext,
   'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' |
-  'nativeFallthrough' | 'providedValues' | 'injectedValues'
+  'nativeFallthrough' | 'providedValues' | 'injectedValues' | 'nativeTemplateRefBindings'
 >>
 
 /**
@@ -61,7 +62,8 @@ export class MiniProgramOptionsGenerator {
     }
 
     const setup = serializeSetupVariables(context)
-    if (setup.some(variable => 'initialize' in variable) || context.nativeWatcherEntries) {
+    if (setup.some(variable => 'initialize' in variable || variable.type === 'templateRef' || variable.type === 'writableData') ||
+      context.nativeWatcherEntries) {
       options._reactiveVariables = setup
     }
     return this.serializer.stringifyWithFunctions(filterInvalidOptions(options))
@@ -96,8 +98,9 @@ export class MiniProgramOptionsGenerator {
         ...createLifecycleOptions(context.lifecycle)
       })
 
-      const setup = serializeSetupVariables(context)
+      const setup = serializeSetupVariables(context, templateResult)
       if (setup.length) options._reactiveVariables = setup
+      if (templateResult?.nativeTemplateRefs?.length) options._fmpTemplateRefs = templateResult.nativeTemplateRefs
       Object.assign(options, createProvideRelationOptions(context, false))
     }
 
@@ -128,7 +131,9 @@ export class MiniProgramOptionsGenerator {
 
       // Vue 组件属性
       properties: Object.fromEntries(Object.entries<{ type: string; value: unknown }>(
-        createPropertyOptions({ ...context.props, ...context.nativeFallthrough?.props })
+        createPropertyOptions({ ...context.props, ...context.nativeFallthrough?.props,
+          ...(templateResult?.hasNativeSlotFallback && { [slotPresenceProperty]: { type: Object, default: {} } })
+        })
       ).map(([name, prop]) => [name, {
         type: new ExecutableOptionValue(prop.type),
         value: new LiteralOptionValue(prop.value)
@@ -157,8 +162,9 @@ export class MiniProgramOptionsGenerator {
     }
     if (context.nativeFallthrough?.externalClasses.length) options.externalClasses = context.nativeFallthrough.externalClasses
 
-    const setup = serializeSetupVariables(context)
+    const setup = serializeSetupVariables(context, templateResult)
     if (setup.length) options._reactiveVariables = setup
+    if (templateResult?.nativeTemplateRefs?.length) options._fmpTemplateRefs = templateResult.nativeTemplateRefs
     Object.assign(options, createProvideRelationOptions(context, true))
 
     return this.serializer.stringifyWithFunctions(options)
@@ -199,8 +205,9 @@ export class MiniProgramOptionsGenerator {
 
 type SetupVariable = {
   name: string
-  type: ReactiveVariableInfo['type'] | 'data'
+  type: ReactiveVariableInfo['type'] | 'data' | 'writableData' | 'templateRef'
   shallowRef?: true
+  sharedKey?: string
   initialValue?: unknown
   initialize?: ExecutableOptionValue
 }
@@ -211,11 +218,13 @@ function createWatcherEntryOptions(context: SetupContext): Record<string, Execut
     : {}
 }
 
-function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariables' | 'setupInitializers'>): SetupVariable[] {
+function serializeSetupVariables(context: SetupContext, template?: TemplateTransformResult): SetupVariable[] {
   const remaining = new Map(context.reactiveVariables)
+  const refNames = new Set([...context.nativeTemplateRefBindings?.keys() ?? [],
+    ...template?.nativeTemplateRefs?.flatMap(ref => ref.names) ?? []])
   const setup: SetupVariable[] = []
   const appendStatic = (variable: ReactiveVariableInfo) => {
-    setup.push(variable.type === 'computed' ? {
+    setup.push(refNames.has(variable.name) ? { name: variable.name, type: 'templateRef' } : variable.type === 'computed' ? {
       ...variable, initialValue: typeof variable.initialValue === 'string'
         ? new ExecutableOptionValue(convertArrowFunctionToRegular(variable.initialValue))
         : variable.initialValue
@@ -232,8 +241,11 @@ function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariab
         ...(variable?.shallowRef && { shallowRef: true }),
         initialize: new ExecutableOptionValue(`function() { return (${initializer.expression}); }`)
       })
-    } else if (initializer.kind === 'static' && variable) {
-      appendStatic(variable)
+    } else if (initializer.kind === 'static') {
+      if (variable) appendStatic(variable)
+      else if (initializer.writable) setup.push({
+        name, type: 'writableData', initialValue: new LiteralOptionValue(initializer.value)
+      })
     }
   }
   remaining.forEach(appendStatic)
@@ -244,21 +256,17 @@ function serializeSetupVariables(context: Pick<TransformContext, 'reactiveVariab
 /**
  * 将已映射的小程序生命周期归一为 App 可调用选项。
  *
- * App 没有 Component.lifetimes；当 app.vue 因非 page 上下文把 `onMounted`
- * 映射为 `attached` 时，需要在 App 生成路径收敛为微信原生 `onLaunch`，
- * 否则回调会停留在不可调用的 `lifetimes.attached` 中。
+ * App 没有组件的 attached/ready；初始化和 onMounted 都在 onLaunch 同步运行。
  */
 function createAppLifecycleOptions(lifecycle: SetupContext['lifecycle']): ReturnType<typeof createLifecycleOptions> {
   const options = createLifecycleOptions(lifecycle)
-  const attached = options.lifetimes?.attached
+  const { attached, ready, ...lifetimes } = options.lifetimes ?? {}
 
-  if (!attached) {
+  if (!attached && !ready) {
     return options
   }
 
   const normalized = { ...options }
-  const lifetimes = { ...normalized.lifetimes }
-  delete lifetimes.attached
 
   if (Object.keys(lifetimes).length > 0) {
     normalized.lifetimes = lifetimes
@@ -266,13 +274,13 @@ function createAppLifecycleOptions(lifecycle: SetupContext['lifecycle']): Return
     delete normalized.lifetimes
   }
 
-  normalized.onLaunch = mergeLifecycleFunctionStrings(attached, normalized.onLaunch)
+  normalized.onLaunch = mergeLifecycleFunctionStrings(attached, ready, normalized.onLaunch)
   return normalized
 }
 
 /** 合并两个生命周期函数字符串，保持 App onLaunch 原生可调用。 */
-function mergeLifecycleFunctionStrings(first: string, second?: string): string {
-  const bodies = [first, second]
+function mergeLifecycleFunctionStrings(...hooks: Array<string | undefined>): string {
+  const bodies = hooks
     .filter((value): value is string => Boolean(value && value.trim()))
     .map(extractFunctionBody)
     .filter(Boolean)

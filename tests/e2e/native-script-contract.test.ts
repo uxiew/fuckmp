@@ -74,6 +74,10 @@ describe('阶段一：脚本原生输出契约', () => {
     const second = createInstance(options, { initial: 3 })
     runWeChatLifecycle(first, 'attached')
     runWeChatLifecycle(second, 'attached')
+    expect(first.data.count).toBe(7)
+    expect(second.data.count).toBe(3)
+    runWeChatLifecycle(first, 'ready')
+    runWeChatLifecycle(second, 'ready')
     expect(first.data).toMatchObject({ count: 8, fromMethod: 8, ordinary: 8, derived: 15, sum: 31, date: '1970-01-01T00:00:00.000Z' })
     expect(second.data).toMatchObject({ count: 4, fromMethod: 4, ordinary: 4, derived: 7, sum: 15 })
     expect(first.date.value.getTime()).toBe(0)
@@ -171,6 +175,8 @@ describe('阶段一：脚本原生输出契约', () => {
     options.attached = () => { throw new Error('legacy attached must not run') }
     const instance = createInstance(options, { step: 3, title: 'N' })
     runWeChatLifecycle(instance, 'attached')
+    expect(instance.data).toMatchObject({ count: 5, label: 'N10' })
+    runWeChatLifecycle(instance, 'ready')
     expect(instance.data).toMatchObject({ count: 3, label: 'N10' })
   })
 

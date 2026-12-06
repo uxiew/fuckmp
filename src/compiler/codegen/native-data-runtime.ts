@@ -7,11 +7,83 @@ function nativeHasOwn(value, key) {
 
 function nativeNextTick(callback) {
   const batch = nativeDataBatches.get(this);
-  const ready = batch?.pending?.done || batch?.inFlight?.done ||
+  let ready = batch?.pending?.done || batch?.inFlight?.done ||
     (!batch?.disposed && typeof wx !== 'undefined' && typeof wx.nextTick === 'function'
       ? new Promise(resolve => wx.nextTick(resolve))
       : Promise.resolve());
+  if (batch?.templateRefs?.ready) ready = Promise.all([ready, batch.templateRefs.ready]);
   return typeof callback === 'function' ? ready.then(callback) : ready.then(() => {});
+}
+
+function initializeNativeTemplateRefs(instance, entries, isPage) {
+  if (!entries?.length) return;
+  let resolveReady;
+  const ready = new Promise(resolve => { resolveReady = resolve; });
+  nativeDataBatches.get(instance).templateRefs = { entries, isPage, ready, resolveReady, started: false, values: new Map() };
+}
+
+function createNativeRefQuery(instance, isPage) {
+  if (typeof instance.createSelectorQuery === 'function') return instance.createSelectorQuery();
+  if (typeof wx === 'undefined' || typeof wx.createSelectorQuery !== 'function') return;
+  const query = wx.createSelectorQuery();
+  return isPage ? query : query.in(instance);
+}
+
+function refreshNativeTemplateRefs(instance, refs) {
+  const values = new Map();
+  const elements = refs.entries.filter(entry => !entry.component);
+  for (const { selector, component } of refs.entries) {
+    const child = component ? instance.selectComponent?.(selector) : null;
+    if (child != null) values.set(selector, child);
+  }
+  const query = elements.length ? createNativeRefQuery(instance, refs.isPage) : undefined;
+  const pending = query ? new Promise(resolve => {
+    for (const { selector } of elements) query.select(selector).boundingClientRect();
+    query.exec(results => {
+      elements.forEach(({ selector }, index) => {
+        if (results?.[index]) {
+          values.set(selector, refs.values.get(selector) ?? {
+            selector,
+            query: () => createNativeRefQuery(instance, refs.isPage)?.select(selector)
+          });
+        }
+      });
+      resolve();
+    });
+  }) : Promise.resolve();
+  const update = pending.then(() => {
+    const state = nativeDataBatches.get(instance);
+    if (state.disposed || state.templateRefs !== refs) return;
+    if (refs.refresh !== update) return refs.refresh;
+    const bindings = new Map();
+    for (const { names, selector } of refs.entries) {
+      for (const name of names) {
+        if (values.has(selector) || !bindings.has(name)) bindings.set(name, values.get(selector) ?? null);
+      }
+    }
+    for (const [name, value] of bindings) instance[name].value = value;
+    refs.values = values;
+  });
+  refs.refresh = update;
+  return update;
+}
+
+async function mountWithNativeTemplateRefs(instance, callback, args) {
+  const state = nativeDataBatches.get(instance);
+  const refs = state?.templateRefs;
+  if (!refs || state.disposed || refs.started) return;
+  await (state.pending || state.inFlight)?.rendered;
+  if (state.disposed || state.templateRefs !== refs) return;
+  refs.started = true;
+  try {
+    await refreshNativeTemplateRefs(instance, refs);
+  } catch (error) {
+    console.error('原生模板 ref 查询失败:', error);
+  } finally {
+    refs.resolveReady();
+    refs.ready = null;
+  }
+  if (!state.disposed && state.templateRefs === refs) return callback?.apply(instance, args);
 }
 
 function nativeDataPath(parts) {
@@ -61,7 +133,13 @@ function scheduleNativeData(instance) {
             nativeStructuralEqual(state.published.get(path), next)) continue;
           snapshots.set(path, next);
         }
-        values.push([path, toNativeSetupData(value, new WeakSet(), true) ?? null]);
+        let cyclic = false;
+        const projected = toNativeSetupData(value, new WeakSet(), true, () => { cyclic = true; }) ?? null;
+        if (cyclic) {
+          const parent = parts.slice(0, -1).reduce((entry, part) => entry[part.key], instance.data);
+          parent[parts[parts.length - 1].key] = projected;
+        }
+        values.push([path, projected]);
       }
       const complete = () => {
         if (!state.batches.has(batch)) return;
@@ -88,7 +166,14 @@ function scheduleNativeData(instance) {
         }
       };
       if (state.setData && values.length) {
-        state.setData.call(instance, Object.fromEntries(values), complete);
+        state.setData.call(instance, Object.fromEntries(values), () => {
+          const refs = state.templateRefs;
+          if (!state.batches.has(batch) || !refs?.started) return complete();
+          Promise.resolve().then(() => refreshNativeTemplateRefs(instance, refs)).then(complete, error => {
+            console.error('原生模板 ref 查询失败:', error);
+            complete();
+          });
+        });
         for (const [path, snapshot] of snapshots) {
           if (snapshot === unsafeComputedSnapshot) state.published.delete(path);
           else state.published.set(path, snapshot);
@@ -213,5 +298,11 @@ function disposeNativeData(instance) {
   state.inFlight = null;
   state.published.clear();
   for (const batch of state.batches) batch.release();
+  const refs = state.templateRefs;
+  if (refs) {
+    state.templateRefs = null;
+    refs.resolveReady();
+    for (const { names } of refs.entries) for (const name of names) instance[name].value = null;
+  }
 }
 `

@@ -488,7 +488,7 @@ onUnmounted(() => {
       const jsContent = await readTestFile('output/components/LifecycleWidget.js')
 
       expect(jsContent).toContain('lifetimes:')
-      expect(jsContent).toContain('attached: function()')
+      expect(jsContent).toContain('ready: function()')
       expect(jsContent).toContain("console.log('component mounted')")
       expect(jsContent).toContain('ready.value = true')
       expect(jsContent).toContain('detached: function()')

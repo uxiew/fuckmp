@@ -3,6 +3,8 @@
  */
 
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
+import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
+import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { refreshNativeAttrs } from './compiler-native-attrs.js'
@@ -29,21 +31,19 @@ import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionErr
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
-import {
-  createCompilerWatchHandlers,
-  createVueFileWatchOptions,
-  createVueFileWatchPattern
-} from './compiler-watch-utils.js'
+import { watchCompiler } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
 import { RuntimeInjector } from './runtime-injector'
 import { createHash } from 'node:crypto'
 import { basename, dirname, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
+import type { FSWatcher } from 'chokidar'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
-import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, nativeInlineDependencyIssue, type InlineIssue } from './compiler-inline-sfc.js'
+import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, nativeInlineDependencyIssue, type SfcCandidate } from './compiler-inline-sfc.js'
 import { normalizeInlineSfcTag, registerInlineSfc, type InlineSfc } from '@/transformer/sfc-inline.js'
+import { collectSlotFallbackNames } from '@/transformer/vue-template-slot-fallback.js'
 import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
@@ -71,7 +71,7 @@ export class Vue3MiniprogramCompiler {
   private packageResolver = new PackageSfcResolver()
   private wxs = new CompilerWxs()
   private packageCompilations = new Set<string>()
-  private inlineCandidates = new Map<string, { mode: string | undefined; definition?: InlineSfc; emits?: readonly string[]; issue?: InlineIssue }>()
+  private inlineCandidates = new Map<string, SfcCandidate>()
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
@@ -119,7 +119,7 @@ export class Vue3MiniprogramCompiler {
    */
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     const previousPackages = this.packageCompilations.size
-    await this.compileSourceFile(filePath, warnings)
+    await this.compileSourceFile(filePath, warnings, filePath, true)
     const { input, output } = this.configManager.getOptions()
     await refreshDeepStyles(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     const changedAttrs = refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings, filePath)
@@ -136,7 +136,9 @@ export class Vue3MiniprogramCompiler {
     })
   }
 
-  private async compileSourceFile(filePath: string, warnings?: CompileResult['warnings'], outputSource = filePath): Promise<void> {
+  private async compileSourceFile(
+    filePath: string, warnings?: CompileResult['warnings'], outputSource = filePath, logNativeDiagnostic = false
+  ): Promise<void> {
     try {
       logger.info(`编译文件: ${filePath}`)
 
@@ -163,7 +165,8 @@ export class Vue3MiniprogramCompiler {
       if (outputSource !== filePath) context.isPage = false
 
       // 解析和转换各个部分
-      const results = await this.parseAndTransform(parseResult, context, warnings, outputSource)
+      const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
+        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies))
       pruneMissingImplicitComponents(results.template, context, this.configManager.getOptions().input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
@@ -237,7 +240,9 @@ export class Vue3MiniprogramCompiler {
       logger.success(`文件编译完成: ${filePath}`)
 
     } catch (error) {
-      logger.error(`文件编译失败: ${filePath}`, error as Error)
+      if (logNativeDiagnostic || !(error instanceof NativeFunctionCodegenError)) {
+        logger.error(`文件编译失败: ${filePath}`, error as Error)
+      }
       throw error
     }
   }
@@ -325,6 +330,7 @@ export class Vue3MiniprogramCompiler {
       this.sourceFiles, this.compiledPages, this.compiledComponents, this.appConfig, filePath, appFile
     )
     this.appConfig = removal.appConfig
+    this.wxs.removeConsumer(filePath)
 
     const removedFiles = removal.shouldRemoveGeneratedOutputs
       ? await removeGeneratedOutputFiles(filePath, options.input, options.output)
@@ -338,8 +344,12 @@ export class Vue3MiniprogramCompiler {
   /**
    * 解析和转换
    */
-  private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined, outputSource: string) {
+  private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined,
+    outputSource: string, wxsDependencies: Set<string>) {
     const { input, output } = this.configManager.getOptions()
+    const config = this.userConfigManager.getConfig()
+    const key = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
+    const usingComponents = (context.isPage ? config.pages?.[key] : config.components?.[key])?.usingComponents
     return parseAndTransformSfcSections(
       parseResult,
       context,
@@ -353,20 +363,23 @@ export class Vue3MiniprogramCompiler {
       },
       {
         inputRoot: input,
+        ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
-        prepareComponents: (script, context, caller) => this.prepareComponents(script, context, caller, outputSource !== context.filename, warnings),
+        prepareComponents: (script, context, caller, dynamicCalls) =>
+          this.prepareComponents(script, context, caller, outputSource !== context.filename, dynamicCalls, warnings),
         compileWxs: declarations => this.wxs.compile(declarations, outputSource, input, output, this.pathResolver,
           !context.isPage && parseResult.descriptor.template?.attrs['fmp-mode'] === 'inline' ? undefined : context.methods,
           (file, line, message) => {
             warnings?.push({ file, line, message })
             logger.warn(`${file}:${line}: ${message}`)
-          })
+          }, wxsDependencies)
       }
     )
   }
 
-  private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, packaged: boolean, warnings?: CompileResult['warnings']): Promise<void> {
+  private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, packaged: boolean,
+    dynamicCalls: (name: string) => VueTemplateElement[], warnings?: CompileResult['warnings']): Promise<void> {
     const importer = resolve(context.filename)
     for (const statement of script.ast.program.body) {
       if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
@@ -381,7 +394,8 @@ export class Vue3MiniprogramCompiler {
         const { target, isPackage } = resolved
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
         const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition,
-          ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1) : candidate.issue
+          ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1,
+          dynamicCalls(binding.local.name)) : candidate.issue
         const reportProp = (line: number, message: string) => {
           warnings?.push({ file: importer, message, line })
           logger.warn(`${importer}:${line}: ${message}`)
@@ -397,7 +411,7 @@ export class Vue3MiniprogramCompiler {
           throw new InlineSfcError(file, line, `<${binding.local.name}> cannot inline ${target}: ${reason}`)
         }
         if (!isPackage) {
-          registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [])
+          registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [], candidate.fallbackSlots)
           continue
         }
         const input = this.configManager.getOptions().input
@@ -417,7 +431,7 @@ export class Vue3MiniprogramCompiler {
         }
         const compiled = this.compiledComponents.get(virtual)?.context
         if (compiled) checkComponentStringProps(caller, binding.local.name, new Map(Object.entries(compiled.props)), reportProp)
-        registerNativeSfc(context, binding.local.name, target, compiled?.emits ?? [])
+        registerNativeSfc(context, binding.local.name, target, compiled?.emits ?? [], candidate.fallbackSlots)
       }
     }
   }
@@ -438,7 +452,7 @@ export class Vue3MiniprogramCompiler {
     logger.warn(`${file}: ${message}`)
   }
 
-  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings'], ancestors: readonly string[] = []): Promise<{ mode: string | undefined; definition?: InlineSfc; emits?: readonly string[]; issue?: InlineIssue }> {
+  private async getInlineCandidate(target: string, packaged: boolean, warnings?: CompileResult['warnings'], ancestors: readonly string[] = []): Promise<SfcCandidate> {
     if (ancestors.includes(target)) return { mode: undefined }
     const key = (packaged ? 'package:' : 'project:') + target
     const cached = this.inlineCandidates.get(key)
@@ -498,7 +512,8 @@ export class Vue3MiniprogramCompiler {
       const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
       emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
     }
-    const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }) }
+    const fallbackSlots = collectSlotFallbackNames(parsed.descriptor.template?.ast)
+    const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }), fallbackSlots }
     this.inlineCandidates.set(key, result)
     return result
   }
@@ -516,27 +531,13 @@ export class Vue3MiniprogramCompiler {
   /**
    * 监听模式编译
    */
-  async watch(): Promise<void> {
-    const options = this.configManager.getOptions()
-
-    logger.info('启动监听模式')
-
-    const chokidar = await import('chokidar')
-    const watcher = chokidar.watch(
-      createVueFileWatchPattern(options.input),
-      createVueFileWatchOptions()
-    )
-    const handlers = createCompilerWatchHandlers({
-      compileFile: filePath => this.compileSourceFile(filePath),
+  async watch(): Promise<FSWatcher> {
+    const { input, output } = this.configManager.getOptions()
+    return watchCompiler(input, output, this.wxs, {
+      compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
       removeSourceFile: filePath => this.removeSourceFile(filePath)
     })
-
-    watcher.on('change', handlers.change)
-    watcher.on('add', handlers.add)
-    watcher.on('unlink', handlers.unlink)
-
-    logger.info('监听模式已启动，等待文件变更...')
   }
 
   /**
@@ -582,6 +583,7 @@ export class Vue3MiniprogramCompiler {
     this.packageResolver = new PackageSfcResolver()
     this.packageCompilations.clear()
     this.inlineCandidates.clear()
+    this.wxs.clearConsumers()
     this.appConfig = resetCompilationState(this.sourceFiles, this.compiledPages, this.compiledComponents)
   }
 }
