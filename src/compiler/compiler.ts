@@ -30,17 +30,14 @@ import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionErr
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
-import {
-  createCompilerWatchHandlers,
-  createVueFileWatchOptions,
-  createVueFileWatchPattern
-} from './compiler-watch-utils.js'
+import { watchCompiler } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
 import { RuntimeInjector } from './runtime-injector'
 import { createHash } from 'node:crypto'
 import { basename, dirname, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
+import type { FSWatcher } from 'chokidar'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
 import { PackageSfcAssets } from './package-sfc-assets.js'
 import { analyzeInlineSfc, checkComponentStringProps, inlineCallerIssue, inlineScriptIssue, nativeInlineDependencyIssue, type SfcCandidate } from './compiler-inline-sfc.js'
@@ -165,7 +162,8 @@ export class Vue3MiniprogramCompiler {
       if (outputSource !== filePath) context.isPage = false
 
       // 解析和转换各个部分
-      const results = await this.parseAndTransform(parseResult, context, warnings, outputSource)
+      const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
+        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies))
       pruneMissingImplicitComponents(results.template, context, this.configManager.getOptions().input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
@@ -327,6 +325,7 @@ export class Vue3MiniprogramCompiler {
       this.sourceFiles, this.compiledPages, this.compiledComponents, this.appConfig, filePath, appFile
     )
     this.appConfig = removal.appConfig
+    this.wxs.removeConsumer(filePath)
 
     const removedFiles = removal.shouldRemoveGeneratedOutputs
       ? await removeGeneratedOutputFiles(filePath, options.input, options.output)
@@ -340,7 +339,8 @@ export class Vue3MiniprogramCompiler {
   /**
    * 解析和转换
    */
-  private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined, outputSource: string) {
+  private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined,
+    outputSource: string, wxsDependencies: Set<string>) {
     const { input, output } = this.configManager.getOptions()
     const config = this.userConfigManager.getConfig()
     const key = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
@@ -368,7 +368,7 @@ export class Vue3MiniprogramCompiler {
           (file, line, message) => {
             warnings?.push({ file, line, message })
             logger.warn(`${file}:${line}: ${message}`)
-          })
+          }, wxsDependencies)
       }
     )
   }
@@ -526,27 +526,13 @@ export class Vue3MiniprogramCompiler {
   /**
    * 监听模式编译
    */
-  async watch(): Promise<void> {
-    const options = this.configManager.getOptions()
-
-    logger.info('启动监听模式')
-
-    const chokidar = await import('chokidar')
-    const watcher = chokidar.watch(
-      createVueFileWatchPattern(options.input),
-      createVueFileWatchOptions()
-    )
-    const handlers = createCompilerWatchHandlers({
-      compileFile: filePath => this.compileSourceFile(filePath),
+  async watch(): Promise<FSWatcher> {
+    const { input, output } = this.configManager.getOptions()
+    return watchCompiler(input, output, this.wxs, {
+      compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
       removeSourceFile: filePath => this.removeSourceFile(filePath)
     })
-
-    watcher.on('change', handlers.change)
-    watcher.on('add', handlers.add)
-    watcher.on('unlink', handlers.unlink)
-
-    logger.info('监听模式已启动，等待文件变更...')
   }
 
   /**
@@ -592,6 +578,7 @@ export class Vue3MiniprogramCompiler {
     this.packageResolver = new PackageSfcResolver()
     this.packageCompilations.clear()
     this.inlineCandidates.clear()
+    this.wxs.clearConsumers()
     this.appConfig = resetCompilationState(this.sourceFiles, this.compiledPages, this.compiledComponents)
   }
 }

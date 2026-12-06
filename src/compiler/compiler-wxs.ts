@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { parse } from '@babel/parser'
@@ -41,10 +41,48 @@ export function validateWxs(
 
 export class CompilerWxs {
   private readonly written = new Map<string, string>()
+  private readonly consumers = new Map<string, { file: string; dependencies: Set<string> }>()
+
+  async trackConsumer<T>(file: string, outputSource: string, compile: (dependencies: Set<string>) => Promise<T>): Promise<T> {
+    const dependencies = new Set<string>()
+    try {
+      const result = await compile(dependencies)
+      if (dependencies.size) this.consumers.set(outputSource, { file, dependencies })
+      else this.removeConsumer(outputSource)
+      return result
+    } catch (error) {
+      if (dependencies.size) {
+        this.consumers.get(outputSource)?.dependencies.forEach(dependency => dependencies.add(dependency))
+        this.consumers.set(outputSource, { file, dependencies })
+      }
+      throw error
+    }
+  }
+
+  getConsumers(source: string) {
+    return [...this.consumers].filter(([, { dependencies }]) => dependencies.has(source))
+  }
+
+  removeConsumer(outputSource: string): void {
+    this.consumers.delete(outputSource)
+  }
+
+  clearConsumers(): void {
+    this.consumers.clear()
+  }
+
+  async removeSourceFile(file: string, input: string, output: string): Promise<void> {
+    const path = portable(relative(input, file))
+    if (external(path) || path === 'helpers.wxs') return
+    const target = resolve(output, path)
+    await rm(target, { force: true })
+    this.written.delete(target)
+  }
 
   async compile(
     declarations: readonly NamedWxs[], outputSource: string,
-    input: string, output: string, resolver: PathResolver, methods: Readonly<Record<string, unknown>> | undefined, warn: WxsWarning
+    input: string, output: string, resolver: PathResolver, methods: Readonly<Record<string, unknown>> | undefined,
+    warn: WxsWarning, dependencies: Set<string>
   ): Promise<string[]> {
     const destination = resolve(output, relative(input, outputSource))
     const root = realpathSync(input)
@@ -70,8 +108,13 @@ export class CompilerWxs {
         try { candidates.push(createRequire(file).resolve(source)) } catch {}
       }
       for (const path of candidates) {
+        dependencies.add(path)
         try {
-          if (/\.wxs$/i.test(path) && statSync(path).isFile()) return realpathSync(path)
+          if (/\.wxs$/i.test(path) && statSync(path).isFile()) {
+            const source = realpathSync(path)
+            dependencies.add(source)
+            return source
+          }
         } catch {}
       }
       throw new WxsError(file, line, `找不到 WXS 文件：${source}`)

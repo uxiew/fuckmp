@@ -3,11 +3,13 @@
  */
 
 import { logger } from '@/utils/index.js'
+import { resolve, sep } from 'node:path'
+import type { CompilerWxs } from './compiler-wxs.js'
 
 /** 监听模式需要调用的编译器最小接口。 */
 export interface CompilerWatchHost {
   /** 编译单个 Vue 源文件。 */
-  compileFile(filePath: string): Promise<void>
+  compileFile(filePath: string, outputSource?: string): Promise<void>
   /** 刷新 app/runtime/project 等依赖全局状态的输出。 */
   refreshProjectOutputs(): Promise<void>
   /** 移除源文件状态并清理对应生成产物。 */
@@ -80,6 +82,61 @@ export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWa
         logger.success(`已清理输出产物: ${removedFiles.length} 个`)
       }
     })
+  }
+}
+
+export async function watchCompiler(input: string, output: string, wxs: CompilerWxs, host: CompilerWatchHost) {
+  const inputRoot = resolve(input)
+  const outputRoot = resolve(output)
+  const options = createVueFileWatchOptions()
+  const ignored = outputRoot.startsWith(inputRoot + sep) ? [options.ignored, (file: string) => {
+    const path = resolve(file)
+    return path === outputRoot || path.startsWith(outputRoot + sep)
+  }] : options.ignored
+
+  logger.info('启动监听模式')
+  const { watch } = await import('chokidar')
+  const watcher = watch(
+    [createVueFileWatchPattern(input), `${input}/**/*.[wW][xX][sS]`],
+    { ...options, ignored }
+  )
+  const handlers = createCompilerWatchHandlers(host)
+
+  let ready = false
+  let pending = new Promise<void>(resolve => watcher.once('ready', () => {
+    ready = true
+    resolve()
+  }))
+  watcher.on('all', (event, file) => {
+    if (event !== 'add' && event !== 'change' && event !== 'unlink') return
+    const isWxs = /\.wxs$/i.test(file)
+    if (isWxs && event === 'add' && !ready) return
+    pending = pending.then(() => isWxs
+      ? handleWxsChange(file, event === 'unlink', input, output, wxs, host)
+      : handlers[event](file))
+      .catch(error => logger.error(`监听文件变更处理失败: ${file}`, error as Error))
+  })
+
+  logger.info('监听模式已启动，等待文件变更...')
+  return watcher
+}
+
+async function handleWxsChange(file: string, deleted: boolean, input: string, output: string, wxs: CompilerWxs, host: CompilerWatchHost) {
+  const source = resolve(file)
+  if (deleted) await wxs.removeSourceFile(source, input, output)
+
+  let compiled = false
+  for (const [outputSource, { file }] of wxs.getConsumers(source)) {
+    try {
+      await host.compileFile(file, outputSource)
+      compiled = true
+    } catch {
+      // 编译器已记录诊断，继续处理其他引用方。
+    }
+  }
+  if (compiled) {
+    await host.refreshProjectOutputs()
+    logger.success(`WXS 引用方重新编译完成: ${file}`)
   }
 }
 
