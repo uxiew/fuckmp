@@ -177,6 +177,37 @@ function fill() { for (let i = 1; i <= 3000; i++) items.push(i) }
   expect(instance.viewData.items).toEqual(Array.from({ length: 3001 }, (_, index) => index))
 })
 
+it('strips setup cycles from both batched native payloads and the data mirror', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="link" @tap="link">{{ o.n }}</button>
+<button id="verify" @tap="verify">{{ linked }}</button>
+</view></template>
+<script setup>
+let o = { n: 0 }
+let linked = false
+function link() { o.self = o; o.n++ }
+function verify() { linked = o.self === o }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const instance = createWeChatInstance(page.options)
+  const setData = instance.setData
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  setData.mockClear()
+  dispatchWeChatEvent(instance, page.wxml, '#link', 'tap')
+  await flushWeChatWatchers()
+  expect(setData).toHaveBeenCalledTimes(1)
+  expect(setData).toHaveBeenCalledWith({ o: { n: 1 } }, expect.any(Function))
+  expect(JSON.parse(JSON.stringify(instance.data.o))).toEqual({ n: 1 })
+  expect(instance.viewData.o).toEqual({ n: 1 })
+  dispatchWeChatEvent(instance, page.wxml, '#verify', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData.linked).toBe(true)
+})
+
 it('keeps an object used as a ref initializer shared until the ref is replaced', async () => {
   const { output, result } = await createTempProject({
     'pages/index.vue': `<template><view>

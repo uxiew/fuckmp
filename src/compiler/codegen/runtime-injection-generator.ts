@@ -99,18 +99,21 @@ function getRuntime() {
 ${nativeDataRuntime}
 ${nativeStructuralRuntime}
 
-function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false) {
+function toNativeSetupData(value, parents = new WeakSet(), preserveDates = false, onCycle) {
   if (typeof value === 'function' || typeof value === 'symbol') return undefined;
   if (value && typeof value === 'object') {
     if (nativeIsDate(value)) {
       const date = new Date(Date.prototype.getTime.call(value));
       return preserveDates ? date : date.toJSON();
     }
-    if (parents.has(value)) return undefined;
+    if (parents.has(value)) {
+      onCycle?.();
+      return undefined;
+    }
     parents.add(value);
-    const data = Array.isArray(value) ? Array.from(value, entry => toNativeSetupData(entry, parents, preserveDates) ?? null) :
+    const data = Array.isArray(value) ? Array.from(value, entry => toNativeSetupData(entry, parents, preserveDates, onCycle) ?? null) :
       Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
-        const projected = toNativeSetupData(entry, parents, preserveDates);
+        const projected = toNativeSetupData(entry, parents, preserveDates, onCycle);
         return projected === undefined ? [] : [[key, projected]];
       }));
     parents.delete(value);

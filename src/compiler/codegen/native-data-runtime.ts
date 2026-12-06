@@ -133,7 +133,13 @@ function scheduleNativeData(instance) {
             nativeStructuralEqual(state.published.get(path), next)) continue;
           snapshots.set(path, next);
         }
-        values.push([path, toNativeSetupData(value, new WeakSet(), true) ?? null]);
+        let cyclic = false;
+        const projected = toNativeSetupData(value, new WeakSet(), true, () => { cyclic = true; }) ?? null;
+        if (cyclic) {
+          const parent = parts.slice(0, -1).reduce((entry, part) => entry[part.key], instance.data);
+          parent[parts[parts.length - 1].key] = projected;
+        }
+        values.push([path, projected]);
       }
       const complete = () => {
         if (!state.batches.has(batch)) return;
