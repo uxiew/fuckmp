@@ -395,8 +395,9 @@ const cities = ref(['北京', '上海', '广州', '深圳'])
       expect(wxmlContent).toContain('bindinput="_handleNumberInput_age"')
       
       // v-model.trim 转换
-      expect(wxmlContent).toContain('value="{{email}}"')
+      expect(wxmlContent).toContain('value="{{_fmpTrim_1 && _fmpTrim_1.trimmed === email ? _fmpTrim_1.raw : email}}"')
       expect(wxmlContent).toContain('bindinput="_handleTrimInput_email"')
+      expect(wxmlContent).toContain('bindblur="_handleTrimBlur_email"')
       
       // textarea v-model 转换
       expect(wxmlContent).toContain('value="{{description}}"')

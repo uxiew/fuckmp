@@ -1,5 +1,9 @@
+import { parseExpression } from '@babel/parser'
+import * as t from '@babel/types'
 import { getSimpleVueExpression, type VueTemplateChild, type VueTemplateElement, type VueTemplateExpression, type VueTemplateNode } from '@/parser/vue-template-ast.js'
+import { readAttrsMember } from '@/parser/script-native-attrs.js'
 import type { TransformContext } from '@/types/index.js'
+import { traverseAST } from '@/utils/index.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/unsupported-template-utils.js'
 import { nativeSfcFallbackSlots } from './sfc-native-events.js'
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -7,7 +11,7 @@ import { extractWxmlTemplateExpression } from './vue-template-node-utils.js'
 
 export const slotPresenceProperty = 'fmpSlotPresence'
 
-function slotPresenceKey(name: string): string {
+export function slotPresenceKey(name: string): string {
   return 's_' + Buffer.from(name).toString('hex')
 }
 
@@ -104,13 +108,56 @@ export function collectSlotFallbackNames(root: VueTemplateNode | undefined): Rea
   return names
 
   function visit(node: VueTemplateNode): void {
-    if (node.type === 1 && node.tag === 'slot' && hasSlotContent(node.children)) {
-      const name = staticSlotOutletName(node)
-      if (name !== undefined) names.add(name)
+    if (node.type === 1) {
+      if (node.tag === 'slot' && hasSlotContent(node.children)) {
+        const name = staticSlotOutletName(node)
+        if (name !== undefined) names.add(name)
+      }
+      for (const prop of node.props ?? []) {
+        if (prop.type === 7 && prop.exp) collectStaticSlotReads(readVueExpressionSource(prop.exp), names)
+      }
     }
+    if (node.type === 5 && node.content) {
+      collectStaticSlotReads(readVueExpressionSource(node.content), names)
+    }
+    if (node.type === 8) {
+      if (node.loc?.source) collectStaticSlotReads(node.loc.source, names)
+      node.children?.forEach(child => { if (typeof child === 'object') visit(child as VueTemplateNode) })
+    }
+    if (node.type === 12 && node.content) visit(node.content)
+    if (node.type === 10 && node.condition) collectStaticSlotReads(readVueExpressionSource(node.condition), names)
+    if (node.type === 11 && node.source) collectStaticSlotReads(readVueExpressionSource(node.source), names)
     if (node.type === 0 || node.type === 1 || node.type === 10 || node.type === 11) node.children.forEach(visit)
     if (node.type === 9) node.branches.forEach(visit)
   }
+}
+
+function readVueExpressionSource(exp: VueTemplateExpression): string {
+  return ('content' in exp && typeof exp.content === 'string' && exp.content) ? exp.content : exp.loc?.source ?? ''
+}
+
+function collectStaticSlotReads(source: string, names: Set<string>): void {
+  if (!source.includes('$slots')) return
+  let expression: t.Expression
+  try {
+    expression = parseExpression(source)
+  } catch {
+    return
+  }
+  traverseAST(t.file(t.program([t.expressionStatement(expression)])), {
+    ReferencedIdentifier(path) {
+      if (path.node.name !== '$slots' || path.scope.hasBinding('$slots')) return
+      const parent = path.parentPath
+      if (!(parent.isMemberExpression() || parent.isOptionalMemberExpression()) || parent.node.object !== path.node) return
+      const grandParent = parent.parentPath
+      if (grandParent && ((grandParent.isCallExpression() || grandParent.isOptionalCallExpression()) && grandParent.node.callee === parent.node ||
+        (grandParent.isMemberExpression() || grandParent.isOptionalMemberExpression()) && grandParent.node.object === parent.node)) {
+        return
+      }
+      const key = readAttrsMember(parent.node)
+      if (key) names.add(key)
+    }
+  })
 }
 
 export function renderNativeSlotPresence(node: VueTemplateElement, tag: string, context: TransformContext): string {

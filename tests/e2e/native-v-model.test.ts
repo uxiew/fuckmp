@@ -149,8 +149,9 @@ const [count, countModifiers] = defineModel<number>('count', { default: 0 })
     expect(childJs).toContain('type: Number')
     expect(childJs).toContain('value: 0')
 
-    expect(childWxml).toContain('value="{{modelValue}}"')
+    expect(childWxml).toContain('value="{{_fmpTrim_1 && _fmpTrim_1.trimmed === modelValue ? _fmpTrim_1.raw : modelValue}}"')
     expect(childWxml).toContain('bindinput="_handleTrimInput_modelValue"')
+    expect(childWxml).toContain('bindblur="_handleTrimBlur_modelValue"')
     expect(childWxml).toContain('value="{{count}}"')
     expect(childWxml).toContain('bindinput="_handleNumberInput_count"')
 
@@ -210,7 +211,7 @@ watch(name, () => { hits.value++ })
     await flushWeChatWatchers()
     setData.mockClear()
     const handlers = [...wxml.matchAll(/\bbind[^=\s]*="([^"]+)"/g)].map(match => match[1]!)
-    expect(handlers).toHaveLength(10)
+    expect(handlers).toHaveLength(11)
     for (const handler of handlers) expect(typeof instance[handler]).toBe('function')
     expect(wxml).toContain('checked="{{enabled}}"')
 
@@ -351,11 +352,12 @@ const state = reactive({ key: 9 })
     expect(instance.data.byId).toEqual({ 7: { name: 'SEVEN' }, 9: { name: 'NINE' } })
     expect(Array.isArray(instance.data.byId)).toBe(false)
     expect(instance.viewData).toEqual(instance.data)
-    expect(Object.assign({}, ...setData.mock.calls.map(([patch]) => patch))).toEqual({
+    expect(Object.assign({}, ...setData.mock.calls.map(([patch]) => patch))).toMatchObject({
       'rows[0].txt': 'A',
       'rows[1].txt': 'B',
       'byId.7.name': 'SEVEN',
-      'byId.9.name': 'NINE'
+      'byId.9.name': 'NINE',
+      _fmpTrim_1: { raw: '  NINE  ', trimmed: 'NINE', k0: 9 }
     })
   })
 

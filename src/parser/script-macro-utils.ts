@@ -67,7 +67,14 @@ export function extractDefineModelInfo(
   node: CallExpression,
   variableName: string,
   _result: ScriptMacroParseContext
-): { property: string; variable: string; type: string; default: StaticValue | undefined; required: boolean } {
+): {
+  property: string
+  variable: string
+  type: string
+  default: StaticValue | undefined
+  required: boolean
+  unsupportedOptions?: string[]
+} {
   const firstArg = node.arguments[0]
   const secondArg = node.arguments[1]
   const hasNamedModel = firstArg?.type === 'StringLiteral'
@@ -79,6 +86,7 @@ export function extractDefineModelInfo(
   const typeOption = getOption('type')
   const defaultOption = getOption('default')
   const requiredOption = getOption('required')
+  const unsupportedOptions = ['get', 'set'].filter(name => Boolean(getOption(name)))
   const modelDefault = readStaticDefault(t.isObjectProperty(defaultOption) ? defaultOption.value : defaultOption)
 
   return {
@@ -86,7 +94,8 @@ export function extractDefineModelInfo(
     variable: variableName,
     type: inferDefineModelType(node, t.isObjectProperty(typeOption) ? typeOption.value : undefined, modelDefault),
     default: modelDefault,
-    required: t.isObjectProperty(requiredOption) && t.isBooleanLiteral(requiredOption.value, { value: true })
+    required: t.isObjectProperty(requiredOption) && t.isBooleanLiteral(requiredOption.value, { value: true }),
+    ...(unsupportedOptions.length > 0 && { unsupportedOptions })
   }
 }
 

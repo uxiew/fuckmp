@@ -67,7 +67,7 @@ export function transformVueTemplateInterpolationNode(node: VueTemplateInterpola
         .join('')
 
       if (expressions) {
-        return `{{${extractWxmlTemplateExpression(expressions, context)}}}`
+        return `{{${extractWxmlTemplateExpression(expressions, context, node.loc?.start?.line)}}}`
       }
     }
   }
@@ -82,8 +82,10 @@ export function transformVueTemplateInterpolationNode(node: VueTemplateInterpola
 /**
  * 提取 Vue AST 表达式内容，移除 `_ctx.` 前缀并应用 props 别名映射。
  */
-export function extractVueTemplateExpression(exp: VueExpressionSource | string | undefined, context?: TransformContext): string {
+export function extractVueTemplateExpression(exp: VueExpressionSource | string | undefined, context?: TransformContext, line?: number): string {
   let expression = ''
+  const resolvedLine = line ?? (typeof exp === 'string' || !exp?.loc || !('start' in exp.loc)
+    ? undefined : (exp.loc as { start?: { line?: number } }).start?.line)
 
   if (typeof exp === 'string') {
     expression = exp
@@ -97,7 +99,7 @@ export function extractVueTemplateExpression(exp: VueExpressionSource | string |
     expression = expression.substring(5)
   }
 
-  expression = applyPropAccessMappingsToTemplate(applyNativeAttrsToTemplate(expression, context), context)
+  expression = applyPropAccessMappingsToTemplate(applyNativeAttrsToTemplate(expression, context, resolvedLine), context)
 
   // 将 JS 方法调用转换为 WXS 辅助函数（WXML 不支持方法调用）
   expression = transformJSMethodsToWXS(expression, context)
@@ -105,9 +107,10 @@ export function extractVueTemplateExpression(exp: VueExpressionSource | string |
   return expression
 }
 
-export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext): string {
-  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context),
-    context, typeof exp === 'string' ? undefined : exp?.loc?.start?.line)
+export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext, line?: number): string {
+  const resolvedLine = line ?? (typeof exp === 'string' ? undefined : exp?.loc?.start?.line)
+  return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context, resolvedLine),
+    context, resolvedLine)
 }
 
 /**
@@ -140,7 +143,13 @@ export function resolveVueTemplateForKeyExpression(
     return parts[1]
   }
 
-  if (context) recordUnsupportedTemplateFeatures(context, 'non-native v-for key')
+  if (context) {
+    const line = key.loc?.start?.line ?? node.loc?.start?.line
+    recordUnsupportedTemplateFeatures(context, {
+      capability: 'non-native v-for key',
+      ...(line !== undefined && { line })
+    })
+  }
   return undefined
 }
 
@@ -261,14 +270,21 @@ export function transformVueTemplateVModel(
     handlerPrefix = '_handleTrimInput'
   }
 
-  const binding = { path: expression, target, detailValue: !custom, ...(indexed && { indexedSegments: indexed.segments }),
-    trim: modifiers.includes('trim'), number: modifiers.includes('number'), ...(write && { uiValue: write.value }) }
+  const deferTrim = !write && !custom && (elementType === 'input' || elementType === 'textarea') &&
+    modifiers.includes('trim') && !modifiers.includes('lazy')
+  const trimState = deferTrim ? `_fmpTrim_${result.trimStateCount = (result.trimStateCount ?? 0) + 1}` : undefined
+  const binding: NativeModelHandler = {
+    path: expression, target, detailValue: !custom, ...(indexed && { indexedSegments: indexed.segments }),
+    trim: modifiers.includes('trim'), number: modifiers.includes('number'), ...(write && { uiValue: write.value }),
+    ...(trimState && { trimState, trimKeyCount: indexed?.indices.length ?? 0 })
+  }
   const handlers = result.modelHandlers ??= new Map()
   const base = `${handlerPrefix}_${expression.replace(/[^\w$]/g, '_')}`
   let inputHandler = base
   for (let suffix = 2; result.eventHandlers.has(inputHandler); suffix++) {
     const existing = handlers.get(inputHandler)
-    if (!write && !indexed && existing && !existing.uiValue && !existing.indexedSegments && existing.path === binding.path && existing.target === target &&
+    if (!write && !indexed && !deferTrim && existing && !existing.uiValue && !existing.indexedSegments && !existing.trimState &&
+      existing.path === binding.path && existing.target === target &&
       existing.detailValue === binding.detailValue && existing.trim === binding.trim &&
       existing.number === binding.number) break
     inputHandler = `${base}_${suffix}`
@@ -277,6 +293,22 @@ export function transformVueTemplateVModel(
   const indexAttrs = indexed?.indices.map((alias, i) => `data-fmp-model-i${i}="{{${alias}}}"`) ?? []
   if (custom) return [...transformVueTemplateComponentVModel(expression, result, modelArg, inputHandler), ...indexAttrs]
   result.eventHandlers.set(inputHandler, inputHandler)
+
+  if (trimState) {
+    const blurBase = `_handleTrimBlur_${expression.replace(/[^\w$]/g, '_')}`
+    let blurHandler = blurBase
+    for (let suffix = 2; result.eventHandlers.has(blurHandler); suffix++) blurHandler = `${blurBase}_${suffix}`
+    handlers.set(blurHandler, { ...binding, trimBlur: true })
+    result.eventHandlers.set(blurHandler, blurHandler)
+    const escaped = expression.replace(/"/g, '&quot;')
+    const keyChecks = indexed?.indices.map((alias, i) => ` && ${trimState}.k${i} === ${alias.replace(/"/g, '&quot;')}`).join('') ?? ''
+    return [
+      `value="{{${trimState} && ${trimState}.trimmed === ${escaped}${keyChecks} ? ${trimState}.raw : ${escaped}}}"`,
+      `${eventType}="${inputHandler}"`,
+      `bindblur="${blurHandler}"`,
+      ...indexAttrs
+    ]
+  }
 
   return [
     ...(write ? [...renderUiModelValue(expression, write), ...(write.dataAttr ? [write.dataAttr] : [])]

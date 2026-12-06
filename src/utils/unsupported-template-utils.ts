@@ -2,11 +2,14 @@
  * Vue 模板能力原生目标边界降级工具。
  */
 
+export type UnsupportedTemplateCapabilityInput = string | { capability: string; line?: number }
+
 export type UnsupportedTemplateDegradeRecord = {
   unsupported: true
   strategy: 'explicit-degrade'
   target: 'miniprogram-native'
   capabilities: string[]
+  locations?: Array<{ capability: string; line: number }>
   reason: string
 }
 
@@ -31,7 +34,7 @@ export function recordUnsupportedTemplateCapabilities(
 
 export function recordUnsupportedTemplateFeatures(
   context: { templateUnsupported?: Record<string, unknown> },
-  ...capabilities: string[]
+  ...capabilities: UnsupportedTemplateCapabilityInput[]
 ): void {
   context.templateUnsupported = createUnsupportedTemplateDegradeRecord(capabilities, context.templateUnsupported)
 }
@@ -65,16 +68,30 @@ export function detectUnsupportedTemplateCapabilities(source: string): string[] 
  * 创建仍不宣称支持的模板能力降级记录。
  */
 export function createUnsupportedTemplateDegradeRecord(
-  capabilities: string[],
+  capabilities: UnsupportedTemplateCapabilityInput[],
   previous: Record<string, unknown> = {}
 ): UnsupportedTemplateDegradeRecord {
   const previousCapabilities = Array.isArray(previous.capabilities) ? previous.capabilities : []
+  const previousLocations = Array.isArray(previous.locations)
+    ? previous.locations.filter((item): item is { capability: string; line: number } =>
+      Boolean(item && typeof item === 'object' && typeof (item as { capability?: unknown }).capability === 'string' &&
+        typeof (item as { line?: unknown }).line === 'number'))
+    : []
+  const nextNames = capabilities.map(entry => typeof entry === 'string' ? entry : entry.capability).filter(Boolean)
+  const locations = [...previousLocations]
+  for (const entry of capabilities) {
+    if (typeof entry === 'string' || entry.line === undefined || !Number.isFinite(entry.line)) continue
+    if (!locations.some(item => item.capability === entry.capability && item.line === entry.line)) {
+      locations.push({ capability: entry.capability, line: entry.line })
+    }
+  }
 
   return {
     unsupported: true,
     strategy: 'explicit-degrade',
     target: 'miniprogram-native',
-    capabilities: Array.from(new Set([...previousCapabilities, ...capabilities])).filter(Boolean),
+    capabilities: Array.from(new Set([...previousCapabilities, ...nextNames])).filter(Boolean),
+    ...(locations.length > 0 && { locations }),
     reason: UNSUPPORTED_TEMPLATE_REASON
   }
 }
@@ -86,7 +103,13 @@ export function mergeUnsupportedTemplateDegradeRecord(
   previous: Record<string, unknown> | undefined,
   next: Record<string, unknown>
 ): UnsupportedTemplateDegradeRecord {
-  return createUnsupportedTemplateDegradeRecord(Array.isArray(next.capabilities) ? next.capabilities : [], previous || {})
+  const nextCapabilities = Array.isArray(next.capabilities) ? next.capabilities : []
+  const nextLocations = Array.isArray(next.locations)
+    ? next.locations.filter((item): item is { capability: string; line: number } =>
+      Boolean(item && typeof item === 'object' && typeof (item as { capability?: unknown }).capability === 'string' &&
+        typeof (item as { line?: unknown }).line === 'number'))
+    : []
+  return createUnsupportedTemplateDegradeRecord([...nextCapabilities, ...nextLocations], previous || {})
 }
 
 /**

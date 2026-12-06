@@ -184,8 +184,9 @@ describe('真实示例工程验收', () => {
     expect(counterInputJs).not.toContain('__EXPRESSION_PLACEHOLDER_')
     expect(counterInputJs).toContain("this.triggerEvent('update:modelValue', value)")
     expect(counterInputJs).toContain("this.triggerEvent('update:count', value)")
-    expect(counterInputWxml).toContain('value="{{modelValue}}"')
+    expect(counterInputWxml).toContain('value="{{_fmpTrim_1 && _fmpTrim_1.trimmed === modelValue ? _fmpTrim_1.raw : modelValue}}"')
     expect(counterInputWxml).toContain('bindinput="_handleTrimInput_modelValue"')
+    expect(counterInputWxml).toContain('bindblur="_handleTrimBlur_modelValue"')
     expect(counterInputWxml).toContain('value="{{count}}"')
     expect(counterInputWxml).toContain('bindinput="_handleNumberInput_count"')
 
