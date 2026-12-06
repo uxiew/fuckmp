@@ -22,6 +22,8 @@ export function applyNativeWatchers(
       cb: ${spec.callbackCode},
       immediate: ${spec.immediate},
       deep: ${spec.deep},
+      sourceDepths: ${JSON.stringify(spec.sourceDepths)},
+      observedProps: ${JSON.stringify(spec.observedProps)},
       once: ${spec.once},
       isMultiSource: ${spec.isMultiSource},
       shallowResult: ${spec.shallowResult},

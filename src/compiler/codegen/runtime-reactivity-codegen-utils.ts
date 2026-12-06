@@ -65,7 +65,10 @@ function createRefProxy(value, context, name, shallow) {
 
   const refProxy = new Proxy(target, {
     get(target, prop) {
-      if (prop === 'value') return target._value;
+      if (prop === 'value') {
+        nativeWatcherRead(target, '_value', target._value);
+        return target._value;
+      }
       if (prop === '_isRef' || prop === '_key') return target[prop];
       return target[prop];
     },
@@ -175,6 +178,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     const proxy = new Proxy(target, {
       get(target, prop) {
         const value = target[prop];
+        nativeWatcherRead(target, prop, value);
         if (array && reactiveArrayMutators.has(prop) && typeof value === 'function') {
           const previous = mutations.get(prop);
           if (previous?.method === value) return previous.wrapper;
@@ -341,6 +345,7 @@ function computed(getter, context, name) {
             target._computing = false;
           }
         }
+        nativeWatcherRead(computedProxy, 'value', _value);
         return _value;
       }
       if (prop === '_isComputed' || prop === '_key') return target[prop];

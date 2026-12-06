@@ -223,6 +223,14 @@ function initializeSetupVariables(instance, variables) {
     } else if (type === 'reactive') {
       const createReactive = variable.shallowReactive ? shallowReactive : reactive;
       instance[name] = createReactive(initialize ? value : instance.data?.[name] ?? value, instance, name);
+    } else if (rawObjects.has(value)) {
+      Object.defineProperty(instance, name, {
+        configurable: true, enumerable: true,
+        get: () => {
+          nativeWatcherRead(undefined, undefined, value);
+          return value;
+        }
+      });
     } else {
       instance[name] = value;
     }

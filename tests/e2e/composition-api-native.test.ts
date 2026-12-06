@@ -1268,6 +1268,104 @@ function expectWxsSyntax(source: string) {
 }
 
 describe('Vue 3.5 Composition API 原生映射与运行期契约', () => {
+  it('按数值 deep 限定原生 Page 的 watcher 深度', async () => {
+    const { result, output } = await createTempProject({
+      'pages/depth.vue': `<template><view>
+<button id="leaf" @tap="leaf" />
+<button id="child" @tap="child" />
+<button id="root" @tap="root">{{ one }}|{{ two }}|{{ all }}|{{ zero }}|{{ shallow }}|{{ multi }}</button>
+</view></template>
+<script setup>
+import { reactive, ref, watch } from 'vue'
+const src = ref({ child: { n: 0 } })
+const state = reactive({ child: { n: 0 } })
+const one = ref(0)
+const two = ref(0)
+const all = ref(0)
+const zero = ref(0)
+const shallow = ref(0)
+const multi = ref(0)
+watch(src, () => { one.value++ }, { deep: 1 })
+watch(src, () => { two.value++ }, { deep: 2 })
+watch(src, () => { all.value++ }, { deep: true })
+watch(() => src.value, () => { zero.value++ }, { deep: 0 })
+watch(state, () => { shallow.value++ }, { deep: false })
+watch([src, state], () => { multi.value++ }, { deep: 2 })
+function leaf() { src.value.child.n++; state.child.n++ }
+function child() { src.value.child = { n: 1 }; state.child = { n: 1 } }
+function root() { src.value = { child: { n: 1 } } }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, wxml } = await loadWeChatRegistration(output, 'pages/depth', 'Page')
+    const first = createWeChatInstance(options)
+    const second = createWeChatInstance(options)
+    runWeChatLifecycle(first, 'onLoad')
+    runWeChatLifecycle(second, 'onLoad')
+
+    dispatchWeChatEvent(first, wxml, '#leaf', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ one: 0, two: 1, all: 1, zero: 0, shallow: 0, multi: 0 })
+    dispatchWeChatEvent(first, wxml, '#child', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ one: 1, two: 2, all: 2, zero: 0, shallow: 1, multi: 1 })
+    dispatchWeChatEvent(first, wxml, '#root', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ one: 2, two: 3, all: 3, zero: 1, shallow: 1, multi: 2 })
+    expect(second.viewData).toMatchObject({ one: 0, two: 0, all: 0, zero: 0, shallow: 0, multi: 0 })
+  })
+
+  it('原生 Component 不追踪或发布 markRaw 内部变更', async () => {
+    const { result, output } = await createTempProject({
+      'pages/index.vue': '<template><RawState fmp-mode="native" /></template><script setup>import RawState from "../components/RawState.vue"</script>',
+      'components/RawState.vue': `<template><view>
+<button id="raw" @tap="mutateRaw">{{ state.inner.n }}|{{ leafHits }}|{{ deepHits }}|{{ rawHits }}</button>
+<button id="other" @tap="mutateOther">{{ other }}</button>
+<button id="replace" @tap="replace" />
+</view></template>
+<script setup>
+import { markRaw, reactive, ref, watch } from 'vue'
+const raw = markRaw({ n: 0 })
+const state = reactive({ inner: raw })
+const other = ref(0)
+const leafHits = ref(0)
+const deepHits = ref(0)
+const rawHits = ref(0)
+watch(() => state.inner.n, () => { leafHits.value++ })
+watch(state, () => { deepHits.value++ })
+watch(() => raw.n, () => { rawHits.value++ })
+function mutateRaw() { state.inner.n++ }
+function mutateOther() { other.value++ }
+function replace() { state.inner = markRaw({ n: 2 }) }
+</script>`
+    })
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    const { options, wxml } = await loadWeChatRegistration(output, 'components/RawState', 'Component')
+    const first = createWeChatInstance(options)
+    const second = createWeChatInstance(options)
+    const setData = first.setData
+    runWeChatLifecycle(first, 'attached')
+    runWeChatLifecycle(second, 'attached')
+    await flushWeChatWatchers()
+    setData.mockClear()
+
+    dispatchWeChatEvent(first, wxml, '#raw', 'tap')
+    await flushWeChatWatchers()
+    expect(first.state.inner.n).toBe(1)
+    expect(setData).not.toHaveBeenCalled()
+    expect(first.viewData).toMatchObject({ state: { inner: { n: 0 } }, leafHits: 0, deepHits: 0, rawHits: 0 })
+    dispatchWeChatEvent(first, wxml, '#other', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { inner: { n: 0 } }, other: 1, leafHits: 0, deepHits: 0, rawHits: 0 })
+    dispatchWeChatEvent(first, wxml, '#replace', 'tap')
+    await flushWeChatWatchers()
+    expect(first.viewData).toMatchObject({ state: { inner: { n: 2 } }, leafHits: 1, deepHits: 1, rawHits: 0 })
+    expect(second.state.inner.n).toBe(0)
+    expect(second.viewData).toMatchObject({ state: { inner: { n: 0 } }, other: 0, leafHits: 0, deepHits: 0 })
+  })
+
   it('watch 支持 ref/reactive/多源/immediate/once/onWatcherCleanup/stop 并在 onUnload 自动停止', async () => {
     const { result, output } = await createTempProject({
       'pages/watch/index.vue': `

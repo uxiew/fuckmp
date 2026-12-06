@@ -151,6 +151,7 @@ export class ScriptParser {
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
+      const setupInitializers = collectSetupInitializers(ast, writableSetup)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果
@@ -164,7 +165,7 @@ export class ScriptParser {
         functions: new Map(),
         exports: [],
         nativeMacroReferencesLowered: true,
-        setupInitializers: collectSetupInitializers(ast, writableSetup),
+        setupInitializers,
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),

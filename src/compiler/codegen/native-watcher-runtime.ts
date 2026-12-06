@@ -6,7 +6,7 @@ const nativeWatcherMethods = {
     return proto === null || proto === Object.prototype;
   },
   _watcherKey(val, entry, shapeVersions) {
-    if (entry.deep) return nativeStructuralSnapshot(val, undefined, shapeVersions);
+    if (shapeVersions) return nativeWatcherSnapshot(val, entry.deep === true ? Infinity : entry.deep, shapeVersions, entry.sourceDepths);
     if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(val)) {
       return val.slice();
     }
@@ -16,7 +16,7 @@ const nativeWatcherMethods = {
     return val;
   },
   _watcherChanged(entry, nextVal, nextKey) {
-    if (entry.deep) {
+    if (entry.shapeVersions) {
       return !nativeStructuralEqual(nextKey, entry.prevKey);
     }
     if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(nextKey) && Array.isArray(entry.prevKey)) {
@@ -36,6 +36,35 @@ const nativeWatcherMethods = {
   },
   _watcherTriggerVersions(entry) {
     return (entry.triggerRefs || []).map(name => __fmpComposition.triggerVersion(this[name]));
+  },
+  _readWatcher(entry) {
+    var previousReads = nativeWatcherReads;
+    var reads = { raw: false, targets: new Map() };
+    nativeWatcherReads = reads;
+    try {
+      var val = entry.getter.call(this);
+      var shapeVersions = entry.deep > 0 ? new Map() : undefined;
+      var key = this._watcherKey(val, entry, shapeVersions);
+      if (reads.raw && this.properties) {
+        for (const prop of entry.observedProps) nativeWatcherRead(this.properties, prop, this.properties[prop]);
+      }
+      entry.rawReads = reads.raw ? reads.targets : undefined;
+      return { val, key, shapeVersions };
+    } finally {
+      nativeWatcherReads = previousReads;
+    }
+  },
+  _watcherRawDepsChanged(entry) {
+    if (!entry.rawReads) return true;
+    for (const [target, reads] of entry.rawReads) {
+      for (const [key, value] of reads) {
+        if (!Object.is(target[key], value)) return true;
+      }
+    }
+    for (const [target, version] of entry.shapeVersions || []) {
+      if ((nativeShapeVersions.get(target) || 0) !== version) return true;
+    }
+    return false;
   },
   _flushWatcherCleanups(entry) {
     if (!entry || !entry.cleanups || !entry.cleanups.length) return;
@@ -58,10 +87,10 @@ const nativeWatcherMethods = {
       for (var i = 0; i < this.__watcherEntries.length; i++) {
         var entry = this.__watcherEntries[i];
         if (!entry.active) continue;
-        var initialVal = entry.getter.call(this);
-        entry.shapeVersions = entry.deep ? new Map() : undefined;
-        entry.prevKey = this._watcherKey(initialVal, entry, entry.shapeVersions);
-        entry.prev = entry.deep ? nativeStructuralSnapshot(entry.prevKey) : initialVal;
+        var initial = this._readWatcher(entry);
+        entry.shapeVersions = initial.shapeVersions;
+        entry.prevKey = initial.key;
+        entry.prev = entry.deep === true ? nativeStructuralSnapshot(initial.val) : initial.val;
         entry.triggerVersions = this._watcherTriggerVersions(entry);
         if (entry.kind === 'watchEffect' && entry.flush === 'post') {
           entry.pendingInitial = true;
@@ -122,9 +151,10 @@ const nativeWatcherMethods = {
         for (var i = 0; i < this.__watcherEntries.length; i++) {
           var entry = this.__watcherEntries[i];
           if (!entry.active || entry.flush !== phase) continue;
-          var nextVal = entry.getter.call(this);
-          var shapeVersions = entry.deep ? new Map() : undefined;
-          var nextKey = this._watcherKey(nextVal, entry, shapeVersions);
+          var triggerVersions = this._watcherTriggerVersions(entry);
+          var triggered = triggerVersions.some((version, i) => version !== entry.triggerVersions[i]);
+          if (!entry.pendingInitial && !triggered && !this._watcherRawDepsChanged(entry)) continue;
+          var { val: nextVal, key: nextKey, shapeVersions } = this._readWatcher(entry);
           var shapeChanged = false;
           if (shapeVersions) {
             for (const [target, version] of shapeVersions) {
@@ -135,14 +165,13 @@ const nativeWatcherMethods = {
             }
             entry.shapeVersions = shapeVersions;
           }
-          var triggerVersions = this._watcherTriggerVersions(entry);
-          if (entry.pendingInitial || shapeChanged || triggerVersions.some((version, i) => version !== entry.triggerVersions[i]) ||
+          if (entry.pendingInitial || shapeChanged || triggered ||
               this._watcherChanged(entry, nextVal, nextKey)) {
             entry.pendingInitial = false;
             this._flushWatcherCleanups(entry);
             var oldVal = entry.prev;
             entry.prevKey = nextKey;
-            entry.prev = entry.deep ? nativeStructuralSnapshot(nextKey) : nextVal;
+            entry.prev = entry.deep === true ? nativeStructuralSnapshot(nextVal) : nextVal;
             entry.triggerVersions = triggerVersions;
             var registerCleanup = (function(targetEntry) {
               return function(fn) {
