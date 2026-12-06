@@ -104,7 +104,9 @@ function lowerExpression(
       if (initial && initial.kind !== 'unsupported' && binding?.path.isVariableDeclarator() &&
         binding.path.node !== declaration.node && isSetupDeclaration(binding.path.parentPath)) {
         const kind = refKinds.get(name)
-        path.replaceWith(kind || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name))
+        path.replaceWith(initial.kind === 'static' && initial.writable
+          ? t.memberExpression(instanceValue('_fmpWritableSetup'), t.identifier(name))
+          : kind || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name))
         return
       }
       supported = false

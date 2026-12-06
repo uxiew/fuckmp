@@ -125,6 +125,90 @@ function replace() {
   expect(second.viewData).toMatchObject({ same: false, list: [1], cur: null, fixed: { items: [3] } })
 })
 
+it('runs CLI output for writable setup bindings without any Vue reactivity APIs', async () => {
+  const { root, src } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ cfg.a }} {{ step }}</button></template>
+<script setup>
+const cfg = { a: 1 }
+let step = 2
+function tap() { cfg.a += step; step++ }
+</script>`
+  })
+  const output = join(root, 'cli-dist')
+  const cli = spawnSync(process.execPath, [
+    '--import', 'tsx', 'src/cli/index.ts', 'build',
+    '--input', src, '--output', output, '--app-id', 'touristappid'
+  ], { encoding: 'utf8', timeout: 10_000 })
+  expect(cli.error).toBeUndefined()
+  expect(cli.status, cli.stderr).toBe(0)
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const instance = createWeChatInstance(page.options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ cfg: { a: 1 }, step: 2 })
+  dispatchWeChatEvent(instance, page.wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ cfg: { a: 3 }, step: 3 })
+})
+
+it('publishes and serializes a setup list once for a burst of in-place mutations', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="fill">{{ items.length }}</button></template>
+<script setup>
+const items = [0]
+function fill() { for (let i = 1; i <= 3000; i++) items.push(i) }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const instance = createWeChatInstance(page.options)
+  const setData = instance.setData
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  const readFirst = vi.fn(() => 0)
+  Object.defineProperty(instance.data.items, '0', { get: readFirst, configurable: true })
+  setData.mockClear()
+  dispatchWeChatEvent(instance, page.wxml, 'button', 'tap')
+  expect(setData).not.toHaveBeenCalled()
+  expect(readFirst).not.toHaveBeenCalled()
+  await flushWeChatWatchers()
+  expect(setData).toHaveBeenCalledTimes(1)
+  expect(readFirst).toHaveBeenCalledTimes(1)
+  expect(instance.viewData.items).toEqual(Array.from({ length: 3001 }, (_, index) => index))
+})
+
+it('keeps an object used as a ref initializer shared until the ref is replaced', async () => {
+  const { output, result } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="update" @tap="update">{{ o.n }} {{ r.n }} {{ seen }}</button>
+<button id="reverse" @tap="reverse">Mutate through ref</button>
+<button id="replace" @tap="replace">Replace ref</button>
+</view></template>
+<script setup>
+import { ref } from 'vue'
+const o = { n: 1 }
+const r = ref(o)
+let seen = 0
+function update() { o.n++; seen = r.value.n }
+function reverse() { r.value.n++ }
+function replace() { r.value = { n: 9 }; o.n++ }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const instance = createWeChatInstance(page.options)
+  runWeChatLifecycle(instance, 'onLoad')
+  dispatchWeChatEvent(instance, page.wxml, '#update', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ o: { n: 2 }, r: { n: 2 }, seen: 2 })
+  dispatchWeChatEvent(instance, page.wxml, '#reverse', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ o: { n: 3 }, r: { n: 3 } })
+  dispatchWeChatEvent(instance, page.wxml, '#replace', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ o: { n: 4 }, r: { n: 9 } })
+})
+
 it('reports setup classes before emitted handlers can reference a missing constructor', async () => {
   const { result, src, output } = await createTempProject({
     'pages/index.vue': `<template><button @tap="open">Open</button></template>

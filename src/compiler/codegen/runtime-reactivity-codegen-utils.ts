@@ -49,8 +49,15 @@ function createRefProxy(value, context, name, shallow) {
   };
 
   let rawValue = value;
+  let setupRefs;
   function wrap(raw) {
     if (shallow || !isRefProxyTarget(raw)) return raw;
+    const graph = setupProxyGraphs.get(raw);
+    if (context && graph?.instance === context) {
+      setupRefs = graph.refs;
+      setupRefs.set(key, proxyTargets.get(raw));
+      return raw;
+    }
     const proxy = createReactiveDataProxy(raw, context, key, () => target._value === proxy, isRefProxyTarget);
     return proxy;
   }
@@ -66,6 +73,8 @@ function createRefProxy(value, context, name, shallow) {
       if (prop === 'value') {
         const oldValue = target._value;
         if (!Object.is(newValue, rawValue) && !Object.is(newValue, oldValue)) {
+          setupRefs?.delete(key);
+          setupRefs = undefined;
           rawValue = newValue;
           target._value = wrap(newValue);
           if (target._context && typeof target._context.setData === 'function') {
@@ -126,7 +135,7 @@ const reactiveArrayMutators = new Set([
 ]);
 
 function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
-  canProxy = value => value && typeof value === 'object' && !(value instanceof Date), publishGraphMutation) {
+  canProxy = value => value && typeof value === 'object' && !(value instanceof Date), publishGraphMutation, registerProxy) {
   const proxyCache = new WeakMap();
   const rawValues = new WeakMap();
 
@@ -230,6 +239,7 @@ function createReactiveDataProxy(obj, context, key, isCurrent = () => true,
     proxyCache.set(target, proxy);
     rawValues.set(proxy, target);
     proxyTargets.set(proxy, target);
+    registerProxy?.(proxy);
     return proxy;
   }
 

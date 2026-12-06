@@ -158,11 +158,19 @@ function releaseSharedSetupState(instance) {
   sharedSetupSubscriptions.delete(instance);
 }
 
+const setupProxyGraphs = new WeakMap();
+
 function createSetupData(instance) {
   const bindings = Object.create(null);
+  const refs = new Map();
+  const graph = { instance, refs };
+  function publish(entries) {
+    if (entries.length) instance.setData(Object.fromEntries(nativeDataBatches.has(instance) ? entries :
+      entries.map(([name, value]) => [name, toNativeSetupData(value)])));
+  }
   return createReactiveDataProxy(bindings, instance, '', undefined, isRefProxyTarget, (target, prop) => {
     if (target === bindings) {
-      instance.setData({ [prop]: toNativeSetupData(bindings[prop]) });
+      publish([[prop, bindings[prop]]]);
       return;
     }
     function contains(value, seen) {
@@ -171,11 +179,8 @@ function createSetupData(instance) {
       seen.add(value);
       return Object.values(value).some(child => contains(child, seen));
     }
-    const patch = Object.fromEntries(Object.entries(bindings)
-      .filter(([, value]) => contains(value, new WeakSet()))
-      .map(([name, value]) => [name, toNativeSetupData(value)]));
-    if (Object.keys(patch).length) instance.setData(patch);
-  });
+    publish([...Object.entries(bindings), ...refs].filter(([, value]) => contains(value, new WeakSet())));
+  }, proxy => setupProxyGraphs.set(proxy, graph));
 }
 
 function initializeSetupVariables(instance, variables) {

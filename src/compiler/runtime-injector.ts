@@ -196,6 +196,12 @@ export class RuntimeInjector {
       // 1. 分析特性使用情况
       const featureUsage = this.analyzeFeatureUsage(sourceFiles)
       for (const record of [appConfig, ...pages.values(), ...components.values()]) {
+        for (const initializer of record?.context?.setupInitializers?.values() ?? []) {
+          if (initializer.kind === 'static' && initializer.writable) {
+            featureUsage.reactivity.reactive = true
+            break
+          }
+        }
         for (const variable of record?.context?.reactiveVariables?.values() ?? []) {
           const { type } = variable
           if (type === 'ref' || type === 'reactive' || type === 'computed') {

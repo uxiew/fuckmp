@@ -42,7 +42,8 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
         const binding = path.scope.getBinding(id.name)
         const value = readStaticScriptValue(init)
         if (binding?.kind === 'const' && binding.constant && value !== undefined) {
-          if (value && typeof value === 'object' && binding.referencePaths.some(isInstanceExpression)) {
+          if (value && typeof value === 'object' && binding.referencePaths.some(path =>
+            isInstanceExpression(path) || isRefInitializerArgument(path))) {
             writableBindings.add(binding)
             writableSetup.add(id.name)
           } else {
@@ -163,6 +164,13 @@ function writableValue(name: string): t.MemberExpression {
 
 function isInstanceExpression(path: NodePath): boolean {
   return Boolean(path.getFunctionParent() || path.findParent(parent => parent.isCallExpression() && isInjectRefDefault(parent)))
+}
+
+function isRefInitializerArgument(path: NodePath): boolean {
+  const call = path.parentPath
+  return !!call?.isCallExpression() && call.node.arguments[0] === path.node &&
+    call.parentPath.isVariableDeclarator({ init: call.node }) && isSetupDeclaration(call.parentPath.parentPath) &&
+    getVueCallName(call.node, call.scope) === 'ref'
 }
 
 function modelData(name: string): t.MemberExpression {
