@@ -4,6 +4,12 @@ import type { SetupStaticValue } from '@/types/compiler.js'
 
 export type StaticValue = SetupStaticValue
 
+export function isSetupObjectLiteral(node: t.Node | null | undefined): boolean {
+  while (t.isTSAsExpression(node) || t.isTSSatisfiesExpression(node) || t.isTSTypeAssertion(node) ||
+    t.isTSNonNullExpression(node) || t.isParenthesizedExpression(node)) node = node.expression
+  return t.isObjectExpression(node)
+}
+
 export function readStaticScriptValue(node: t.Node | null | undefined): StaticValue | undefined {
   if (t.isNullLiteral(node)) return null
   if (t.isStringLiteral(node) || t.isBooleanLiteral(node)) return node.value

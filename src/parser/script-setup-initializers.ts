@@ -2,12 +2,22 @@ import type { NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import type { SetupInitializer } from '@/types/compiler.js'
 import { generateCode, traverseAST } from '@/utils/index.js'
+import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
-import { readStaticScriptValue } from './script-static-value.js'
+import { isSetupObjectLiteral, readStaticScriptValue } from './script-static-value.js'
 
-export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet<string> = new Set()): Map<string, SetupInitializer> {
+const setupObjectGlobals = new Set([
+  '__fmpComposition', 'undefined', 'NaN', 'Infinity', 'Math', 'Date', 'JSON', 'Object', 'Array',
+  'String', 'Number', 'Boolean', 'BigInt', 'Symbol', 'RegExp', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Reflect',
+  'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'Intl', 'Promise', 'Error', 'TypeError', 'RangeError', 'console',
+  'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'wx', 'getApp', 'getCurrentPages'
+])
+
+export function collectSetupInitializers(ast: t.File, filename: string,
+  writableSetup: ReadonlySet<string> = new Set()): Map<string, SetupInitializer> {
   const initializers = new Map<string, SetupInitializer>()
   const refKinds = new Map<string, string>()
+  const objects = new Map<string, { value: t.Expression; declaration: NodePath<t.VariableDeclarator> }>()
   traverseAST(ast, {
     VariableDeclarator(path) {
       const { id, init } = path.node
@@ -25,6 +35,9 @@ export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet
       if (staticValue !== undefined || (!value && macro !== 'reactive') ||
         (t.isIdentifier(value, { name: 'undefined' }) && !path.scope.getBinding('undefined'))) {
         initializers.set(id.name, { kind: 'static', value: staticValue, ...(writableSetup.has(id.name) && { writable: true }) })
+      } else if (t.isExpression(value) && isSetupObjectLiteral(value)) {
+        initializers.set(id.name, { kind: 'deferred', expression: '', ...(writableSetup.has(id.name) && { writable: true }) })
+        objects.set(id.name, { value, declaration: path })
       } else {
         const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds) : null
         if (expression) {
@@ -46,6 +59,11 @@ export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet
     }
   })
 
+  for (const [name, { value, declaration }] of objects) {
+    const expression = lowerSetupObject(value, declaration, initializers, refKinds, filename)
+    initializers.set(name, { kind: 'deferred', expression, ...(writableSetup.has(name) && { writable: true }) })
+  }
+
   traverseAST(ast, {
     ReferencedIdentifier(path) {
       const name = path.node.name
@@ -59,6 +77,67 @@ export function collectSetupInitializers(ast: t.File, writableSetup: ReadonlySet
     }
   })
   return initializers
+}
+
+function lowerSetupObject(
+  expression: t.Expression,
+  declaration: NodePath<t.VariableDeclarator>,
+  initializers: ReadonlyMap<string, SetupInitializer>,
+  refKinds: ReadonlyMap<string, string>,
+  filename: string
+): string {
+  const file = t.file(t.program([t.expressionStatement(t.cloneNode(expression))]))
+  function unsupported(path: NodePath, name: string): never {
+    throw new NativeFunctionCodegenError(path.node.loc?.start.line ?? expression.loc?.start.line,
+      '原生 setup 对象初始化无法访问 ' + name + '；请改用原生全局函数或已映射的 setup 绑定', filename)
+  }
+  function checkWrite(path: NodePath): void {
+    for (const paths of Object.values(path.getBindingIdentifierPaths(true))) {
+      for (const id of paths) {
+        if (!id.scope.getBinding(id.node.name)) unsupported(id, id.node.name)
+      }
+    }
+  }
+  traverseAST(file, {
+    Import(path) { unsupported(path, 'import()') },
+    AssignmentExpression(path) { checkWrite(path.get('left')) },
+    ForInStatement(path) { if (!t.isVariableDeclaration(path.node.left)) checkWrite(path.get('left')) },
+    ForOfStatement(path) { if (!t.isVariableDeclaration(path.node.left)) checkWrite(path.get('left')) },
+    ThisExpression(path) {
+      if (path.node.loc && !path.findParent(parent => parent.isFunction() && !parent.isArrowFunctionExpression())) {
+        path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
+      }
+    },
+    ReferencedIdentifier(path) {
+      if (path.findParent(parent => parent.isTSType())) return
+      const name = path.node.name
+      if (path.scope.getBinding(name) || (name === 'arguments' &&
+        path.findParent(parent => parent.isFunction() && !parent.isArrowFunctionExpression()))) return
+      const binding = declaration.scope.getBinding(name)
+      if (!binding && setupObjectGlobals.has(name)) return
+      const parent = path.parentPath
+      const fn = binding?.path.isFunctionDeclaration() && isSetupDeclaration(binding.path) ? binding.path.node :
+        binding?.constant && binding.path.isVariableDeclarator() && isSetupDeclaration(binding.path.parentPath)
+          ? binding.path.node.init : null
+      if (t.isFunctionDeclaration(fn) || t.isFunctionExpression(fn) || t.isArrowFunctionExpression(fn)) {
+        const access = instanceValue(name)
+        path.replaceWith(parent.isCallExpression({ callee: path.node }) || parent.isOptionalCallExpression({ callee: path.node })
+          ? access
+          : t.callExpression(t.memberExpression(access, t.identifier('bind')), [t.thisExpression()]))
+        return
+      }
+      const initial = initializers.get(name)
+      if (initial && initial.kind !== 'unsupported' && binding?.path.isVariableDeclarator() &&
+        binding.path.node !== declaration.node && isSetupDeclaration(binding.path.parentPath)) {
+        path.replaceWith(setupValue(name, initial, refKinds))
+        return
+      }
+      unsupported(path, name)
+    }
+  })
+  const value = (file.program.body[0] as t.ExpressionStatement).expression
+  const initialize = t.functionExpression(null, [], t.blockStatement([t.returnStatement(value)]))
+  return '(' + printNativeFunction(initialize, filename) + ').call(this)'
 }
 
 function lowerExpression(
@@ -108,10 +187,7 @@ function lowerExpression(
       const initial = initializers.get(name)
       if (initial && initial.kind !== 'unsupported' && binding?.path.isVariableDeclarator() &&
         binding.path.node !== declaration.node && isSetupDeclaration(binding.path.parentPath)) {
-        const kind = refKinds.get(name)
-        path.replaceWith(initial.writable
-          ? t.memberExpression(instanceValue('_fmpWritableSetup'), t.identifier(name))
-          : kind || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name))
+        path.replaceWith(setupValue(name, initial, refKinds))
         return
       }
       supported = false
@@ -119,6 +195,12 @@ function lowerExpression(
     }
   })
   return supported ? (file.program.body[0] as t.ExpressionStatement).expression : null
+}
+
+function setupValue(name: string, initial: Exclude<SetupInitializer, { kind: 'unsupported' }>,
+  refKinds: ReadonlyMap<string, string>): t.MemberExpression {
+  return initial.writable ? t.memberExpression(instanceValue('_fmpWritableSetup'), t.identifier(name)) :
+    refKinds.has(name) || initial.kind === 'deferred' ? instanceValue(name) : instanceData(name)
 }
 
 function instanceValue(name: string): t.MemberExpression {

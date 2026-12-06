@@ -185,6 +185,85 @@ function tap() { cfg.a += step; step++ }
   expect(instance.viewData).toMatchObject({ cfg: { a: 3 }, step: 3 })
 })
 
+it('runs callable setup object literals once per Page in CLI output without Vue reactivity APIs', async () => {
+  const { result, root, src } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ cfg.n }}|{{ api.n }}|{{ api.v[0] }}|{{ api.iife }}|{{ evaluations }}</button></template>
+<script setup lang="ts">
+let evaluations = 0
+function seed() { evaluations++; return 1 }
+const api = {
+  n: seed(),
+  v: [1].map((n: number) => n + 1),
+  iife: (() => 2)(),
+  inc: () => ++cfg.n,
+  update() { this.n++ },
+  nested: { run: function () { const cfg = { n: 7 }; return cfg.n } }
+}
+const cfg = { n: 0 }
+function tap() { api.inc(); api.update(); cfg.n += api.nested.run() }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const output = join(root, 'cli-dist')
+  const cli = spawnSync(process.execPath, [
+    '--import', 'tsx', 'src/cli/index.ts', 'build',
+    '--input', src, '--output', output, '--app-id', 'touristappid'
+  ], { encoding: 'utf8', timeout: 10_000 })
+  expect(cli.error).toBeUndefined()
+  expect(cli.status, cli.stderr).toBe(0)
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  expect(page.wxml).toContain('{{api.v[0]}}')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  const initial = { cfg: { n: 0 }, api: { n: 1, v: [2], iife: 2, nested: {} }, evaluations: 1 }
+  expect(first.viewData).toMatchObject(initial)
+  expect(first.viewData.api).toEqual(initial.api)
+  setData.mockClear()
+
+  dispatchWeChatEvent(first, page.wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ cfg: { n: 8 }, api: { n: 2, v: [2], iife: 2 }, evaluations: 1 })
+  expect(setData).toHaveBeenCalledTimes(1)
+  expect(second.viewData).toMatchObject(initial)
+})
+
+it('preserves reactive captures in ordinary setup object methods', async () => {
+  const { result, output } = await createTempProject({
+    'pages/index.vue': `<template><button @tap="tap">{{ api.n }}|{{ counter }}</button></template>
+<script setup>
+import { ref } from 'vue'
+const counter = ref(5)
+const api = { n: 0, inc: function () { this.n++; counter.value++ } }
+function tap() { api.inc() }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const instance = createWeChatInstance(page.options)
+  runWeChatLifecycle(instance, 'onLoad')
+  dispatchWeChatEvent(instance, page.wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ api: { n: 1 }, counter: 6 })
+})
+
+it('diagnoses a non-native setup object call at the source line', async () => {
+  const { result } = await createTempProject({
+    'pages/index.vue': `<template><view>{{ api.n }}</view></template>
+<script setup>
+const api = { n: window.parseInt('1') }
+</script>`
+  })
+  expect(result.errors.map(error => error.message)).toEqual([
+    expect.stringMatching(/pages\/index\.vue:3: .*setup 对象初始化无法访问 window.*已映射的 setup 绑定/)
+  ])
+})
+
 it('publishes and serializes a setup list once for a burst of in-place mutations', async () => {
   const { output, result } = await createTempProject({
     'pages/index.vue': `<template><button @tap="fill">{{ items.length }}</button></template>
