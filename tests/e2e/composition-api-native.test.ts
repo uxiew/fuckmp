@@ -252,6 +252,58 @@ function tap() { api.inc() }
   expect(instance.viewData).toMatchObject({ api: { n: 1 }, counter: 6 })
 })
 
+it('refreshes raw aliases in callable setup objects without detaching their live state', async () => {
+  const { result, output } = await createTempProject({
+    'pages/index.vue': `<template><view>
+<button id="raw" @tap="mutateRaw">{{ api.raw.n }}|{{ raw.n }}|{{ holder[0].n }}</button>
+<button id="publish" @tap="publish">{{ tick }}|{{ api.n }}|{{ same }}</button>
+</view></template>
+<script setup>
+import { markRaw, ref } from 'vue'
+const raw = markRaw({ n: 0 })
+const api = {
+  raw,
+  n: [1].map(n => n + 1)[0],
+  inc: () => ++raw.n,
+  update() { this.n++ }
+}
+const holder = [raw]
+const tick = ref(0)
+let same = false
+function mutateRaw() { api.inc() }
+function publish() { tick.value++; api.update(); same = api.raw === raw && holder[0] === raw }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const first = createWeChatInstance(page.options)
+  const second = createWeChatInstance(page.options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+
+  for (const n of [1, 2]) {
+    setData.mockClear()
+    dispatchWeChatEvent(first, page.wxml, '#raw', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).not.toHaveBeenCalled()
+    expect(first.viewData.api.raw.n).toBe(n - 1)
+    dispatchWeChatEvent(first, page.wxml, '#publish', 'tap')
+    await flushWeChatWatchers()
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(first.viewData).toMatchObject({
+      api: { raw: { n }, n: n + 2 }, raw: { n }, holder: [{ n }], same: true, tick: n
+    })
+    expect(first.viewData.api).not.toHaveProperty('inc')
+    expect(first.viewData.api).not.toHaveProperty('update')
+  }
+  expect(second.viewData).toMatchObject({
+    api: { raw: { n: 0 }, n: 2 }, raw: { n: 0 }, holder: [{ n: 0 }], same: false, tick: 0
+  })
+})
+
 it('diagnoses a non-native setup object call at the source line', async () => {
   const { result } = await createTempProject({
     'pages/index.vue': `<template><view>{{ api.n }}</view></template>
