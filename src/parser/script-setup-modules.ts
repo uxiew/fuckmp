@@ -2,7 +2,9 @@ import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName } from './script-binding-utils.js'
 
-export type SetupModuleBinding = { source: string; line: number; local?: string; imported?: string; importer?: string; validateOnly?: true }
+export type SetupModuleBinding = {
+  source: string; line: number; local?: string; imported?: string; importer?: string; validateOnly?: true; templateLine?: number
+}
 export type SetupModuleImports = { identifier: string; bindings: SetupModuleBinding[] }
 export type SkipSetupModuleImport = (source: string, imported: string) => boolean
 export const composableImportOrigins = new WeakMap<t.ImportDeclaration, string>()
@@ -12,7 +14,8 @@ export function isSetupUtilityImport(source: string): boolean {
     !/\.(?:vue|wxss|css|scss|sass|less|styl|stylus|wxs)$/.test(source)
 }
 
-export function lowerSetupModuleImports(ast: t.File, skip: SkipSetupModuleImport): SetupModuleImports | undefined {
+export function lowerSetupModuleImports(ast: t.File, skip: SkipSetupModuleImport,
+  templateImports?: ReadonlyMap<string, number>): SetupModuleImports | undefined {
   let result: SetupModuleImports | undefined
   traverseAST(ast, {
     Program(program) {
@@ -31,19 +34,21 @@ export function lowerSetupModuleImports(ast: t.File, skip: SkipSetupModuleImport
           const imported = t.isImportDefaultSpecifier(node) ? 'default' : t.isImportSpecifier(node)
             ? (t.isIdentifier(node.imported) ? node.imported.name : node.imported.value) : undefined
           const local = node.local.name
+          const templateLine = templateImports?.get(local)
           const references = program.scope.getBinding(local)?.referencePaths.filter(path =>
             path.isReferencedIdentifier() && !path.parentPath.isExportSpecifier() &&
             !path.findParent(parent => parent.isTSType()) &&
             !(path.parentPath.isCallExpression() && path.parentPath.node.arguments[0] === path.node &&
               ['provide', 'inject'].includes(getVueCallName(path.parentPath.node, path.scope) ?? ''))) ?? []
-          if (!references.length) {
+          if (!references.length && templateLine === undefined) {
             if (source.endsWith('.json') && imported !== undefined && imported !== 'default') {
               bindings.push({ source, line, imported, validateOnly: true })
             }
             continue
           }
           if (!importer && skip(source, imported ?? '*')) continue
-          bindings.push({ source, line, local, ...(imported !== undefined && { imported }), ...(importer && { importer }) })
+          bindings.push({ source, line, local, ...(imported !== undefined && { imported }), ...(importer && { importer }),
+            ...(templateLine !== undefined && { templateLine }) })
           for (const path of references) {
             const value = t.memberExpression(t.cloneNode(identifier), t.stringLiteral(local), true)
             const parent = path.parentPath!

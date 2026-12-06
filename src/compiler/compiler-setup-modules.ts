@@ -6,6 +6,7 @@ import { writeFile } from '@/utils/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { SetupModuleImports } from '@/parser/script-setup-modules.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import { isSerializableJson, readSerializableExports } from './compiler-serializable-exports.js'
 
 const moduleDirectory = '__fmp_setup'
 const resolving = Symbol('resolve setup module')
@@ -18,10 +19,11 @@ export async function emitSetupModules(
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
   const locations = new Map<string, number>()
-  const jsonExports = new Map<string, Promise<string[]>>()
+  const jsonExports = new Map<string, Promise<{ value: unknown; keys: string[] }>>()
+  const jsExports = new Map<string, Promise<Set<string>>>()
   const readJsonExports = (source: string) => {
     let keys = jsonExports.get(source)
-    if (!keys) jsonExports.set(source, keys = jsonModuleKeys(source))
+    if (!keys) jsonExports.set(source, keys = readJsonModule(source))
     return keys
   }
   const entryImports = new Map(bindings.map((binding, index) => [`fmp-setup:${index}`, binding]))
@@ -48,10 +50,16 @@ export async function emitSetupModules(
           return { errors: [{ text: `不能生成原生 JavaScript 模块: ${request}` }] }
         }
         if (resolved.path.endsWith('.json') && binding?.imported !== undefined && binding.imported !== 'default') {
-          const keys = await readJsonExports(resolved.path)
+          const { keys } = await readJsonExports(resolved.path)
           if (!keys.includes(binding.imported)) return { errors: [{
             text: `JSON 模块 ${request} 没有命名导出 ${JSON.stringify(binding.imported)}`,
             detail: '请检查 JSON 顶层键名，或改用默认导入'
+          }] }
+        }
+        if (binding?.templateLine !== undefined && !await canExposeTemplateImport(resolved.path, binding.imported)) {
+          return { errors: [{
+            text: `原生模板无法读取导入值 ${binding.local}：不能静态确认其可序列化`,
+            detail: { templateLine: binding.templateLine }
           }] }
         }
         if (binding?.validateOnly) return { path: resolved.path, external: true, sideEffects: false }
@@ -63,6 +71,18 @@ export async function emitSetupModules(
         return { path: './' + moduleSources.get(resolved.path)!, external: true }
       })
     }
+  }
+
+  async function canExposeTemplateImport(source: string, name: string | undefined): Promise<boolean> {
+    if (name === undefined) return false
+    if (source.endsWith('.json')) {
+      const { value, keys } = await readJsonExports(source)
+      return name === 'default' ? isSerializableJson(value) :
+        keys.includes(name) && isSerializableJson((value as Record<string, unknown>)[name])
+    }
+    let exports = jsExports.get(source)
+    if (!exports) jsExports.set(source, exports = readSerializableExports(source))
+    return (await exports).has(name)
   }
   const entrySource = [...entryImports].map(([specifier, { local, imported }]) => local === undefined ? `import "${specifier}"`
     : imported === undefined ? `export * as ${local} from "${specifier}"`
@@ -78,7 +98,7 @@ export async function emitSetupModules(
       line = locations.get(source)!
       const built = source.endsWith('.json')
         ? await build({ ...options, plugins: [], stdin: {
-          contents: jsonModuleSource(source, await readJsonExports(source)),
+          contents: jsonModuleSource(source, (await readJsonExports(source)).keys),
           resolveDir: dirname(source)
         } })
         : await build({ ...options, entryPoints: [source] })
@@ -86,6 +106,11 @@ export async function emitSetupModules(
     }
   } catch (error) {
     const diagnostic = (error as Partial<BuildFailure>).errors?.[0]
+    const detail = diagnostic?.detail as { templateLine?: number } | undefined
+    if (detail?.templateLine !== undefined) {
+      throw new NativeFunctionCodegenError(detail.templateLine,
+        `${diagnostic!.text}；请在 <script setup> 中提取可序列化的数据，再在模板中读取`, importer, error)
+    }
     if (diagnostic?.location?.file === '<stdin>') line = bindings[diagnostic.location.line - 1]?.line ?? line
     const location = diagnostic?.location
     const origin = location?.file && location.file !== '<stdin>' ? ` (${resolve(location.file)}:${location.line})` : ''
@@ -100,10 +125,11 @@ export async function emitSetupModules(
   return { file: `${directory}/${entryFile}`, identifier, outputSource: destination, dependencies: [...moduleSources.keys()] }
 }
 
-async function jsonModuleKeys(source: string): Promise<string[]> {
+async function readJsonModule(source: string): Promise<{ value: unknown; keys: string[] }> {
   const json: unknown = JSON.parse(await readFile(source, 'utf8'))
-  return json && typeof json === 'object' && !Array.isArray(json)
+  const keys = json && typeof json === 'object' && !Array.isArray(json)
     ? Object.keys(json).filter(key => key !== 'default' && key !== '__esModule') : []
+  return { value: json, keys }
 }
 
 function jsonModuleSource(source: string, keys: string[]): string {

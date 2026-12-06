@@ -137,7 +137,8 @@ export class ScriptParser {
    * 解析脚本内容
    */
   async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false,
-    skipSetupModuleImport: SkipSetupModuleImport = () => false): Promise<ScriptParseResult> {
+    skipSetupModuleImport: SkipSetupModuleImport = () => false,
+    templateImports?: ReadonlyMap<string, number>): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
@@ -154,7 +155,7 @@ export class ScriptParser {
       const writableSetup = new Set<string>()
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
-      const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport)
+      const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
       const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)
       const nativeWatchers = extractNativeWatchers(ast, filename)

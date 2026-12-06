@@ -199,6 +199,84 @@ const text = conf.a + ${used ? 'textValue' : '1'}
   expect(log).toContain('pages/index.vue:4: setup 导入不能生成原生模块：JSON 模块 ../utils/conf.json 没有命名导出 "missing"')
 })
 
+it('snapshots template-only imports into independent page data and event arguments', async () => {
+  const page = `<template>
+  <view>{{ K }} {{ conf.a }} {{ meta.title }} {{ flag }}</view>
+  <button @tap="pick(K, conf.a, meta.title)">{{ picked }}</button>
+  <view v-for="K in [1]" :key="K">{{ K }}</view>
+</template>
+<script setup>
+import { K, meta } from '../../../utils/constants'
+import conf, { flag } from '../../../utils/conf.json'
+let picked = ''
+function pick(k, a, title) { picked = k + ':' + a + ':' + title }
+</script>`
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': page,
+    'utils/constants.ts': `const size = 42
+export { size as K }
+export const meta = { title: 'ready' } as const`,
+    'utils/conf.json': '{"a":7,"flag":false}'
+  })
+  expect(status, log).toBe(0)
+  const pkg = join(output, independent.root)
+  const { options, wxml, js } = await loadWeChatRegistration(pkg, 'pages/entry', 'Page')
+  expect(js).toContain('require("../__fmp_setup/')
+  expect(wxml).toContain('{{K}} {{conf.a}} {{meta.title}} {{flag}}')
+  expect(wxml).toContain('data-arg0="{{K}}"')
+  expect(wxml).toContain('data-arg1="{{conf.a}}"')
+  expect(wxml).toContain('data-arg2="{{meta.title}}"')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ K: 42, conf: { a: 7, flag: false }, meta: { title: 'ready' }, flag: false })
+  dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData.picked).toBe('42:7:ready')
+  const second = createWeChatInstance(options)
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  expect(second.viewData.picked).toBe('')
+  expect(await readdir(output)).not.toContain('__fmp_setup')
+  for (const path of await readdir(join(pkg, '__fmp_setup'))) {
+    const file = join(pkg, '__fmp_setup', path)
+    for (const [, dependency] of (await readFile(file, 'utf8')).matchAll(/\brequire\(['"]([^'"]+)['"]\)/g)) {
+      const target = resolve(dirname(file), dependency!)
+      expect(target.startsWith(pkg + sep)).toBe(true)
+      expect(await readFile(target, 'utf8')).not.toBe('')
+    }
+  }
+})
+
+it.each(['() => 1', 'new Date(0)', '{ nested: () => 1 }'])('diagnoses a template import of an unmappable export %s', async initializer => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <view>{{ value }}</view>
+</template>
+<script setup>
+import { value } from '../utils/value'
+</script>`,
+    'utils/value.ts': `export const value = ${initializer}`
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:2: 原生模板无法读取导入值 value：不能静态确认其可序列化')
+})
+
+it('diagnoses imported values in event arguments that cannot be mapped to a native dataset', async () => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <button @tap="pick($event, K)">Tap</button>
+</template>
+<script setup>
+import { K } from '../utils/value'
+function pick(event, n) {}
+</script>`,
+    'utils/value.ts': 'export const K = 7'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:2: 原生模板无法在此处读取导入值 K')
+})
+
 it('diagnoses a setup utility importing Vue at the dependency line', async () => {
   const { status, log } = await build({
     'pages/index.vue': `<template><view>{{ text }}</view></template>
