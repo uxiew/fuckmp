@@ -4,20 +4,20 @@ import type { SetupInitializer } from '@/types/compiler.js'
 import { generateCode, traverseAST } from '@/utils/index.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
-import { isSetupObjectLiteral, readStaticScriptValue } from './script-static-value.js'
+import { needsExecutableSetupLiteral, readStaticScriptValue } from './script-static-value.js'
 
-const setupObjectGlobals = new Set([
-  '__fmpComposition', 'undefined', 'NaN', 'Infinity', 'Math', 'Date', 'JSON', 'Object', 'Array',
-  'String', 'Number', 'Boolean', 'BigInt', 'Symbol', 'RegExp', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Reflect',
-  'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'Intl', 'Promise', 'Error', 'TypeError', 'RangeError', 'console',
-  'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'wx', 'getApp', 'getCurrentPages'
-])
+export interface SetupModuleBinding {
+  source: string
+  local: string
+  imported?: string
+  line: number
+}
 
 export function collectSetupInitializers(ast: t.File, filename: string,
-  writableSetup: ReadonlySet<string> = new Set()): Map<string, SetupInitializer> {
+  writableSetup: ReadonlySet<string>, moduleBindings: Map<string, SetupModuleBinding>): Map<string, SetupInitializer> {
   const initializers = new Map<string, SetupInitializer>()
   const refKinds = new Map<string, string>()
-  const objects = new Map<string, { value: t.Expression; declaration: NodePath<t.VariableDeclarator> }>()
+  const containers = new Map<string, { value: t.Expression; declaration: NodePath<t.VariableDeclarator> }>()
   traverseAST(ast, {
     VariableDeclarator(path) {
       const { id, init } = path.node
@@ -35,9 +35,9 @@ export function collectSetupInitializers(ast: t.File, filename: string,
       if (staticValue !== undefined || (!value && macro !== 'reactive') ||
         (t.isIdentifier(value, { name: 'undefined' }) && !path.scope.getBinding('undefined'))) {
         initializers.set(id.name, { kind: 'static', value: staticValue, ...(writableSetup.has(id.name) && { writable: true }) })
-      } else if (t.isExpression(value) && isSetupObjectLiteral(value)) {
+      } else if (t.isExpression(value) && needsExecutableSetupLiteral(value)) {
         initializers.set(id.name, { kind: 'deferred', expression: '', ...(writableSetup.has(id.name) && { writable: true }) })
-        objects.set(id.name, { value, declaration: path })
+        containers.set(id.name, { value, declaration: path })
       } else {
         const expression = t.isExpression(value) ? lowerExpression(value, path, initializers, refKinds) : null
         if (expression) {
@@ -59,8 +59,8 @@ export function collectSetupInitializers(ast: t.File, filename: string,
     }
   })
 
-  for (const [name, { value, declaration }] of objects) {
-    const expression = lowerSetupObject(value, declaration, initializers, refKinds, filename)
+  for (const [name, { value, declaration }] of containers) {
+    const expression = lowerSetupContainer(value, declaration, initializers, refKinds, filename, moduleBindings)
     initializers.set(name, { kind: 'deferred', expression, ...(writableSetup.has(name) && { writable: true }) })
   }
 
@@ -79,22 +79,25 @@ export function collectSetupInitializers(ast: t.File, filename: string,
   return initializers
 }
 
-function lowerSetupObject(
+function lowerSetupContainer(
   expression: t.Expression,
   declaration: NodePath<t.VariableDeclarator>,
   initializers: ReadonlyMap<string, SetupInitializer>,
   refKinds: ReadonlyMap<string, string>,
-  filename: string
+  filename: string,
+  moduleBindings: Map<string, SetupModuleBinding>
 ): string {
   const file = t.file(t.program([t.expressionStatement(t.cloneNode(expression))]))
   function unsupported(path: NodePath, name: string): never {
     throw new NativeFunctionCodegenError(path.node.loc?.start.line ?? expression.loc?.start.line,
-      '原生 setup 对象初始化无法访问 ' + name + '；请改用原生全局函数或已映射的 setup 绑定', filename)
+      '原生 setup 字面量初始化无法访问 ' + name + '；请改用静态导入、原生全局函数或已映射的 setup 绑定', filename)
   }
   function checkWrite(path: NodePath): void {
     for (const paths of Object.values(path.getBindingIdentifierPaths(true))) {
       for (const id of paths) {
-        if (!id.scope.getBinding(id.node.name)) unsupported(id, id.node.name)
+        if (!id.scope.getBinding(id.node.name) && declaration.scope.getBinding(id.node.name)) {
+          unsupported(id, id.node.name)
+        }
       }
     }
   }
@@ -114,7 +117,23 @@ function lowerSetupObject(
       if (path.scope.getBinding(name) || (name === 'arguments' &&
         path.findParent(parent => parent.isFunction() && !parent.isArrowFunctionExpression()))) return
       const binding = declaration.scope.getBinding(name)
-      if (!binding && setupObjectGlobals.has(name)) return
+      if (!binding) {
+        if (name === 'window') unsupported(path, name)
+        return
+      }
+      const specifier = binding.path
+      const importPath = specifier.parentPath
+      if (importPath?.isImportDeclaration() && importPath.node.importKind !== 'type' &&
+        !/^(vue$|@vue\/)/.test(importPath.node.source.value) &&
+        !/\.(vue|wxss|css|scss|sass|less|styl|wxs)$/.test(importPath.node.source.value)) {
+        if (specifier.isImportSpecifier() && specifier.node.importKind === 'type') unsupported(path, name)
+        const imported = specifier.isImportDefaultSpecifier() ? 'default' :
+          specifier.isImportSpecifier() ? (t.isIdentifier(specifier.node.imported)
+            ? specifier.node.imported.name : specifier.node.imported.value) : undefined
+        moduleBindings.set(name, { local: name, source: importPath.node.source.value,
+          line: importPath.node.loc?.start.line ?? 1, ...(imported !== undefined && { imported }) })
+        return
+      }
       const parent = path.parentPath
       const fn = binding?.path.isFunctionDeclaration() && isSetupDeclaration(binding.path) ? binding.path.node :
         binding?.constant && binding.path.isVariableDeclarator() && isSetupDeclaration(binding.path.parentPath)

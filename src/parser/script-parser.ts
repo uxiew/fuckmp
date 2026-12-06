@@ -18,7 +18,7 @@ import { extractWxsImports, type WxsDeclaration } from './wxs-declarations.js'
 import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { lowerMacroReferences } from './script-native-macro-utils.js'
 import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attrs.js'
-import { collectSetupInitializers } from './script-setup-initializers.js'
+import { collectSetupInitializers, type SetupModuleBinding } from './script-setup-initializers.js'
 import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
 import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
@@ -51,6 +51,7 @@ export interface ScriptParseResult {
   exports: ExportInfo[]
   nativeMacroReferencesLowered?: true
   setupInitializers?: Map<string, SetupInitializer>
+  setupModuleBindings?: SetupModuleBinding[]
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
   compositionWarnings?: CompositionApiWarning[]
   nativeAttrs?: NativeAttrsReads
@@ -151,7 +152,8 @@ export class ScriptParser {
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
-      const setupInitializers = collectSetupInitializers(ast, filename, writableSetup)
+      const setupModuleBindings = new Map<string, SetupModuleBinding>()
+      const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleBindings)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果
@@ -166,6 +168,7 @@ export class ScriptParser {
         exports: [],
         nativeMacroReferencesLowered: true,
         setupInitializers,
+        ...(setupModuleBindings.size > 0 && { setupModuleBindings: [...setupModuleBindings.values()] }),
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),

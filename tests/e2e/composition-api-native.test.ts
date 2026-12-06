@@ -9,6 +9,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { runInNewContext } from 'node:vm'
 import { dirname, join } from 'node:path'
@@ -252,6 +253,61 @@ function tap() { api.inc() }
   expect(instance.viewData).toMatchObject({ api: { n: 1 }, counter: 6 })
 })
 
+it('links utility imports and native globals in callable setup literals in CLI output', async () => {
+  const { root, src, result } = await createTempProject({
+    'utils/step.ts': 'export const step = 2',
+    'utils/fmt.ts': `import { step } from './step'
+export const BASE = '/base'
+export function fmt(n: number) { return n * step }
+export default 'prefix'`,
+    'pages/index.vue': `<template><button @tap="tap">{{ api.title }}|{{ api.url }}|{{ value }}</button></template>
+<script setup lang="ts">
+import prefix, { fmt as format, BASE } from '../utils/fmt'
+import * as util from '../utils/fmt'
+const unusedHandlers = { a: () => format(1) }
+const api = {
+  title: format(1),
+  url: BASE + '/a',
+  show: (n: number) => format(n),
+  enc: (s: string) => encodeURIComponent(s)
+}
+const hooks = [() => util.fmt(3), () => prefix] as const
+let value = ''
+function tap() { value = hooks[1]() + ':' + api.show(hooks[0]()) + ':' + api.enc('a b') }
+</script>`
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toEqual([])
+  const output = join(root, 'cli-dist')
+  const cli = spawnSync(process.execPath, [
+    '--import', 'tsx', 'src/cli/index.ts', 'build',
+    '--input', src, '--output', output, '--app-id', 'touristappid'
+  ], { encoding: 'utf8', timeout: 10_000 })
+  expect(cli.error).toBeUndefined()
+  expect(cli.status, cli.stderr || cli.stdout).toBe(0)
+  const js = join(output, 'pages/index.js')
+  const register = vi.fn()
+  runInNewContext(await readFile(js, 'utf8'), { Page: register, require: createRequire(js) })
+  expect(register).toHaveBeenCalledTimes(1)
+  const options = register.mock.calls[0]![0]
+  const wxml = await readFile(join(output, 'pages/index.wxml'), 'utf8')
+  const first = createWeChatInstance(options)
+  const second = createWeChatInstance(options)
+  const setData = first.setData
+  runWeChatLifecycle(first, 'onLoad')
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  expect(first.viewData).toMatchObject({ api: { title: 2, url: '/base/a' }, value: '' })
+  expect(first.viewData.api).toEqual({ title: 2, url: '/base/a' })
+  expect(first.viewData.hooks).toEqual([null, null])
+  setData.mockClear()
+  dispatchWeChatEvent(first, wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(first.viewData.value).toBe('prefix:12:a%20b')
+  expect(setData).toHaveBeenCalledTimes(1)
+  expect(second.viewData.value).toBe('')
+})
+
 it('refreshes raw aliases in callable setup objects without detaching their live state', async () => {
   const { result, output } = await createTempProject({
     'pages/index.vue': `<template><view>
@@ -312,7 +368,7 @@ const api = { n: window.parseInt('1') }
 </script>`
   })
   expect(result.errors.map(error => error.message)).toEqual([
-    expect.stringMatching(/pages\/index\.vue:3: .*setup 对象初始化无法访问 window.*已映射的 setup 绑定/)
+    expect.stringMatching(/pages\/index\.vue:3: .*setup 字面量初始化无法访问 window.*已映射的 setup 绑定/)
   ])
 })
 

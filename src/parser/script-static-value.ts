@@ -4,10 +4,24 @@ import type { SetupStaticValue } from '@/types/compiler.js'
 
 export type StaticValue = SetupStaticValue
 
-export function isSetupObjectLiteral(node: t.Node | null | undefined): boolean {
+function unwrapSetupLiteral(node: t.Node | null | undefined) {
   while (t.isTSAsExpression(node) || t.isTSSatisfiesExpression(node) || t.isTSTypeAssertion(node) ||
     t.isTSNonNullExpression(node) || t.isParenthesizedExpression(node)) node = node.expression
-  return t.isObjectExpression(node)
+  return node
+}
+
+export function isSetupContainerLiteral(node: t.Node | null | undefined): boolean {
+  const value = unwrapSetupLiteral(node)
+  return t.isObjectExpression(value) || t.isArrayExpression(value)
+}
+
+export function needsExecutableSetupLiteral(node: t.Expression): boolean {
+  const value = unwrapSetupLiteral(node)
+  if (t.isObjectExpression(value)) return true
+  if (!t.isArrayExpression(value)) return false
+  let callable = false
+  t.traverseFast(value, child => { if (t.isFunction(child)) callable = true })
+  return callable
 }
 
 export function readStaticScriptValue(node: t.Node | null | undefined): StaticValue | undefined {

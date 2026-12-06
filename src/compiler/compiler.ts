@@ -215,7 +215,7 @@ export class Vue3MiniprogramCompiler {
       this.appConfig = collectCompiledRuntimeRecord({
         filePath: outputSource,
         context,
-        generateResult,
+        generateResult, ...(results.setupModule && { setupModule: results.setupModule }),
         ...(results.template && { template: results.template }),
         deepStyles: collectDeepStyles(parseResult.descriptor.styles, results.styles.slice(results.template?.uiStyles?.size ?? 0)),
         ...('wxml' in generateResult && {
@@ -372,7 +372,7 @@ export class Vue3MiniprogramCompiler {
         styleTransformer: this.styleTransformer
       },
       {
-        inputRoot: input,
+        inputRoot: input, setupModuleTarget: { outputSource, output },
         ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),

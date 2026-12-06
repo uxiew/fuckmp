@@ -26,6 +26,8 @@ import { traverseAST } from '@/utils/index.js'
 import { validateWxs, type NamedWxs } from './compiler-wxs.js'
 import { collectInlineWxs, hasInlineSfc, reserveInlineWxsNames } from '@/transformer/sfc-inline.js'
 import { analyzeDynamicComponents, dynamicComponentCalls, prepareDynamicComponentPlans } from './compiler-dynamic-components.js'
+import { emitSetupModules } from './compiler-setup-modules.js'
+import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -76,6 +78,7 @@ export interface CompilerTransformPipelineDependencies {
 /** SFC 分段转换选项。 */
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
+  setupModuleTarget?: { outputSource: string; output: string }
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
     dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
   configuredComponentTags?: ReadonlySet<string>
@@ -109,6 +112,7 @@ export interface CompilerTransformPipelineResult {
   /** 样式转换结果列表。 */
   styles: StyleTransformResult[]
   wxs?: string[]
+  setupModule?: CompiledRuntimeRecord['setupModule']
 }
 
 /**
@@ -129,6 +133,11 @@ export async function parseAndTransformSfcSections(
   if (parseResult.script) {
     const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename, options.inputRoot, context.isPage)
+    if (scriptParseResult.setupModuleBindings && options.setupModuleTarget) {
+      const { outputSource, output } = options.setupModuleTarget
+      const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleBindings, context.filename, outputSource, output, start)
+    }
     declarations = collectSfcWxs(parseResult, scriptParseResult)
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,

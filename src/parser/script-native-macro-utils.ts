@@ -2,7 +2,7 @@ import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName, isInjectRefDefault, isSetupDeclaration } from './script-binding-utils.js'
-import { getStaticPropertyKey, isSetupObjectLiteral, readStaticScriptValue } from './script-static-value.js'
+import { getStaticPropertyKey, isSetupContainerLiteral, readStaticScriptValue } from './script-static-value.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 
 export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>()): CompositionApiWarning[] {
@@ -41,7 +41,7 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       if (t.isIdentifier(id)) {
         const binding = path.scope.getBinding(id.name)
         const value = readStaticScriptValue(init)
-        if (binding && value === undefined && (t.isArrayExpression(init) || isSetupObjectLiteral(init))) {
+        if (binding && value === undefined && isSetupContainerLiteral(init)) {
           writableBindings.add(binding)
           writableSetup.add(id.name)
         } else if (binding?.kind === 'const' && binding.constant && value !== undefined) {

@@ -19,10 +19,18 @@ import {
 } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '@/transformer/index.js'
+import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 
 interface NativeCodeSource extends Record<string, unknown> {
   context?: TransformContext
   template?: TemplateTransformResult
+  setupModule?: CompiledRuntimeRecord['setupModule']
+}
+
+function linkSetupModule(source: NativeCodeSource | null | undefined, path: string, options: string): string {
+  const module = source?.setupModule
+  if (!module) return options
+  return `(({ ${module.locals.join(', ')} }) => (${options}))(require(${JSON.stringify(getRelativeRuntimePath(path, module.file))}))`
 }
 
 function generateNativeComments(context: TransformContext | undefined, target: string): string {
@@ -116,7 +124,7 @@ export class CodeGenerator {
   generateAppCode(appData: NativeCodeSource | null | undefined): GeneratedFile {
     // 提取应用上下文（如果存在）
     const context = appData?.context
-    const appOptions = context ? this.optionsGenerator.generateAppOptions(context) : '{}'
+    const appOptions = linkSetupModule(appData, 'app', context ? this.optionsGenerator.generateAppOptions(context) : '{}')
     const hasNativeWatchers = Boolean(context?.nativeWatcherEntries)
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
@@ -183,7 +191,7 @@ App({
     const config = pageData.context ? null : pageData // 如果没有context，说明pageData就是配置
 
     // 生成页面选项对象
-    const pageOptions = this.optionsGenerator.generatePageOptions(context, config, templateResult)
+    const pageOptions = linkSetupModule(pageData, pagePath, this.optionsGenerator.generatePageOptions(context, config, templateResult))
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
@@ -214,7 +222,7 @@ Page(createPage(pageOptions));
     const templateResult = componentData.template
 
     // 生成组件选项对象（不传递配置）
-    const componentOptions = this.optionsGenerator.generateComponentOptions(context, null, templateResult)
+    const componentOptions = linkSetupModule(componentData, componentPath, this.optionsGenerator.generateComponentOptions(context, null, templateResult))
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
