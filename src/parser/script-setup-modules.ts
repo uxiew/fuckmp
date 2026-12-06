@@ -1,0 +1,49 @@
+import * as t from '@babel/types'
+import { traverseAST } from '@/utils/index.js'
+import { getVueCallName } from './script-binding-utils.js'
+
+export type SetupModuleBinding = { source: string; line: number; local?: string; imported?: string }
+export type SetupModuleImports = { identifier: string; bindings: SetupModuleBinding[] }
+export type SkipSetupModuleImport = (source: string, imported: string) => boolean
+
+export function lowerSetupModuleImports(ast: t.File, skip: SkipSetupModuleImport): SetupModuleImports | undefined {
+  let result: SetupModuleImports | undefined
+  traverseAST(ast, {
+    Program(program) {
+      program.scope.crawl()
+      const identifier = program.scope.generateUidIdentifier('fmpSetupModules')
+      const bindings: SetupModuleBinding[] = []
+      for (const declaration of program.get('body')) {
+        if (!declaration.isImportDeclaration() || declaration.node.importKind === 'type') continue
+        const { source: { value: source }, loc } = declaration.node
+        if (/^(?:vue(?:$|\/)|@vue\/|vue-router$|@dcloudio\/uni-app$|fuckmp\/ui$)/.test(source) ||
+          /\.(?:vue|wxss|css|scss|sass|less|styl|stylus|wxs)$/.test(source)) continue
+        const line = loc?.start.line ?? 1
+        if (declaration.node.specifiers.length === 0) bindings.push({ source, line })
+        for (const { node } of declaration.get('specifiers')) {
+          if (t.isImportSpecifier(node) && node.importKind === 'type') continue
+          const imported = t.isImportDefaultSpecifier(node) ? 'default' : t.isImportSpecifier(node)
+            ? (t.isIdentifier(node.imported) ? node.imported.name : node.imported.value) : undefined
+          const local = node.local.name
+          const references = program.scope.getBinding(local)?.referencePaths.filter(path =>
+            path.isReferencedIdentifier() && !path.parentPath.isExportSpecifier() &&
+            !path.findParent(parent => parent.isTSType()) &&
+            !(path.parentPath.isCallExpression() && path.parentPath.node.arguments[0] === path.node &&
+              ['provide', 'inject'].includes(getVueCallName(path.parentPath.node, path.scope) ?? ''))) ?? []
+          if (!references.length || skip(source, imported ?? '*')) continue
+          bindings.push({ source, line, local, ...(imported !== undefined && { imported }) })
+          for (const path of references) {
+            const value = t.memberExpression(t.cloneNode(identifier), t.stringLiteral(local), true)
+            const parent = path.parentPath!
+            const unbound = parent.isCallExpression({ callee: path.node }) ||
+              parent.isOptionalCallExpression({ callee: path.node }) || parent.isTaggedTemplateExpression({ tag: path.node })
+            path.replaceWith(unbound ? t.sequenceExpression([t.numericLiteral(0), value]) : value)
+          }
+        }
+      }
+      if (bindings.length) result = { identifier: identifier.name, bindings }
+      program.stop()
+    }
+  })
+  return result
+}

@@ -31,6 +31,7 @@ import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionErr
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
+import { getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
 import { watchCompiler } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
@@ -111,7 +112,7 @@ export class Vue3MiniprogramCompiler {
     const injectionOptions = this.configManager.getInjection()
     this.componentGenerator = new ComponentGenerator(injectionOptions)
     this.pageGenerator = new PageGenerator(injectionOptions)
-    this.configGenerator = new ConfigGenerator(this.configManager.getOptions())
+    this.configGenerator = new ConfigGenerator(this.configManager.getOptions(), this.userConfigManager)
   }
 
   /**
@@ -157,17 +158,17 @@ export class Vue3MiniprogramCompiler {
         throw new Error(`SFC 验证失败: ${validation.errors.join(', ')}`)
       }
 
-      // 检查是否使用了 scoped 样式
       const hasScoped = parseResult.styles.some(style => style.scoped)
-
-      // 创建转换上下文
       const context = createInitialTransformContext(filePath, hasScoped)
-      if (outputSource !== filePath) context.isPage = false
+      const { input, output } = this.configManager.getOptions()
+      const userConfig = this.userConfigManager.getLoadedConfig()
+      const route = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
+      const independentRoot = getIndependentRoot(route, userConfig?.app)
+      context.isPage = outputSource === filePath && (context.isPage || isConfiguredSubpackagePage(route, userConfig?.app))
 
-      // 解析和转换各个部分
       const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
-        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies))
-      pruneMissingImplicitComponents(results.template, context, this.configManager.getOptions().input, this.userConfigManager.getConfig())
+        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, independentRoot))
+      pruneMissingImplicitComponents(results.template, context, input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
       const capabilityLocations = new Map<string, number[]>()
@@ -198,11 +199,9 @@ export class Vue3MiniprogramCompiler {
         logger.warn(`${filePath}${diagnostic.line === undefined ? '' : `:${diagnostic.line}`}: ${diagnostic.message}`)
       })
 
-      // 生成代码
       const isApp = outputSource === filePath && isAppComponent(filePath)
       const generateResult = isApp ? { json: {} } : await this.generateCode(results, context)
       if ('wxml' in generateResult) {
-        const { input, output } = this.configManager.getOptions()
         const isPackage = outputSource !== filePath
         const assets = new PackageSfcAssets(filePath, output, isPackage ? undefined : input)
         const destination = relative(input, outputSource)
@@ -210,12 +209,17 @@ export class Vue3MiniprogramCompiler {
         if (results.wxs?.length) generateResult.wxml = results.wxs.join('\n') + '\n' + generateResult.wxml
         if (isPackage) generateResult.wxss = assets.rewriteWxss(generateResult.wxss, message => this.warnPackageAsset(filePath, message, warnings))
         await assets.write()
+        await writeGeneratedOutputFiles({
+          inputPath: outputSource, inputRoot: input, outputRoot: output, generateResult,
+          ...(userConfig && { userConfig }), pathResolver: this.pathResolver,
+          independent: independentRoot ? { root: independentRoot, file: filePath, template: parseResult.template?.content ?? '', line: templateStart } : undefined
+        })
       }
 
       this.appConfig = collectCompiledRuntimeRecord({
         filePath: outputSource,
         context,
-        generateResult,
+        generateResult, independentRoot, ...(results.setupModule && { setupModule: results.setupModule }),
         ...(results.template && { template: results.template }),
         deepStyles: collectDeepStyles(parseResult.descriptor.styles, results.styles.slice(results.template?.uiStyles?.size ?? 0)),
         ...('wxml' in generateResult && {
@@ -232,20 +236,6 @@ export class Vue3MiniprogramCompiler {
         compiledPages: this.compiledPages,
         compiledComponents: this.compiledComponents
       })
-
-      // 写入文件（应用入口文件由运行时注入器处理）
-      if ('wxml' in generateResult) {
-        const options = this.configManager.getOptions()
-        const userConfig = this.userConfigManager.getLoadedConfig()
-        await writeGeneratedOutputFiles({
-          inputPath: outputSource,
-          inputRoot: options.input,
-          outputRoot: options.output,
-          generateResult,
-          ...(userConfig && { userConfig }),
-          pathResolver: this.pathResolver
-        })
-      }
 
       logger.success(`文件编译完成: ${filePath}`)
 
@@ -355,7 +345,7 @@ export class Vue3MiniprogramCompiler {
    * 解析和转换
    */
   private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined,
-    outputSource: string, wxsDependencies: Set<string>) {
+    outputSource: string, wxsDependencies: Set<string>, independentRoot?: string) {
     const { input, output } = this.configManager.getOptions()
     const config = this.userConfigManager.getConfig()
     const key = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
@@ -373,7 +363,9 @@ export class Vue3MiniprogramCompiler {
       },
       {
         inputRoot: input,
+        setupModuleTarget: { outputSource, output, independentRoot, skipImport: (source, name) => Boolean(this.packageResolver.resolve(source, name, context.filename)) },
         ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
+        ...(independentRoot && config.app?.usingComponents && { globalComponentTags: new Set(Object.keys(config.app.usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
         prepareComponents: (script, context, caller, dynamicCalls) =>
@@ -383,7 +375,7 @@ export class Vue3MiniprogramCompiler {
           (file, line, message) => {
             warnings?.push({ file, line, message })
             logger.warn(`${file}:${line}: ${message}`)
-          }, wxsDependencies)
+          }, wxsDependencies, independentRoot)
       }
     )
   }
@@ -538,15 +530,13 @@ export class Vue3MiniprogramCompiler {
     })
   }
 
-  /**
-   * 监听模式编译
-   */
   async watch(): Promise<FSWatcher> {
     const { input, output } = this.configManager.getOptions()
     return watchCompiler(input, output, this.wxs, {
       compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
-      removeSourceFile: filePath => this.removeSourceFile(filePath)
+      removeSourceFile: filePath => this.removeSourceFile(filePath),
+      setupModuleRecords: () => [this.appConfig, ...this.compiledPages.values(), ...this.compiledComponents.values()]
     })
   }
 

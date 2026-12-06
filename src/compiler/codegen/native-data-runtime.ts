@@ -103,14 +103,15 @@ function visitNativeRawObjects(value, data, parts, visit, seen = new WeakSet()) 
     return;
   }
   seen.add(value);
+  const live = __fmpComposition.toRaw(data) === value;
   for (const key of Object.keys(value)) {
     if (!nativeHasOwn(data, key)) continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !descriptor.value || typeof descriptor.value !== 'object') continue;
     const notation = Array.isArray(value) && /^(0|[1-9]\\d*)$/.test(key) && Number(key) < 4294967295
       ? '[' + key + ']' : '.' + key;
-    if (/[.\\[\\]]/.test(key)) {
-      visitNativeRawObjects(descriptor.value, data[key], parts, raw => visit(raw, data, parts, value), seen);
+    if (live || /[.\\[\\]]/.test(key)) {
+      visitNativeRawObjects(descriptor.value, data[key], parts, () => visit(value, data, parts), seen);
     } else {
       visitNativeRawObjects(descriptor.value, data[key], [...parts, { key, notation }], visit, seen);
     }
@@ -118,26 +119,30 @@ function visitNativeRawObjects(value, data, parts, visit, seen = new WeakSet()) 
   seen.delete(value);
 }
 
-function refreshNativeRawSnapshots(data, state, paths) {
+function refreshNativeRawSnapshots(data, state, paths, computedSnapshots) {
   if (!hasMarkedRaw) return;
-  const raw = new Set();
-  const names = new Set(Array.from(paths.values(), parts => parts[0].key));
-  function refresh(value, previous, parts, source = value) {
-    raw.add(value);
-    if (previous === source) return;
-    const projected = toNativeSetupData(source, new WeakSet(), true);
-    if (nativeStructuralEqual(previous, projected)) return;
+  const projections = new WeakMap();
+  const updates = new Map();
+  function refresh(source, previous, parts) {
+    if (!projections.has(source)) projections.set(source, toNativeSetupData(source, new WeakSet(), true));
+    const projected = projections.get(source);
+    if (__fmpComposition.toRaw(previous) !== source && nativeStructuralEqual(previous, projected)) return;
+    updates.set(nativeDataPath(parts), { parts, projected });
+  }
+  for (const [name, read] of state.setupSources) {
+    visitNativeRawObjects(read(), data[name], [{ key: name, notation: name }], refresh);
+  }
+  const refreshedComputed = new Set();
+  for (const [path, { parts, projected }] of updates) {
     const parent = parts.slice(0, -1).reduce((entry, part) => entry[part.key], data);
     const field = parts[parts.length - 1].key;
     Object.defineProperty(parent, field, { value: projected, writable: true, enumerable: true, configurable: true });
-    mergeNativeDataPath(paths, nativeDataPath(parts), parts);
+    mergeNativeDataPath(paths, path, parts);
+    const name = parts[0].key;
+    if (state.published.has(name) || computedSnapshots.has(name)) refreshedComputed.add(name);
   }
-  for (const name of names) {
-    const value = state.setupSources.get(name)?.() ?? state.rawBindings.get(name);
-    visitNativeRawObjects(value, data[name], [{ key: name, notation: name }], refresh);
-  }
-  for (const [name, value] of state.rawBindings) {
-    if (raw.has(value) && !names.has(name)) refresh(value, data[name], [{ key: name, notation: name }]);
+  for (const name of refreshedComputed) {
+    computedSnapshots.set(name, nativeComputedSnapshot(data[name]));
   }
 }
 
@@ -178,17 +183,23 @@ function scheduleNativeData(instance) {
       state.pending = null;
       const previous = state.inFlight;
       state.inFlight = batch;
-      refreshNativeRawSnapshots(instance.data, state, batch.paths);
-      const values = [];
       const snapshots = new Map();
-      for (const [path, parts] of batch.paths) {
+      for (const path of batch.computed) {
+        const parts = batch.paths.get(path);
+        if (!parts) continue;
         const value = parts.reduce((entry, part) => entry?.[part.key], instance.data);
-        if (batch.computed.has(path)) {
-          const next = nativeComputedSnapshot(value);
-          if (next !== unsafeComputedSnapshot && state.published.has(path) &&
-            nativeStructuralEqual(state.published.get(path), next)) continue;
+        const next = nativeComputedSnapshot(value);
+        if (next !== unsafeComputedSnapshot && state.published.has(path) &&
+          nativeStructuralEqual(state.published.get(path), next)) {
+          batch.paths.delete(path);
+        } else {
           snapshots.set(path, next);
         }
+      }
+      if (state.setData && batch.paths.size) refreshNativeRawSnapshots(instance.data, state, batch.paths, snapshots);
+      const values = [];
+      for (const [path, parts] of batch.paths) {
+        const value = parts.reduce((entry, part) => entry?.[part.key], instance.data);
         let cyclic = false;
         const projected = toNativeSetupData(value, new WeakSet(), true, () => { cyclic = true; }) ?? null;
         if (cyclic) {
@@ -326,7 +337,7 @@ function initializeNativeData(instance) {
     return;
   }
   nativeDataBatches.set(instance, {
-    setData: instance.setData, published: new Map(), setupSources: new Map(), rawBindings: new Map(),
+    setData: instance.setData, published: new Map(), setupSources: new Map(),
     batches: new Set(), pending: null, inFlight: null, disposed: false
   });
   instance._nextTick = nativeNextTick;
@@ -347,7 +358,6 @@ function disposeNativeData(instance) {
   state.inFlight = null;
   state.published.clear();
   state.setupSources.clear();
-  state.rawBindings.clear();
   for (const batch of state.batches) batch.release();
   const refs = state.templateRefs;
   if (refs) {

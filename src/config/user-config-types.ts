@@ -2,6 +2,8 @@
  * 用户配置类型定义。
  */
 
+import type { SubPackageConfig } from '@/types/miniprogram.js'
+
 /**
  * 用户配置接口
  */
@@ -50,12 +52,9 @@ export interface UserConfig {
     /** 调试配置 */
     debug?: boolean
     /** 分包配置 */
-    subpackages?: Array<{
-      root: string
-      name?: string
-      pages: string[]
-      independent?: boolean
-    }>
+    subpackages?: SubPackageConfig[]
+    subPackages?: SubPackageConfig[]
+    usingComponents?: Record<string, string>
   }
 
   /** 页面配置 */

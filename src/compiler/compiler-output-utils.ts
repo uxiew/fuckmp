@@ -13,8 +13,10 @@ import {
   writeFile,
   type PathResolver
 } from '@/utils/index.js'
-import { applyUserConfigToJson } from './compiler-config-utils.js'
+import { applyUserConfigToJson, validateIndependentComponents } from './compiler-config-utils.js'
 import type { GenerateResult } from '@/types/index.js'
+import { generateWxsHelpersContent } from '@/generator/shared-generator-utils.js'
+import { getRelativeRuntimePath } from './codegen/code-generator-utils.js'
 
 const GENERATED_OUTPUT_EXTENSIONS = ['.js', '.json', '.wxml', '.wxss', '.js.map'] as const
 
@@ -34,6 +36,7 @@ export interface WriteGeneratedOutputFilesOptions {
   userConfig?: UserConfig
   /** 组件路径解析器。 */
   pathResolver: PathResolver
+  independent?: { root: string; file: string; template: string; line: number } | undefined
 }
 
 /**
@@ -104,7 +107,8 @@ export async function writeGeneratedOutputFiles({
   outputRoot,
   generateResult,
   userConfig,
-  pathResolver
+  pathResolver,
+  independent
 }: WriteGeneratedOutputFilesOptions): Promise<void> {
   const outputPath = getOutputPath(inputPath, inputRoot, outputRoot).replace(/\.vue$/, '')
   const finalJsonConfig = applyUserConfigToJson({
@@ -114,6 +118,17 @@ export async function writeGeneratedOutputFiles({
     ...(userConfig && { userConfig }),
     pathResolver
   })
+
+  if (independent) {
+    const route = getRelativePath(inputRoot, inputPath).replace(/\.vue$/, '')
+    validateIndependentComponents(finalJsonConfig, route, independent, generateResult.wxml, userConfig?.app?.usingComponents)
+    const helperTag = /<wxs src="[^"]+" module="wxsH" \/>/
+    if (helperTag.test(generateResult.wxml)) {
+      const helper = `${independent.root}/helpers.wxs`
+      generateResult.wxml = generateResult.wxml.replace(helperTag, `<wxs src="${getRelativeRuntimePath(route, helper)}" module="wxsH" />`)
+      await writeFile(path.join(outputRoot, helper), generateWxsHelpersContent())
+    }
+  }
 
   await writeFile(`${outputPath}.json`, JSON.stringify(finalJsonConfig, null, 2))
   await writeFile(`${outputPath}.wxml`, generateResult.wxml)

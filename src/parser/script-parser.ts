@@ -19,6 +19,7 @@ import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script
 import { lowerMacroReferences } from './script-native-macro-utils.js'
 import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attrs.js'
 import { collectSetupInitializers } from './script-setup-initializers.js'
+import { lowerSetupModuleImports, type SetupModuleImports, type SkipSetupModuleImport } from './script-setup-modules.js'
 import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
 import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
@@ -51,6 +52,7 @@ export interface ScriptParseResult {
   exports: ExportInfo[]
   nativeMacroReferencesLowered?: true
   setupInitializers?: Map<string, SetupInitializer>
+  setupModuleImports?: SetupModuleImports
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
   compositionWarnings?: CompositionApiWarning[]
   nativeAttrs?: NativeAttrsReads
@@ -133,7 +135,8 @@ export class ScriptParser {
   /**
    * 解析脚本内容
    */
-  async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false): Promise<ScriptParseResult> {
+  async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false,
+    skipSetupModuleImport: SkipSetupModuleImport = () => false): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
@@ -150,8 +153,9 @@ export class ScriptParser {
       const writableSetup = new Set<string>()
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
+      const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
-      const setupInitializers = collectSetupInitializers(ast, writableSetup)
+      const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
       // 初始化结果
@@ -166,6 +170,7 @@ export class ScriptParser {
         exports: [],
         nativeMacroReferencesLowered: true,
         setupInitializers,
+        ...(setupModuleImports && { setupModuleImports }),
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),

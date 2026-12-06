@@ -65,6 +65,7 @@
     "autoprefixer": "^10.4.16",
     "chokidar": "^3.5.3",
     "commander": "^11.1.0",
+    "esbuild": "^0.25.5",
     "fast-glob": "^3.3.2",
     "fs-extra": "^11.2.0",
     "magic-string": "^0.30.5",

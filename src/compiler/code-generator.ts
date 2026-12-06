@@ -19,10 +19,19 @@ import {
 } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '@/transformer/index.js'
+import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 
 interface NativeCodeSource extends Record<string, unknown> {
   context?: TransformContext
   template?: TemplateTransformResult
+  setupModule?: CompiledRuntimeRecord['setupModule']
+  independentRoot?: string
+}
+
+function linkSetupModule(source: NativeCodeSource | null | undefined, path: string, options: string): string {
+  const module = source?.setupModule
+  if (!module) return options
+  return `((${module.identifier}) => (${options}))(require(${JSON.stringify(getRelativeRuntimePath(path, module.file))}))`
 }
 
 function generateNativeComments(context: TransformContext | undefined, target: string): string {
@@ -116,7 +125,7 @@ export class CodeGenerator {
   generateAppCode(appData: NativeCodeSource | null | undefined): GeneratedFile {
     // 提取应用上下文（如果存在）
     const context = appData?.context
-    const appOptions = context ? this.optionsGenerator.generateAppOptions(context) : '{}'
+    const appOptions = linkSetupModule(appData, 'app', context ? this.optionsGenerator.generateAppOptions(context) : '{}')
     const hasNativeWatchers = Boolean(context?.nativeWatcherEntries)
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
@@ -183,12 +192,12 @@ App({
     const config = pageData.context ? null : pageData // 如果没有context，说明pageData就是配置
 
     // 生成页面选项对象
-    const pageOptions = this.optionsGenerator.generatePageOptions(context, config, templateResult)
+    const pageOptions = linkSetupModule(pageData, pagePath, this.optionsGenerator.generatePageOptions(context, config, templateResult))
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createPage, __fmpComposition } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath())}');
+const { createPage, __fmpComposition } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath(pageData.independentRoot))}');
 
 // 页面选项
 ${generateNativeComments(context, '页面')}const pageOptions = ${pageOptions};
@@ -214,12 +223,12 @@ Page(createPage(pageOptions));
     const templateResult = componentData.template
 
     // 生成组件选项对象（不传递配置）
-    const componentOptions = this.optionsGenerator.generateComponentOptions(context, null, templateResult)
+    const componentOptions = linkSetupModule(componentData, componentPath, this.optionsGenerator.generateComponentOptions(context, null, templateResult))
 
     const content = `${generateCodeFileHeader(this.config, this.options)}
 
 // 引入运行时
-const { createComponent, __fmpComposition } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath())}');
+const { createComponent, __fmpComposition } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath(componentData.independentRoot))}');
 
 // 组件选项
 ${generateNativeComments(context, '组件')}${generateUseIdCounterDeclaration(context?.useIds ?? {})}const componentOptions = ${componentOptions};
@@ -276,7 +285,12 @@ Component(createComponent(componentOptions));
     // 生成运行时注入文件
     const hasNativeWatchers = [appConfig, ...pages.values(), ...components.values()]
       .some(source => source?.context?.nativeWatcherEntries)
-    files.push(this.generateRuntimeInjection(bundleResult, featureUsage, hasNativeWatchers))
+    const runtime = this.generateRuntimeInjection(bundleResult, featureUsage, hasNativeWatchers)
+    const roots = new Set([...pages.values(), ...components.values()].map(record => record.independentRoot))
+    files.push(runtime)
+    for (const root of roots) {
+      if (root) files.push({ ...runtime, path: this.getRuntimePath(root) })
+    }
 
     // 生成运行时配置文件
     if (!this.options.runtimeDirectory) files.push(this.generateRuntimeConfig(featureUsage))
@@ -298,7 +312,7 @@ Component(createComponent(componentOptions));
     return files
   }
 
-  private getRuntimePath(): string {
-    return this.options.runtimeDirectory ? `${this.options.runtimeDirectory}/runtime-injection.js` : 'runtime-injection.js'
+  private getRuntimePath(root?: string): string {
+    return [root, this.options.runtimeDirectory, 'runtime-injection.js'].filter(Boolean).join('/')
   }
 }

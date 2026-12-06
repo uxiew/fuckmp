@@ -5,6 +5,7 @@
 import { logger } from '@/utils/index.js'
 import { resolve, sep } from 'node:path'
 import type { CompilerWxs } from './compiler-wxs.js'
+import type { AppRuntimeRecord } from './compiler-runtime-utils.js'
 
 /** 监听模式需要调用的编译器最小接口。 */
 export interface CompilerWatchHost {
@@ -14,6 +15,7 @@ export interface CompilerWatchHost {
   refreshProjectOutputs(): Promise<void>
   /** 移除源文件状态并清理对应生成产物。 */
   removeSourceFile(filePath: string): Promise<string[]>
+  setupModuleRecords?(): AppRuntimeRecord[]
 }
 
 /** 编译器监听模式事件处理器集合。 */
@@ -101,20 +103,64 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     { ...options, ignored }
   )
   const handlers = createCompilerWatchHandlers(host)
+  const modules = watch([], { ...options, ignoreInitial: true })
+  const close = watcher.close.bind(watcher)
+  watcher.close = async () => { await Promise.all([close(), modules.close()]) }
+  let moduleConsumers = new Map<string, Map<string, string>>()
+
+  function syncSetupModules() {
+    const next = new Map<string, Map<string, string>>()
+    for (const { context, setupModule } of host.setupModuleRecords?.() ?? []) {
+      if (!context || !setupModule) continue
+      for (const dependency of setupModule.dependencies) {
+        let consumers = next.get(dependency)
+        if (!consumers) next.set(dependency, consumers = new Map())
+        consumers.set(setupModule.outputSource, context.filename)
+      }
+    }
+    for (const source of next.keys()) if (!moduleConsumers.has(source)) modules.add(source)
+    for (const source of moduleConsumers.keys()) if (!next.has(source)) void modules.unwatch(source)
+    moduleConsumers = next
+  }
 
   let ready = false
   let pending = new Promise<void>(resolve => watcher.once('ready', () => {
     ready = true
     resolve()
   }))
+  function enqueue(file: string, run: () => Promise<void>) {
+    pending = pending.then(async () => {
+      await run()
+      syncSetupModules()
+    }).catch(error => logger.error(`监听文件变更处理失败: ${file}`, error as Error))
+  }
   watcher.on('all', (event, file) => {
     if (event !== 'add' && event !== 'change' && event !== 'unlink') return
     const isWxs = /\.wxs$/i.test(file)
     if (isWxs && event === 'add' && !ready) return
-    pending = pending.then(() => isWxs
+    enqueue(file, () => isWxs
       ? handleWxsChange(file, event === 'unlink', input, output, wxs, host)
       : handlers[event](file))
-      .catch(error => logger.error(`监听文件变更处理失败: ${file}`, error as Error))
+  })
+  modules.on('all', (event, file) => {
+    if (event !== 'add' && event !== 'change' && event !== 'unlink') return
+    enqueue(file, async () => {
+      const consumers = moduleConsumers.get(resolve(file))
+      if (!consumers) return
+      let compiled = false
+      for (const [outputSource, importer] of consumers) {
+        try {
+          await host.compileFile(importer, outputSource)
+          compiled = true
+        } catch {
+          // 编译器已记录诊断，继续处理其他引用方。
+        }
+      }
+      if (compiled) {
+        await host.refreshProjectOutputs()
+        logger.success(`setup 模块引用方重新编译完成: ${file}`)
+      }
+    })
   })
 
   logger.info('监听模式已启动，等待文件变更...')

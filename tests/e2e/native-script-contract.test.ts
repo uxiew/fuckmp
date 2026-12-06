@@ -38,7 +38,7 @@ describe('阶段一：脚本原生输出契约', () => {
     const path = 'components/Dynamic'
     const { result, output } = await compile(path, '<view>{{ now }} {{ count }} {{ fromMethod }} {{ stamp }}</view>', `
       import { ref, computed, onMounted } from 'vue'
-      import { external } from './not-bundled'
+      import type { External } from './not-bundled'
       const props = defineProps<{ initial: number }>()
       const now = 'new Date()'
       const lastActive = 'this.cleanup()'
@@ -50,7 +50,7 @@ describe('阶段一：脚本原生输出契约', () => {
       const fromMethod = ref(base())
       const ordinary = base()
       const derived = ref(ordinary + count.value)
-      const skipped = ref(external())
+      const skipped = ref<External>(globalThis.external())
       const sum = computed(() => fromMethod.value + derived.value + ordinary)
       onMounted(() => { count.value++ })
     `)

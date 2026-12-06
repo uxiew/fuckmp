@@ -26,16 +26,22 @@ import { traverseAST } from '@/utils/index.js'
 import { validateWxs, type NamedWxs } from './compiler-wxs.js'
 import { collectInlineWxs, hasInlineSfc, reserveInlineWxsNames } from '@/transformer/sfc-inline.js'
 import { analyzeDynamicComponents, dynamicComponentCalls, prepareDynamicComponentPlans } from './compiler-dynamic-components.js'
+import { emitSetupModules } from './compiler-setup-modules.js'
+import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import type { SkipSetupModuleImport } from '@/parser/script-setup-modules.js'
+import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
-  filename: string, inputRoot?: string, isPage = false
+  filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport
 ): Promise<ScriptParseResult> {
   try {
-    const result = await parser.parseScript(script.content, filename, inputRoot, isPage)
+    const result = skipSetupModuleImport
+      ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport)
+      : await parser.parseScript(script.content, filename, inputRoot, isPage)
     if (!script.setup && result.wxsDeclarations?.length) {
       throw new WxsError(filename, result.wxsDeclarations[0]!.line, '.wxs 导入仅支持 <script setup>')
     }
@@ -76,9 +82,11 @@ export interface CompilerTransformPipelineDependencies {
 /** SFC 分段转换选项。 */
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
+  setupModuleTarget?: { outputSource: string; output: string; skipImport: SkipSetupModuleImport; independentRoot?: string | undefined }
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
     dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
   configuredComponentTags?: ReadonlySet<string>
+  globalComponentTags?: ReadonlySet<string>
   compileWxs?: (declarations: NamedWxs[]) => Promise<string[]>
 }
 
@@ -109,6 +117,7 @@ export interface CompilerTransformPipelineResult {
   /** 样式转换结果列表。 */
   styles: StyleTransformResult[]
   wxs?: string[]
+  setupModule?: CompiledRuntimeRecord['setupModule']
 }
 
 /**
@@ -128,7 +137,13 @@ export async function parseAndTransformSfcSections(
 
   if (parseResult.script) {
     const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
-    const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename, options.inputRoot, context.isPage)
+    const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
+      options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport)
+    if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
+      const { outputSource, output, independentRoot } = options.setupModuleTarget
+      const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start, independentRoot)
+    }
     declarations = collectSfcWxs(parseResult, scriptParseResult)
     results.script = await dependencies.scriptTransformer.transformScript(
       scriptParseResult,
@@ -157,10 +172,20 @@ export async function parseAndTransformSfcSections(
       parseResult.template.content,
       context.filename
     )
+    const localComponents = options.globalComponentTags && new Set([...context.components.keys()].map(toKebabCase))
     results.template = await dependencies.templateTransformer.transformTemplate(
       templateParseResult,
       context
     )
+    if (options.globalComponentTags) {
+      for (const name of context.components.keys()) {
+        const tag = toKebabCase(name)
+        if (options.globalComponentTags.has(tag) && !localComponents?.has(tag) && context.components.get(name) === './' + name) {
+          context.components.delete(name)
+          results.template.implicitComponentLines?.delete(name)
+        }
+      }
+    }
     dynamic.pending.find(({ offset }) => !results.template?.loweredDynamicComponents?.has(offset))
       ?.fail('无法通过 Vue AST 生成原生分支')
     wxs.push(...collectInlineWxs(context))

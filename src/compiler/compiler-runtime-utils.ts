@@ -17,6 +17,8 @@ export type CompiledRuntimeRecord = {
   injectionWxml?: string
   deepStyles?: { selector: string; line: number }[]
   deepStyleApplied?: boolean
+  setupModule?: { file: string; identifier: string; outputSource: string; dependencies: string[] }
+  independentRoot?: string
 }
 
 /**
@@ -35,6 +37,8 @@ export interface CollectCompiledRuntimeRecordOptions {
   template?: TemplateTransformResult
   renderedWxml?: CompiledRuntimeRecord['renderedWxml']
   deepStyles?: CompiledRuntimeRecord['deepStyles']
+  setupModule?: CompiledRuntimeRecord['setupModule']
+  independentRoot?: string | undefined
   /** 应用入口的全局 WXSS。 */
   appStyles?: string
   /** 当前 app 配置记录。 */
@@ -52,6 +56,8 @@ export function collectCompiledRuntimeRecord(options: CollectCompiledRuntimeReco
   const record = createCompiledRuntimeRecord(options.generateResult, options.context, options.template)
   if (options.renderedWxml) record.renderedWxml = options.renderedWxml
   if (options.deepStyles?.length) record.deepStyles = options.deepStyles
+  if (options.setupModule) record.setupModule = options.setupModule
+  if (options.independentRoot) record.independentRoot = options.independentRoot
 
   options.compiledPages.delete(options.filePath)
   options.compiledComponents.delete(options.filePath)
@@ -87,6 +93,8 @@ export function buildRuntimeInjectionEntries(
     if (record.template) {
       entry.template = record.template
     }
+    if (record.setupModule) entry.setupModule = record.setupModule
+    if (record.independentRoot) entry.independentRoot = record.independentRoot
     entries.set(relativePath, entry)
   }
 
