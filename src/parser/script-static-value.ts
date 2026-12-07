@@ -24,23 +24,41 @@ export function needsExecutableSetupLiteral(node: t.Expression): boolean {
   return callable
 }
 
-export function readStaticScriptValue(node: t.Node | null | undefined): StaticValue | undefined {
+export function readStaticScriptValue(node: t.Node | null | undefined, expressions = false): StaticValue | undefined {
   if (t.isNullLiteral(node)) return null
   if (t.isStringLiteral(node) || t.isBooleanLiteral(node)) return node.value
   if (t.isNumericLiteral(node)) return Number.isFinite(node.value) ? node.value : undefined
 
   if (t.isTSAsExpression(node) || t.isTSSatisfiesExpression(node) || t.isTSTypeAssertion(node) ||
     t.isParenthesizedExpression(node)) {
-    return readStaticScriptValue(node.expression)
+    return readStaticScriptValue(node.expression, expressions)
   }
 
   if (t.isUnaryExpression(node) && (node.operator === '-' || node.operator === '+')) {
-    const value = readStaticScriptValue(node.argument)
+    const value = readStaticScriptValue(node.argument, expressions)
     if (typeof value === 'number') return node.operator === '-' ? -value : value
   }
 
+  if (expressions && t.isTemplateLiteral(node) && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? undefined
+  }
+
+  if (expressions && t.isBinaryExpression(node)) {
+    const left = readStaticScriptValue(node.left, expressions)
+    const right = readStaticScriptValue(node.right, expressions)
+    if (node.operator === '+' && (typeof left === 'string' || typeof right === 'string') &&
+        (typeof left === 'number' || typeof left === 'string') && (typeof right === 'number' || typeof right === 'string')) {
+      return String(left) + String(right)
+    }
+    if (typeof left !== 'number' || typeof right !== 'number') return undefined
+    const result = node.operator === '+' ? left + right : node.operator === '-' ? left - right :
+      node.operator === '*' ? left * right : node.operator === '/' ? left / right :
+      node.operator === '%' ? left % right : node.operator === '**' ? left ** right : undefined
+    return Number.isFinite(result) ? result : undefined
+  }
+
   if (t.isArrayExpression(node)) {
-    const values = node.elements.map(element => readStaticScriptValue(element))
+    const values = node.elements.map(element => readStaticScriptValue(element, expressions))
     if (values.every(value => value !== undefined)) return values
   }
 
@@ -49,7 +67,7 @@ export function readStaticScriptValue(node: t.Node | null | undefined): StaticVa
     for (const property of node.properties) {
       if (!t.isObjectProperty(property)) return undefined
       const key = getStaticPropertyKey(property)
-      const value = readStaticScriptValue(property.value)
+      const value = readStaticScriptValue(property.value, expressions)
       if (key === undefined || key === '__proto__' || value === undefined) return undefined
       entries.push([key, value])
     }

@@ -1,5 +1,5 @@
 import { parseExpression } from '@babel/parser'
-import type { Binding, Scope } from '@babel/traverse'
+import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import type { ParseResult } from '@/types/index.js'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
@@ -8,9 +8,11 @@ import { isSetupUtilityImport, type SkipSetupModuleImport } from '@/parser/scrip
 import { parseScript, traverseAST } from '@/utils/index.js'
 import { isWxmlExpression } from '@/transformer/wxml-expression-utils.js'
 
-export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetupModuleImport): Map<string, number> {
+export type TemplateImportRead = { line: number; paths?: string[][] }
+
+export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetupModuleImport): Map<string, TemplateImportRead> {
   const { template, scriptSetup } = parsed.descriptor
-  const imports = new Map<string, number>()
+  const imports = new Map<string, TemplateImportRead>()
   if (!template?.ast || !scriptSetup) return imports
   const names = new Set<string>()
   const wxsModules = new Set(parsed.wxsDeclarations?.flatMap(({ name }) => name ? [name] : []))
@@ -65,7 +67,7 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
     if (!expression) return
     const startLine = line
     const event = directive === 'on'
-    const reads = new Map<string, number>()
+    const reads = new Map<string, TemplateImportRead>()
     if (event) rejectImport(expression)
     traverseAST(t.file(t.program([t.expressionStatement(expression)])), {
       'CallExpression|OptionalCallExpression'(path) {
@@ -76,7 +78,7 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
       ReferencedIdentifier(path) {
         const { name, loc } = path.node
         if (!names.has(name) || locals.has(name) || path.scope.hasBinding(name) || path.findParent(parent => parent.isTSType())) return
-        if (!reads.has(name)) reads.set(name, startLine + (loc?.start.line ?? 1) - 1)
+        mergeRead(reads, name, startLine + (loc?.start.line ?? 1) - 1, staticMemberPath(path))
       }
     })
     if (reads.size) {
@@ -86,10 +88,10 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
           modifiers.every(modifier => ['stop', 'capture', 'prevent'].includes(modifier) || modifier === 'once' && !inLoop)
         : (directive === undefined || ['if', 'else-if', 'show', 'bind', 'html'].includes(directive)) &&
           isWxmlExpression(expression, wxsModules)
-      for (const [name, readLine] of reads) {
-        if (!native) throw new NativeFunctionCodegenError(readLine,
+      for (const [name, read] of reads) {
+        if (!native) throw new NativeFunctionCodegenError(read.line,
           `原生模板无法在此处读取导入值 ${name}；请在 <script setup> 中先计算结果，或移到本地事件处理函数中`, parsed.filename)
-        if (!imports.has(name)) imports.set(name, readLine)
+        for (const path of read.paths ?? [undefined]) mergeRead(imports, name, read.line, path)
       }
     }
 
@@ -106,11 +108,64 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
   }
 }
 
+function staticMemberPath(reference: NodePath): string[] | undefined {
+  const keys: string[] = []
+  let path = reference
+  while (path.parentPath?.isMemberExpression() && path.parentPath.node.object === path.node) {
+    path = path.parentPath
+    const { property, computed } = path.node as t.MemberExpression
+    const key = !computed && t.isIdentifier(property) ? property.name :
+      t.isStringLiteral(property) || t.isNumericLiteral(property) ? String(property.value) : undefined
+    if (key === undefined) return undefined
+    keys.push(key)
+  }
+  return keys.length ? keys : undefined
+}
+
+function mergeRead(reads: Map<string, TemplateImportRead>, name: string, line: number, path: string[] | undefined): void {
+  const previous = reads.get(name)
+  if (!previous) reads.set(name, { line, ...(path && { paths: [path] }) })
+  else if (!path) delete previous.paths
+  else previous.paths?.push(path)
+}
+
+type SnapshotTree = Map<string, SnapshotTree | null>
+
+export function templateImportSnapshot(value: string, paths: string[][] | undefined): string {
+  if (!paths) return `JSON.parse(JSON.stringify(${value}))`
+  const tree: SnapshotTree = new Map()
+  for (const path of paths) {
+    let branch = tree
+    for (const [index, key] of path.entries()) {
+      const child = branch.get(key)
+      if (child === null) break
+      if (index === path.length - 1) branch.set(key, null)
+      else if (child) branch = child
+      else {
+        const next: SnapshotTree = new Map()
+        branch.set(key, next)
+        branch = next
+      }
+    }
+  }
+  const encode = (branch: SnapshotTree): unknown[] => Array.from(branch, ([key, child]) => [key, child && encode(child)])
+  return `JSON.parse(JSON.stringify((function select(source, paths) {
+    if (!paths || !source || typeof source !== 'object') return source;
+    const result = Array.isArray(source) ? [] : {};
+    for (const [key, rest] of paths) {
+      if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+      if (Array.isArray(result) && key === 'length') result.length = source.length;
+      else Object.defineProperty(result, key, { value: select(source[key], rest), enumerable: true });
+    }
+    return result;
+  })(${value}, ${JSON.stringify(encode(tree))})))`
+}
+
 const mutatingMethods = new Set(['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'])
 const objectMutators = new Set(['assign', 'defineProperties', 'defineProperty', 'freeze', 'preventExtensions', 'seal', 'setPrototypeOf'])
 const reflectMutators = new Set(['defineProperty', 'deleteProperty', 'preventExtensions', 'set', 'setPrototypeOf'])
 
-function validateTemplateImportWrites(ast: t.File, imports: ReadonlyMap<string, number>, filename: string, startLine: number): void {
+function validateTemplateImportWrites(ast: t.File, imports: ReadonlyMap<string, TemplateImportRead>, filename: string, startLine: number): void {
   traverseAST(ast, {
     AssignmentExpression(path) { checkTarget(path.node.left, path.scope) },
     UpdateExpression(path) { checkTarget(path.node.argument, path.scope) },

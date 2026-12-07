@@ -7,6 +7,7 @@ import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { SetupModuleImports } from '@/parser/script-setup-modules.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import { isSerializableJson, readSerializableExports } from './compiler-serializable-exports.js'
+import { isVueSetupDependency, separateMixedSetupExports } from './compiler-mixed-setup-exports.js'
 
 const moduleDirectory = '__fmp_setup'
 const resolving = Symbol('resolve setup module')
@@ -19,6 +20,8 @@ export async function emitSetupModules(
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
   const locations = new Map<string, number>()
+  const requestedExports = new Map<string, Set<string | undefined>>()
+  const mixedErrors = new Map<string, unknown>()
   const jsonExports = new Map<string, Promise<{ value: unknown; keys: string[] }>>()
   const jsExports = new Map<string, Promise<Set<string>>>()
   const readJsonExports = (source: string) => {
@@ -34,7 +37,7 @@ export async function emitSetupModules(
         if (args.kind === 'entry-point' || args.pluginData === resolving) return
         const binding = args.importer === '<stdin>' ? entryImports.get(args.path) : undefined
         const request = binding?.source ?? args.path
-        if (/^(?:vue(?:$|\/)|@vue\/)/.test(request)) {
+        if (isVueSetupDependency(request)) {
           return { errors: [{ text: `原生 setup 工具模块不能依赖 Vue (${request})`, detail: '请将 Vue API 移到 <script setup> 或可静态展开的 composable' }] }
         }
         const resolved = await builder.resolve(request, {
@@ -63,6 +66,9 @@ export async function emitSetupModules(
           }] }
         }
         if (binding?.validateOnly) return { path: resolved.path, external: true, sideEffects: false }
+        const exports = requestedExports.get(resolved.path) ?? new Set()
+        exports.add(binding?.imported)
+        requestedExports.set(resolved.path, exports)
         if (!locations.has(resolved.path)) {
           const line = binding?.line ?? locations.get(args.importer) ?? bindings[0]!.line
           locations.set(resolved.path, line)
@@ -101,8 +107,14 @@ export async function emitSetupModules(
           contents: jsonModuleSource(source, (await readJsonExports(source)).keys),
           resolveDir: dirname(source)
         } })
-        : await build({ ...options, entryPoints: [source] })
+        : await buildScriptModule(source)
       files.set(file, built.outputFiles[0]!.text)
+    }
+    for (const [source, error] of mixedErrors) {
+      if (requestedExports.get(source)?.has(undefined)) {
+        line = locations.get(source)!
+        throw error
+      }
     }
   } catch (error) {
     const diagnostic = (error as Partial<BuildFailure>).errors?.[0]
@@ -123,6 +135,43 @@ export async function emitSetupModules(
   const directory = independentRoot ? `${independentRoot}/${moduleDirectory}` : moduleDirectory
   await Promise.all([...files].map(([file, content]) => writeFile(resolve(output, directory, file), content)))
   return { file: `${directory}/${entryFile}`, identifier, outputSource: destination, dependencies: [...moduleSources.keys()] }
+
+  async function buildScriptModule(source: string) {
+    try {
+      return await build({ ...options, entryPoints: [source] })
+    } catch (error) {
+      const diagnostic = (error as Partial<BuildFailure>).errors?.[0]
+      if (!diagnostic?.text.startsWith('原生 setup 工具模块不能依赖 Vue') ||
+          requestedExports.get(source)?.has(undefined)) throw error
+      const mixed = separateMixedSetupExports(await readFile(source, 'utf8'))
+      if (!mixed) throw error
+      const alternative = '请将纯工具函数移到不依赖 Vue 的独立模块，并在 <script setup> 顶层调用 composable'
+      const mixedError = { errors: [{ ...diagnostic,
+        text: 'setup 模块同时导出 composable 和工具，无法在不依赖 Vue 的情况下分离所需导出', detail: alternative }] }
+      const requested = requestedExports.get(source)
+      if (!requested || [...requested].some(name => name === undefined || !mixed.plain.includes(name))) throw mixedError
+      const projection: Plugin = {
+        name: 'native-mixed-setup-exports',
+        setup(builder) {
+          builder.onResolve({ filter: /^fmp-mixed-source$/ }, () => ({ path: source }))
+          builder.onResolve({ filter: /^(?:vue(?:$|\/)|@vue\/)/ }, args => args.importer === source && args.kind === 'import-statement'
+            ? { path: args.path, external: true, sideEffects: false } : undefined)
+        }
+      }
+      let result
+      try {
+        result = await build({ ...options, plugins: [projection, linker], metafile: true, stdin: {
+          contents: `export { ${mixed.plain.map(name => JSON.stringify(name)).join(', ')} } from "fmp-mixed-source"`,
+          resolveDir: dirname(source)
+        } })
+      } catch {
+        throw mixedError
+      }
+      if (Object.values(result.metafile.outputs).some(output => output.imports.some(entry => isVueSetupDependency(entry.path)))) throw mixedError
+      mixedErrors.set(source, mixedError)
+      return result
+    }
+  }
 }
 
 async function readJsonModule(source: string): Promise<{ value: unknown; keys: string[] }> {
