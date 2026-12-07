@@ -111,7 +111,7 @@ export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWa
 export async function watchCompiler(input: string, output: string, wxs: CompilerWxs, host: CompilerWatchHost) {
   const inputRoot = resolve(input)
   const outputRoot = resolve(output)
-  const options = createVueFileWatchOptions()
+  const options = { ...createVueFileWatchOptions(), awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 } }
   const ignored = outputRoot.startsWith(inputRoot + sep) ? [options.ignored, (file: string) => {
     const path = resolve(file)
     return path === outputRoot || path.startsWith(outputRoot + sep)
@@ -121,7 +121,7 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   const { watch } = await import('chokidar')
   const watcher = watch(
     [createVueFileWatchPattern(input), `${input}/**/*.[wW][xX][sS]`],
-    { ...options, ignored, awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 } }
+    { ...options, ignored }
   )
   const handlers = createCompilerWatchHandlers(host)
   const modules = watch([], { ...options, ignoreInitial: true })

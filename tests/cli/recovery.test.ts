@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -44,6 +44,61 @@ it.each([
       if (value !== 'burst-v3') await delay(20)
     }
     await vi.waitFor(async () => expect(await artifact()).toContain('burst-v3'), { timeout: 3_000 })
+  } finally {
+    dev.kill()
+    await closed
+  }
+}, 15_000)
+
+it.each([
+  {
+    file: 'helper.ts',
+    setup: "import { value } from '../helper'; let text = ''; function tap() { text = value() }",
+    contents: (value: string) => `export function value() { return '${value}' }`,
+    artifacts: async (output: string) => (await readdir(join(output, '__fmp_setup'))).map(file => join('__fmp_setup', file))
+  },
+  {
+    file: 'composable.ts',
+    setup: "import { useText } from '../composable'; const { text, tap } = useText()",
+    contents: (value: string) => `import { ref } from 'vue'; export function useText() { const text = ref(''); function tap() { text.value = '${value}' } return { text, tap } }`,
+    artifacts: async () => ['pages/index.js']
+  }
+])('dev compiles the final write in a burst to $file', async ({ file, setup, contents, artifacts }) => {
+  await writeSources({
+    'pages/index.vue': `<template><button @tap="tap">{{ text }}</button></template><script setup>${setup}</script>`,
+    'pages/unrelated.vue': '<template><view>Unrelated</view></template>',
+    [file]: contents('initial')
+  })
+  const dev = spawn(process.execPath, [cli, 'dev', '--app-id', 'touristappid'], { cwd: root })
+  const closed = once(dev, 'close')
+  let logs = ''
+  dev.stdout.on('data', data => { logs += data })
+  dev.stderr.on('data', data => { logs += data })
+  const output = join(root, 'dist')
+  const compiled = async () => (await Promise.all((await artifacts(output)).map(path => readFile(join(output, path), 'utf8')))).join('\n')
+  try {
+    await vi.waitFor(() => {
+      expect(logs).toMatch(/新文件编译完成:[^\n]*pages\/index\.vue/)
+      expect(logs).toMatch(/新文件编译完成:[^\n]*pages\/unrelated\.vue/)
+    }, { timeout: 5_000 })
+    await vi.waitFor(async () => {
+      await writeFile(join(root, 'src', file), contents('watch-armed'))
+      await delay(100)
+      expect(await compiled()).toContain('watch-armed')
+    }, { timeout: 5_000 })
+    const initialLogs = logs.length
+    for (const value of ['burst-v1', 'burst-v2', 'burst-v3']) {
+      await writeFile(join(root, 'src', file), contents(value))
+      if (value !== 'burst-v3') await delay(20)
+    }
+    await vi.waitFor(async () => expect(await compiled()).toContain('burst-v3'), { timeout: 3_000 })
+    const { options, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page')
+    const instance = createWeChatInstance(options)
+    runWeChatLifecycle(instance, 'onLoad')
+    dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+    await flushWeChatWatchers()
+    expect(instance.viewData.text).toBe('burst-v3')
+    expect(logs.slice(initialLogs)).not.toContain('pages/unrelated.vue')
   } finally {
     dev.kill()
     await closed
