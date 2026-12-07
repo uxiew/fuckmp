@@ -4,9 +4,12 @@ import { traverseAST } from '@/utils/index.js'
 import { getVueCallName, isInjectRefDefault, isSetupDeclaration } from './script-binding-utils.js'
 import { getStaticPropertyKey, isSetupContainerLiteral, readStaticScriptValue } from './script-static-value.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
+import { createValidatedEmit } from './script-native-emit-validator.js'
 
-export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>()): CompositionApiWarning[] {
-  const emitBindings = new Set<Binding>()
+export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>(),
+  validateEmitPayloads = false): CompositionApiWarning[] {
+  const emitBindings = new Map<Binding, { definition?: t.ObjectExpression; method?: t.Identifier }>()
+  const emitMethods: t.FunctionDeclaration[] = []
   const warnings: CompositionApiWarning[] = []
   const modelBindings = new Map<Binding, string>()
   const propBindings = new Map<Binding, { property?: string }>()
@@ -86,7 +89,17 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
 
       if (t.isIdentifier(id) && (macro === 'reactive' || macro === 'computed')) reactiveBindings.add(binding)
       if (t.isIdentifier(id) && (macro === 'ref' || macro === 'useTemplateRef')) refBindings.add(binding)
-      if (macro === 'defineEmits' && t.isIdentifier(id)) emitBindings.add(binding)
+      if (macro === 'defineEmits' && t.isIdentifier(id)) {
+        const definition = init.arguments[0]
+        emitBindings.set(binding, validateEmitPayloads && t.isObjectExpression(definition) ? { definition } : {})
+        if (t.isObjectExpression(definition)) {
+          init.arguments[0] = t.arrayExpression(definition.properties.flatMap(prop => {
+            if (!t.isObjectProperty(prop) && !t.isObjectMethod(prop)) return []
+            const key = getStaticPropertyKey(prop)
+            return key === undefined ? [] : [t.stringLiteral(key)]
+          }))
+        }
+      }
       if (macro === 'defineModel') {
         const name = init.arguments[0]
         modelBindings.set(binding, t.isStringLiteral(name) ? name.value : 'modelValue')
@@ -123,14 +136,20 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       if (!t.isIdentifier(callee)) return
 
       const binding = path.scope.getBinding(callee.name)
-      if (binding && emitBindings.has(binding)) {
+      const emit = binding ? emitBindings.get(binding) : undefined
+      if (emit) {
         if (path.node.arguments.length > 2 || path.node.arguments.some(arg => t.isSpreadElement(arg))) {
           warnings.push({
             api: 'defineEmits', line: path.node.loc?.start.line,
             message: '微信自定义事件只接收一个 payload；请将多个参数合并为一个数组或对象'
           })
         }
-        path.node.callee = t.memberExpression(t.thisExpression(), t.identifier('triggerEvent'))
+        if (emit.definition && !emit.method) {
+          const scope = path.scope.getProgramParent()
+          emit.method = scope.generateUidIdentifier('fmpValidatedEmit')
+          emitMethods.push(createValidatedEmit(scope, emit.method, emit.definition))
+        }
+        path.node.callee = t.memberExpression(t.thisExpression(), emit.method ? t.cloneNode(emit.method) : t.identifier('triggerEvent'))
       } else if (binding && methodBindings.has(binding) && isInstanceExpression(path)) {
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier(callee.name))
       }
@@ -159,6 +178,7 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       }
     }
   })
+  ast.program.body.push(...emitMethods)
   return warnings
 }
 

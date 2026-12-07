@@ -31,6 +31,7 @@ import { emitSetupModules } from './compiler-setup-modules.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import type { SkipSetupModuleImport } from '@/parser/script-setup-modules.js'
 import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
+import { validateSfcStyleModules, validateSfcTemplateBindings } from './compiler-sfc-diagnostics.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -137,6 +138,7 @@ export async function parseAndTransformSfcSections(
   dependencies: CompilerTransformPipelineDependencies,
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
+  validateSfcStyleModules(parseResult)
   const results: CompilerTransformPipelineResult = { styles: [] }
   const templateImports = collectTemplateSetupImports(parseResult, options.setupModuleTarget?.skipImport)
   const dynamic = analyzeDynamicComponents(parseResult)
@@ -195,6 +197,7 @@ export async function parseAndTransformSfcSections(
   if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
   prepareDynamicComponentPlans(dynamic.pending, dynamic.events, context, options.configuredComponentTags)
   if (parseResult.template) {
+    validateSfcTemplateBindings(parseResult, context, options.configuredComponentTags, options.globalComponentTags)
     if (hasInlineSfc(context)) reserveInlineWxsNames(context, parseResult.template.content, bindings)
     const templateParseResult = await dependencies.templateParser.parseTemplate(
       parseResult.template.content,

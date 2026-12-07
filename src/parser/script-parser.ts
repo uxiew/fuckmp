@@ -133,6 +133,7 @@ export interface ExportInfo {
  * Script 解析器类
  */
 export class ScriptParser {
+  constructor(private readonly validateEmitPayloads = false) {}
   /**
    * 解析脚本内容
    */
@@ -153,7 +154,7 @@ export class ScriptParser {
         ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
       compositionWarnings.push(...omitNestedWatchers(ast))
       const writableSetup = new Set<string>()
-      compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
+      compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup, this.validateEmitPayloads))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)

@@ -65,7 +65,7 @@ describe('build command', () => {
       'vue3mp.config.js'
     ])
 
-    expect(configManagerFromFile).toHaveBeenCalledWith('vue3mp.config.js')
+    expect(configManagerFromFile).toHaveBeenCalledWith('vue3mp.config.js', { mode: 'production' })
     expect(compilerConstructor).toHaveBeenCalledWith(expect.objectContaining({
       input: 'configured-src',
       output: 'configured-dist',
@@ -179,7 +179,7 @@ describe('build command', () => {
       'missing.config.js'
     ])).rejects.toThrow('process.exit(1)')
 
-    expect(configManagerFromFile).toHaveBeenCalledWith('missing.config.js')
+    expect(configManagerFromFile).toHaveBeenCalledWith('missing.config.js', { mode: 'production' })
     expect(loggerMock.error).toHaveBeenCalledWith('配置文件加载失败: missing.config.js', configError)
     expect(compilerConstructor).not.toHaveBeenCalled()
     expect(exit).toHaveBeenCalledWith(1)

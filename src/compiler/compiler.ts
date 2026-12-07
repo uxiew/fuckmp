@@ -100,7 +100,7 @@ export class Vue3MiniprogramCompiler {
 
     // 初始化解析器
     this.sfcParser = new SFCParser(this.configManager.getOptions())
-    this.scriptParser = new ScriptParser()
+    this.scriptParser = new ScriptParser(this.configManager.getOptions().mode === 'development')
     this.templateParser = new TemplateParser()
     this.styleParser = new StyleParser(pxToRpx)
 
