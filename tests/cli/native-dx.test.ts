@@ -49,11 +49,47 @@ it('points non-static inline component objects to explicit setup data', async ()
 <template><Child
   :item="{ id: row.id }"
 /></template>`,
-    'components/Child.vue': '<template><view /></template>'
+    'components/Child.vue': `<template><view>{{ item.id }}</view></template>
+<script setup lang="ts" generic="T extends { id: number }">defineProps<{ item: T }>()</script>`
   })
   const result = build()
   expect(result.status, result.stderr).toBe(1)
   expect(result.stderr).toMatch(/pages\/index\.vue:3:.*无法静态提取内联对象.*computed/)
+})
+
+it('keeps dynamic object props for ordinary components, including loop-local values', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><view>
+<Child v-for="row in rows" :key="row.id" :item="{ id: row.id }" />
+<Child :item="{ id: n }" />
+</view></template>
+<script setup>
+import { ref } from 'vue'
+import Child from '../components/Child.vue'
+const rows = ref([{ id: 7 }])
+const n = ref(2)
+</script>`,
+    'components/Child.vue': `<template><view>{{ item.id }}</view></template>
+<script setup lang="ts">defineProps<{ item: { id: number } }>()</script>`
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  const { wxml } = await loadWeChatRegistration(join(root, 'dist'), 'pages/index', 'Page')
+  expect(wxml).toMatch(/wx:for-item="row"/)
+  expect(wxml).toContain('item="{{ { id: row.id } }}"')
+  expect(wxml).toContain('item="{{ { id: n } }}"')
+})
+
+it('diagnoses a page importing itself instead of registering a nonexistent component', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Self /></template>
+<script setup>
+import Self from './index.vue'
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(1)
+  expect(result.stderr).toMatch(/pages\/index\.vue:3:.*页面不能作为原生组件引用自身/)
 })
 
 it.each([
@@ -99,11 +135,14 @@ import { useCssModule as css } from 'vue'
 const sheet = css('theme')
 const own = css()
 const dynamicKey = 'hot'
+const on = true
 function choose() { return [own[dynamicKey], sheet.cool] }
 </script>
 <template>
   <view :class="$style.hot">{{ $style.hot }}</view>
   <view :class='theme["cool"]'>{{ sheet.cool }}</view>
+  <view :class="{ [$style.hot]: on, [theme['cool']]: on }">keys</view>
+  <view :class="\`\${$style.hot} x\`">template literal</view>
   <view v-for="$style in [{ hot: 'local' }]" :class="$style.hot" />
 </template>
 <style module>.hot { color: red } .hot.emphasis { color: pink }</style>
@@ -122,6 +161,11 @@ function choose() { return [own[dynamicKey], sheet.cool] }
   expect(wxss).not.toMatch(/\.(hot|cool|extra)\b/)
   expect(wxml).toContain(`class="${hot}"`)
   expect(wxml).toContain(`class="${cool}"`)
+  const keys = wxml.match(/<view[^>]+>keys<\/view>/)?.[0]
+  expect(keys).toContain(hot)
+  expect(keys).toContain(cool)
+  expect(keys).toContain('on')
+  expect(wxml.match(/<view[^>]+>template literal<\/view>/)?.[0]).toContain(hot)
   expect(wxml).toContain('$style.hot') // v-for local, not the CSS module
   expect(js).not.toContain('useCssModule')
   const page = createWeChatInstance(options)
@@ -138,19 +182,37 @@ it('rejects a dynamic CSS module key on its template line', async () => {
   expect(result.stderr).toMatch(/pages\/index\.vue:2:.*动态查找 CSS module.*useCssModule/)
 })
 
+it.each([
+  [`<template><view :class="$style.hot" /></template>`, '模板 \\$style 需要'],
+  [`<script setup>import { useCssModule } from 'vue'; useCssModule('missing')</script>
+<template><view /></template>`, 'useCssModule 找不到模块 missing'],
+  [`<template><view :class="{ [$style.hot + suffix]: active }" /></template>
+<style module>.hot { color: red }</style>`, 'CSS module 对象键需要静态类名']
+])('diagnoses missing modules and unresolvable module object keys', async (source, message) => {
+  await writeSources({ 'pages/index.vue': source })
+  const result = build()
+  expect(result.status, result.stderr).toBe(1)
+  expect(result.stderr).toMatch(new RegExp('pages/index\\.vue:1:.*' + message))
+})
+
 it('warns only in dev for invalid emit payloads and still dispatches the original payload', async () => {
   await writeSources({
     'pages/index.vue': '<template><view>Home</view></template>',
     'valid.ts': 'export const isValid = (n: number) => n > 0',
     'components/Child.vue': `<script setup lang="ts">
 import { isValid } from '../valid'
+import { ref } from 'vue'
+const limit = ref(2)
 const emit = defineEmits({
   choose: (n: number) => n > 0,
   imported: isValid,
-  unchecked: null
+  unchecked: null,
+  local(n: number) { return n < limit.value },
+  throwing: () => { throw new Error('failed validator') }
 })
 function send(n: number) { emit('choose', n) }
 function other() { emit('imported', -1); emit('unchecked', -1) }
+function useLocal() { emit('local', 3); limit.value = 4; emit('local', 3); emit('throwing', 5); emit('unchecked', 6) }
 </script><template><button @tap="send(-1)">Invalid</button></template>`
   })
   const result = build()
@@ -176,6 +238,7 @@ function other() { emit('imported', -1); emit('unchecked', -1) }
     await vi.waitFor(() => expect(logs).toMatch(/新文件编译完成:[^\n]*components\/Child\.vue/), { timeout: 5_000 })
     const compiled = await loadWeChatRegistration(join(root, 'dev-dist'), 'components/Child', 'Component')
     const instance = createWeChatInstance(compiled.options)
+    runWeChatLifecycle(instance, 'attached')
     dispatchWeChatEvent(instance, compiled.wxml, 'button', 'tap')
     expect(warn).toHaveBeenCalledWith('Invalid event arguments: event validation failed for event "choose".')
     expect(instance.triggerEvent).toHaveBeenCalledWith('choose', -1)
@@ -187,6 +250,12 @@ function other() { emit('imported', -1); emit('unchecked', -1) }
       ['Invalid event arguments: event validation failed for event "imported".']
     ])
     expect(instance.triggerEvent.mock.calls).toEqual([['choose', -1], ['choose', 2], ['imported', -1], ['unchecked', -1]])
+    instance.useLocal()
+    expect(warn.mock.calls.slice(2)).toEqual([
+      ['Invalid event arguments: event validation failed for event "local".'],
+      ['Event validator threw for event "throwing".']
+    ])
+    expect(instance.triggerEvent.mock.calls.slice(4)).toEqual([['local', 3], ['local', 3], ['throwing', 5], ['unchecked', 6]])
   } finally {
     warn.mockRestore()
     dev.kill()

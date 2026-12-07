@@ -50,12 +50,28 @@ describe('App 级 provide/inject 与 composable 页面钩子 CLI 回归', () => 
     await writeSources({
       'app.json': JSON.stringify({ pages: ['pages/index'] }),
       'app.vue': `<script setup>
-import { provide, ref } from 'vue'
+import { provide, ref, computed, readonly, shallowRef, customRef } from 'vue'
 provide('globalToken', 'provided')
 const count = ref(1)
-const bump = () => { count.value += 1 }
+const doubled = computed(() => count.value * 2)
+const locked = readonly(count)
+const shallow = shallowRef(10)
+const custom = customRef((track, trigger) => {
+  let value = 100
+  return {
+    get() { track(); return value },
+    set(next) { value = next; trigger() }
+  }
+})
+const bump = () => { count.value += 1; shallow.value += 1; custom.value += 1 }
 provide('sharedCount', count)
 provide('bumpShared', bump)
+provide('appDoubled', doubled)
+provide('locked', locked)
+provide('shallow', shallow)
+provide('custom', custom)
+provide('lastWins', 'first')
+provide('lastWins', 'last')
 </script>`,
       'components/Badge.vue': `<template>
   <text>{{ token }}|{{ count }}</text>
@@ -68,6 +84,7 @@ const count = inject('sharedCount', 0)
       'pages/index.vue': `<template>
   <view>
     <text>{{ token }}|{{ fallback }}|{{ count }}|{{ doubled }}</text>
+    <text>{{ appDoubled }}|{{ locked }}|{{ shallow }}|{{ custom }}|{{ lastWins }}</text>
     <button class="bump" @tap="onBump">bump</button>
     <Badge />
   </view>
@@ -81,6 +98,11 @@ const fallback = inject('notProvided', 'default-val')
 const count = inject('sharedCount', 0)
 const bump = inject('bumpShared', () => {})
 const doubled = computed(() => count.value * 2)
+const appDoubled = inject('appDoubled', -1)
+const locked = inject('locked', -1)
+const shallow = inject('shallow', -1)
+const custom = inject('custom', -1)
+const lastWins = inject('lastWins', 'missing')
 
 function onBump() {
   bump()
@@ -111,6 +133,7 @@ function onBump() {
     expect(page.data.fallback).toBe('default-val')
     expect(page.data.count).toBe(1)
     expect(page.data.doubled).toBe(2)
+    expect(page.data).toMatchObject({ appDoubled: 2, locked: 1, shallow: 10, custom: 100, lastWins: 'last' })
 
     const badge = createWeChatInstance(badgeReg.options)
     runWeChatLifecycle(badge, 'attached')
@@ -123,6 +146,7 @@ function onBump() {
 
     expect(page.data.count).toBe(2)
     expect(page.data.doubled).toBe(4)
+    expect(page.data).toMatchObject({ appDoubled: 4, locked: 2, shallow: 11, custom: 101 })
     expect(badge.data.count).toBe(2)
 
     runWeChatLifecycle(page, 'onUnload')
@@ -247,6 +271,40 @@ const { traceB } = usePageB()
 
     expect(page.data.traceA).toBe('a:load:home;a:show;a:bottom;')
     expect(page.data.traceB).toBe('b:show;b:refresh;b:bottom;b:scroll:120;')
+  })
+
+  it('单个页面或 composable 回调的提前 return 不会跳过后续回调', async () => {
+    await writeSources({
+      'composables/useTrace.ts': `import { onShow, ref } from 'vue'
+export function useTrace() {
+  const trace = ref('')
+  onShow(() => { trace.value += 'composable;'; if (trace.value) return; trace.value += 'unreachable;' })
+  onShow(() => { trace.value += 'next;' })
+  return { trace }
+}`,
+      'pages/index.vue': `<template><view>{{ text }}|{{ trace }}</view></template>
+<script setup>
+import { onShow, onMounted, ref } from 'vue'
+import { useTrace } from '../composables/useTrace'
+const text = ref('')
+const skip = ref(true)
+onShow(() => { text.value += 'start;' })
+onShow(() => { text.value += 'first;'; if (skip.value) return; text.value += 'unreachable;' })
+const { trace } = useTrace()
+onShow(() => { text.value += 'last;' })
+onMounted(() => { if (skip.value) return; text.value += 'unreachable;' })
+onMounted(() => { text.value += 'mounted;' })
+</script>`
+    })
+    const build = runCliBuild()
+    expect(build.status, build.stdout + build.stderr).toBe(0)
+    const { options } = await loadWeChatRegistration(join(root, 'dist'), 'pages/index', 'Page')
+    const page = createWeChatInstance(options)
+    runWeChatLifecycle(page, 'onLoad')
+    runWeChatLifecycle(page, 'onShow')
+    runWeChatLifecycle(page, 'onReady')
+    await flushWeChatWatchers()
+    expect(page.data).toMatchObject({ text: 'start;first;last;mounted;', trace: 'composable;next;' })
   })
 
   it('页面 composable 支持 onShareAppMessage 与 onShareTimeline，保留返回值语义且多处注册全部执行', async () => {

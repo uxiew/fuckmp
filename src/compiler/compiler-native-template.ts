@@ -4,7 +4,7 @@ import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import { unwrapSetupLiteral, readStaticScriptValue } from '@/parser/script-static-value.js'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 import { getInlineSfc } from '@/transformer/sfc-inline.js'
-import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
+import { isGenericNativeSfc, registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { resolveUiTag } from '@/transformer/ui/registry.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
@@ -25,9 +25,9 @@ export function prepareNativeTemplate(parsed: ParseResult, context: TransformCon
   function visit(node: VueTemplateNode): void {
     if (node.type === 1 && node.tagType === 1 && !getInlineSfc(context, node) && resolveUiTag(node.tag, context) === undefined) {
       if (!context.isPage && !explicit && toKebabCase(node.tag) === self) {
-        registerSelfComponent(context, node.tag, outputSource)
+        registerSelfComponent(context, node.tag, outputSource, isGenericSfc(parsed))
       }
-      for (const prop of node.props) {
+      for (const prop of isGenericNativeSfc(context, node.tag) ? node.props : []) {
         if (prop.type !== 7 || prop.name !== 'bind' || prop.arg?.type !== 4 || !prop.arg.isStatic ||
           /^(?:class$|style$|key$|data-)/.test(prop.arg.content) || !prop.exp) continue
         const { loc } = prop.exp
@@ -56,7 +56,11 @@ export function prepareNativeTemplate(parsed: ParseResult, context: TransformCon
   }
 }
 
-export function registerSelfComponent(context: TransformContext, tag: string, outputSource: string): void {
+export function isGenericSfc(parsed: ParseResult): boolean {
+  return Boolean(parsed.descriptor.scriptSetup?.attrs.generic)
+}
+
+export function registerSelfComponent(context: TransformContext, tag: string, outputSource: string, generic?: boolean): void {
   context.components.set(tag, resolve(outputSource))
-  registerNativeSfc(context, tag, context.filename, context.emits)
+  registerNativeSfc(context, tag, context.filename, context.emits, undefined, generic)
 }

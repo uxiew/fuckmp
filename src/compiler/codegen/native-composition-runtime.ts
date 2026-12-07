@@ -213,6 +213,20 @@ const __fmpComposition = {
     appProvider = app;
     if (typeof app.data === 'function') app.data = app.data();
     else if (!app.data || typeof app.data !== 'object') app.data = {};
+    if (typeof app._updateComputed === 'function') {
+      if (typeof app.setData !== 'function') {
+        app.setData = function(patch, callback) {
+          applyAppDataPatch(app.data, patch);
+          if (typeof callback === 'function') callback();
+        };
+      }
+      initializeNativeData(app);
+      const writeComputed = app._setComputedData;
+      app._setComputedData = function(patch) {
+        writeComputed.call(this, patch);
+        __fmpComposition.notifyProvide(app);
+      };
+    }
     if (typeof app.setData === 'function') {
       const write = app.setData;
       app.setData = function() {

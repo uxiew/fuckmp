@@ -48,7 +48,7 @@ export function createLifecycleHandler(hookName: string): ScriptMacroHandler {
       if (!context.lifecycle[miniprogramHook]) {
         context.lifecycle[miniprogramHook] = ''
       }
-      context.lifecycle[miniprogramHook] += callback + '\n'
+      context.lifecycle[miniprogramHook] += callback + ';\n'
 
       logger.debug(`${hookName} 处理完成: 映射到 ${miniprogramHook}`)
       return lifecycleHook

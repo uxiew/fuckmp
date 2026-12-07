@@ -423,7 +423,9 @@ export function transformVueTemplateDirective(
       if (arg === 'class' || arg === 'key') {
         return null
       }
-      return `${mapVueTemplateAttributeName(tagName, arg)}="{{${escapeAttributeExpression(exp || arg)}}}"`
+      const binding = exp.trim()
+      const padded = binding.startsWith('{') && binding.endsWith('}') && !arg.startsWith('data-') ? ` ${binding} ` : exp || arg
+      return `${mapVueTemplateAttributeName(tagName, arg)}="{{${escapeAttributeExpression(padded)}}}"`
 
     case 'on': {
       if (!arg) {

@@ -70,8 +70,8 @@ export function extractNativeProvideInject(
       const { id, init } = path.node
       if (!t.isIdentifier(id) || !t.isCallExpression(init)) return
       const api = getVueCallName(init, path.scope)
-      if (api === 'ref' || api === 'reactive' || api === 'computed') reactiveNames.add(id.name)
-      if (api === 'ref' || api === 'computed' || api === 'shallowRef') refNames.add(id.name)
+      if (api === 'ref' || api === 'reactive' || api === 'computed' || api === 'customRef' || api === 'shallowRef') reactiveNames.add(id.name)
+      if (api === 'ref' || api === 'computed' || api === 'shallowRef' || api === 'customRef') refNames.add(id.name)
       if (api === 'defineModel') {
         const [name] = init.arguments
         modelNames.set(id.name, t.isStringLiteral(name) ? name.value : 'modelValue')
@@ -115,6 +115,9 @@ export function extractNativeProvideInject(
             nativeProvides.push({ ...key, valueKind: 'function', expression: id.name })
           } else if (t.isIdentifier(value) && getSetupFunctionPath(value.name, program.scope)) {
             nativeProvides.push({ ...key, valueKind: 'function', expression: value.name })
+          } else if (t.isCallExpression(value) && /^(?:ref|shallowRef|computed|customRef|reactive)$/.test(getVueCallName(value, program.scope) ?? '')) {
+            warnings.push({ api: 'provide', line: callPath.node.loc?.start.line,
+              message: '原生注入需要具名响应式绑定；请先声明变量，再将该变量传给 provide' })
           } else {
             continue
           }

@@ -23,7 +23,7 @@ export function applyNativeProvideInject(
     const methods: [string, string][] = []
     const tokens: string[] = []
     const reads: string[] = []
-    for (const item of provides) {
+    for (const item of new Map(provides.map(spec => [spec.packetKey, spec])).values()) {
       let expression = item.expression
       reads.push(`case ${JSON.stringify(item.packetKey)}: return ${providedReadExpression(item)};`)
       if (item.valueKind !== 'reactive') {

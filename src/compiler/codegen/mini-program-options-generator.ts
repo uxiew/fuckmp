@@ -63,6 +63,9 @@ export class MiniProgramOptionsGenerator {
 
     const setup = serializeSetupVariables(context)
     const hasProvidedValues = Boolean(context.providedValues && Object.keys(context.providedValues).length)
+    if (hasProvidedValues && setup.some(variable => variable.type === 'computed')) {
+      Object.assign(options, generateComputedRuntimeMethods(context.computed))
+    }
     if (setup.length && (setup.some(variable => 'initialize' in variable || variable.type === 'templateRef' || variable.type === 'writableData') ||
       context.nativeWatcherEntries || hasProvidedValues)) {
       options._reactiveVariables = setup

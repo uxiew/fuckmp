@@ -31,7 +31,7 @@ import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionErr
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
-import { registerSelfComponent } from './compiler-native-template.js'
+import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
 import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
@@ -402,10 +402,11 @@ export class Vue3MiniprogramCompiler {
         const resolved = this.resolveSfcImport(source, imported, importer, outputSource !== context.filename)
         if (!resolved) continue
         const { target, isPackage } = resolved
-        if (!context.isPage && target === importer) { registerSelfComponent(context, binding.local.name, outputSource); continue }
+        const importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1
+        if (target === importer && context.isPage) throw new InlineSfcError(importer, importLine, '页面不能作为原生组件引用自身；请提取为组件')
+        if (target === importer) { registerSelfComponent(context, binding.local.name, outputSource, isGenericSfc(caller)); continue }
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
-        const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition,
-          ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1,
+        const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition, importLine,
           dynamicCalls(binding.local.name)) : candidate.issue
         const reportProp = (line: number, message: string) => {
           warnings?.push({ file: importer, message, line })
@@ -422,7 +423,7 @@ export class Vue3MiniprogramCompiler {
           throw new InlineSfcError(file, line, `<${binding.local.name}> cannot inline ${target}: ${reason}`)
         }
         if (!isPackage) {
-          registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [], candidate.fallbackSlots)
+          registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [], candidate.fallbackSlots, candidate.generic)
           continue
         }
         const input = this.configManager.getOptions().input
@@ -442,7 +443,7 @@ export class Vue3MiniprogramCompiler {
         }
         const compiled = this.compiledComponents.get(virtual)?.context
         if (compiled) checkComponentStringProps(caller, binding.local.name, new Map(Object.entries(compiled.props)), reportProp)
-        registerNativeSfc(context, binding.local.name, target, compiled?.emits ?? [], candidate.fallbackSlots)
+        registerNativeSfc(context, binding.local.name, target, compiled?.emits ?? [], candidate.fallbackSlots, candidate.generic)
       }
     }
   }
@@ -524,7 +525,7 @@ export class Vue3MiniprogramCompiler {
       emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
     }
     const fallbackSlots = collectSlotFallbackNames(parsed.descriptor.template?.ast)
-    const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }), fallbackSlots }
+    const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }), fallbackSlots, generic: isGenericSfc(parsed) }
     this.inlineCandidates.set(key, result)
     return result
   }

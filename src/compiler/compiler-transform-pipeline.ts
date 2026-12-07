@@ -144,7 +144,7 @@ export async function parseAndTransformSfcSections(
   const templateImports = collectTemplateSetupImports(parseResult, options.setupModuleTarget?.skipImport)
   const dynamic = analyzeDynamicComponents(parseResult)
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
-  const cssModules = await prepareCssModules(parseResult, context, dependencies, options.sourcemap)
+  const cssModules = await prepareCssModules(parseResult, context, dependencies, options.sourcemap, options.inputRoot)
   let declarations = collectSfcWxs(parseResult)
   let bindings = new Set<string>()
 
@@ -188,7 +188,9 @@ export async function parseAndTransformSfcSections(
       mergeScriptTransformContext(context, results.script.context)
     }
     await options.prepareComponents?.(scriptParseResult, context, parseResult, name => dynamicComponentCalls(dynamic.pending, name))
-    if (declarations.length || hasInlineSfc(context) || cssModules.modules.size) bindings = scriptBindingNames(scriptParseResult)
+    if (declarations.length || hasInlineSfc(context) || cssModules.modules.size || parseResult.template?.content.includes('$style')) {
+      bindings = scriptBindingNames(scriptParseResult)
+    }
     const uiBindings = collectUiBindings(scriptParseResult.ast)
     if (uiBindings.size) {
       context.uiBindings = uiBindings

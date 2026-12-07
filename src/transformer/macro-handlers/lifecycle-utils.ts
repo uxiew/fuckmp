@@ -119,8 +119,10 @@ function extractCallbackFunctionString(source: string): string {
     return trimmed
   }
   if (expression.type !== 'FunctionExpression' && expression.type !== 'ArrowFunctionExpression') return trimmed
-  if (expression.async || expression.params.length || expression.body.type !== 'BlockStatement') {
-    return `(${trimmed}).call(this, ...arguments);`
+  if (!expression.async && !expression.params.length && expression.body.type === 'BlockStatement' &&
+    !expression.body.directives.length && expression.body.body.length === 1 &&
+    expression.body.body[0]?.type === 'ExpressionStatement') {
+    return trimmed.slice(expression.body.start! + 1, expression.body.end! - 1).trim()
   }
-  return trimmed.slice(expression.body.start! + 1, expression.body.end! - 1).trim()
+  return `(${trimmed}).call(this, ...arguments);`
 }

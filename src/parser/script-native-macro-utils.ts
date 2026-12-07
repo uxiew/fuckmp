@@ -10,8 +10,8 @@ import { NativeFunctionCodegenError } from './native-function-codegen.js'
 
 export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>(),
   validateEmitPayloads = false): CompositionApiWarning[] {
-  const emitBindings = new Map<Binding, { definition?: t.ObjectExpression; method?: t.Identifier }>()
-  const emitMethods: t.FunctionDeclaration[] = []
+  const emitBindings = new Map<Binding, t.Identifier | undefined>()
+  const emitMethods = new WeakMap<t.CallExpression, t.Identifier>()
   const warnings: CompositionApiWarning[] = []
   const modelBindings = new Map<Binding, { name: string; transformed?: string }>()
   const modifierBindings = new Map<Binding, string>()
@@ -28,10 +28,20 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       for (const statement of program.get('body')) {
         if (!statement.isVariableDeclaration()) continue
         for (const path of statement.get('declarations')) {
-          const init = path.node.init
-          if (!t.isCallExpression(init) || getVueCallName(init, path.scope) !== 'defineModel') continue
-          const computed = createModelComputed(path, init, filename)
-          if (computed) declarations.push(computed)
+          const { init, id } = path.node
+          if (!t.isCallExpression(init)) continue
+          const macro = getVueCallName(init, path.scope)
+          if (macro === 'defineModel') {
+            const computed = createModelComputed(path, init, filename)
+            if (computed) declarations.push(computed)
+          } else if (validateEmitPayloads && macro === 'defineEmits' && t.isObjectExpression(init.arguments[0]) && t.isIdentifier(id)) {
+            const used = path.scope.getBinding(id.name)?.referencePaths.some(ref =>
+              (ref.parentPath?.isCallExpression() || ref.parentPath?.isOptionalCallExpression()) && ref.key === 'callee')
+            if (!used) continue
+            const method = program.scope.generateUidIdentifier('fmpValidatedEmit')
+            emitMethods.set(init, method)
+            declarations.push(createValidatedEmit(program.scope, method, init.arguments[0]))
+          }
         }
       }
       if (declarations.length) {
@@ -114,7 +124,7 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       if (t.isIdentifier(id) && (macro === 'ref' || macro === 'customRef' || macro === 'useTemplateRef')) refBindings.add(binding)
       if (macro === 'defineEmits' && t.isIdentifier(id)) {
         const definition = init.arguments[0]
-        emitBindings.set(binding, validateEmitPayloads && t.isObjectExpression(definition) ? { definition } : {})
+        emitBindings.set(binding, emitMethods.get(init))
         if (t.isObjectExpression(definition)) {
           init.arguments[0] = t.arrayExpression(definition.properties.flatMap(prop => {
             if (!t.isObjectProperty(prop) && !t.isObjectMethod(prop)) return []
@@ -167,20 +177,15 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       if (!t.isIdentifier(callee)) return
 
       const binding = path.scope.getBinding(callee.name)
-      const emit = binding ? emitBindings.get(binding) : undefined
-      if (emit) {
+      if (binding && emitBindings.has(binding)) {
         if (path.node.arguments.length > 2 || path.node.arguments.some(arg => t.isSpreadElement(arg))) {
           warnings.push({
             api: 'defineEmits', line: path.node.loc?.start.line,
             message: '微信自定义事件只接收一个 payload；请将多个参数合并为一个数组或对象'
           })
         }
-        if (emit.definition && !emit.method) {
-          const scope = path.scope.getProgramParent()
-          emit.method = scope.generateUidIdentifier('fmpValidatedEmit')
-          emitMethods.push(createValidatedEmit(scope, emit.method, emit.definition))
-        }
-        path.node.callee = t.memberExpression(t.thisExpression(), emit.method ? t.cloneNode(emit.method) : t.identifier('triggerEvent'))
+        const method = emitBindings.get(binding)
+        path.node.callee = t.memberExpression(t.thisExpression(), method ? t.cloneNode(method) : t.identifier('triggerEvent'))
       } else if (binding && methodBindings.has(binding) && isInstanceExpression(path)) {
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier(callee.name))
       }
@@ -214,7 +219,6 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       }
     }
   })
-  ast.program.body.push(...emitMethods)
   return warnings
 }
 

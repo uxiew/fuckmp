@@ -154,6 +154,10 @@ App({
         __fmpComposition.registerAppProvider(this);
       }
       initializeSetupVariables(this, appOptions._reactiveVariables);
+      if (typeof this._updateComputed === 'function' && appOptions._fmpProvideKeys?.length) {
+        this.__computedReady = true;
+        this._updateComputed();
+      }
 
       // 调用原始的onLaunch
       if (appOptions.onLaunch) {
