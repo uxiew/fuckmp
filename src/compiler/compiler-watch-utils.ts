@@ -121,7 +121,7 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   const { watch } = await import('chokidar')
   const watcher = watch(
     [createVueFileWatchPattern(input), `${input}/**/*.[wW][xX][sS]`],
-    { ...options, ignored }
+    { ...options, ignored, awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 } }
   )
   const handlers = createCompilerWatchHandlers(host)
   const modules = watch([], { ...options, ignoreInitial: true })

@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
 
@@ -19,6 +20,35 @@ async function writeSources(files: Record<string, string>) {
     await writeFile(file, content)
   }
 }
+
+it.each([
+  ['pages/index.vue', 'pages/index.wxml', (value: string) => `<template><view>${value}</view></template>`],
+  ['utils/message.wxs', 'utils/message.wxs', (value: string) => `module.exports = { value: '${value}' };`]
+] as const)('dev compiles the final write in a burst to %s', async (source, output, contents) => {
+  await writeSources({
+    'pages/index.vue': '<wxs module="message" src="../utils/message.wxs" /><template><view>{{ message.value }}</view></template>',
+    'utils/message.wxs': "module.exports = { value: 'initial' };",
+    [source]: contents('initial')
+  })
+  const dev = spawn(process.execPath, [cli, 'dev', '--app-id', 'touristappid'], { cwd: root })
+  const closed = once(dev, 'close')
+  let logs = ''
+  dev.stdout.on('data', data => { logs += data })
+  dev.stderr.on('data', data => { logs += data })
+  const artifact = () => readFile(join(root, 'dist', output), 'utf8')
+  try {
+    await vi.waitFor(() => expect(logs).toMatch(/新文件编译完成:[^\n]*pages\/index\.vue/), { timeout: 5_000 })
+    expect(await artifact()).toContain('initial')
+    for (const value of ['burst-v1', 'burst-v2', 'burst-v3']) {
+      await writeFile(join(root, 'src', source), contents(value))
+      if (value !== 'burst-v3') await delay(20)
+    }
+    await vi.waitFor(async () => expect(await artifact()).toContain('burst-v3'), { timeout: 3_000 })
+  } finally {
+    dev.kill()
+    await closed
+  }
+}, 15_000)
 
 it.each([
   {
