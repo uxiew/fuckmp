@@ -54,7 +54,7 @@ function visitWxmlExpression(node: Node, visitor: (node: Node) => void): void {
   }
 }
 
-function isWxmlExpression(node: Node, wxsModules?: ReadonlySet<string>): boolean {
+export function isWxmlExpression(node: Node, wxsModules?: ReadonlySet<string>): boolean {
   if (!WXML_NODES.has(node.type)) return false
   if (node.type === 'CallExpression') {
     const callee = node.callee

@@ -15,6 +15,8 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | 模板表达式 | 支持 WXML 的属性读取和基本运算。`.includes()`、`.indexOf()`、`.toString()`、`.startsWith()`、`.endsWith()` 受支持的用法转换为 `wxsH` 调用，按需生成 `helpers.wxs`；也可显式声明 WXS 模块。任意 JS 调用、可选链等不等价表达式不支持。 |
 | `v-html` | 映射为微信 `rich-text` 的 `nodes`，不是 DOM 注入，不执行脚本，也不渲染其中的 Vue 组件或事件；只传入可信内容。 |
 
+**模板读取导入值**：模板读取的是页面或组件实例初始化时生成的可序列化快照，而不是对模块对象的实时引用。编译器会拒绝能静态识别的写入；即使通过 `mut(O)`、`reactive(O)` 或其他模块修改原对象而未报错，已初始化实例的视图也不会随之更新。需要更新视图时，请先复制所需数据，用本地 `ref` 或 `reactive` 保存副本，并让脚本和模板都使用该副本。
+
 完整输出规则见[模板编译契约](native-template-contract.md)。
 
 ## 手写 WXS
@@ -37,6 +39,8 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `defineModel` / `v-model` | 默认或静态具名模型映射为属性、`update:*` 事件及写回。支持已覆盖的微信原生控件，以及元组解构配合 `.trim`、`.number` 的用法；不支持动态模型名。 |
 | `defineExpose`、`defineOptions`、`defineSlots` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。脚本中读取 `defineSlots` 返回值会在构建时报错。 |
 | 普通模板 ref、`useTemplateRef` | 静态引用返回微信原生组件或 SelectorQuery 句柄；不提供 Vue 公开实例或 DOM。 |
+
+每个独立分包各带一份运行时；composable 的跨页共享状态在独立分包与主包之间不共享。
 
 ## 组件、插槽与依赖注入
 

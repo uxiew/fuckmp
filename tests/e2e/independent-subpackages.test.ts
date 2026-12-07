@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, runWeChatLifecycle } from '../helpers/native-wechat.js'
+import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
 import type { UserConfig } from '@/config/user-config.js'
 
 let root: string
@@ -107,6 +107,266 @@ const out = format(4)
   }
 })
 
+it('links imported composable utilities from their own directory inside an independent package', async () => {
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': `<template><button @tap="tap">{{ out }}</button></template>
+<script setup>
+import { useCounter } from '../../../composables/use-counter'
+const { out, tap } = useCounter()
+const fmt = 'page binding'
+</script>`,
+    'composables/use-counter.ts': `import { ref, computed } from 'vue'
+import { fmt, change, value } from './format'
+export function useCounter() {
+  const count = ref(1)
+  const out = computed(() => fmt(count.value, value))
+  function tap() { const _fmt = 2; change(); count.value += _fmt }
+  return { out, tap }
+}`,
+    'composables/format.ts': `import { factor } from './factor.json'
+export let value = 1
+export function change() { value++ }
+export const fmt = (count: number, current: number) => count * factor + current`,
+    'composables/factor.json': '{"factor":5}'
+  })
+  expect(status, log).toBe(0)
+  const pkg = join(output, independent.root)
+  const { options, wxml } = await loadWeChatRegistration(pkg, 'pages/entry', 'Page')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData.out).toBe(6)
+  dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData.out).toBe(17)
+  const files = await readdir(pkg, { recursive: true })
+  expect(files.filter(path => path.startsWith('__fmp_setup/') && path.endsWith('.js'))).toHaveLength(3)
+  for (const path of files.filter(path => path.endsWith('.js'))) {
+    const file = join(pkg, path)
+    for (const [, dependency] of (await readFile(file, 'utf8')).matchAll(/\brequire\(['"]([^'"]+)['"]\)/g)) {
+      const target = resolve(dirname(file), dependency!)
+      expect(target.startsWith(pkg + sep), `${path}: ${dependency}`).toBe(true)
+      expect(await readFile(target, 'utf8')).not.toBe('')
+    }
+  }
+})
+
+it.each([
+  ['direct call', 'fmt(1)', 'import { fmt }', '导入的工具函数 fmt'],
+  ['namespace call', 'tools.fmt?.(1)', 'import * as tools', '导入值 tools 的成员'],
+  ['number method', 'K.toFixed(1)', 'import { K }', '导入值 K 的成员']
+])('diagnoses a template %s to a setup utility on the SFC line', async (_, expression, specifier, target) => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <view>{{ ${expression} }}</view>
+</template>
+<script setup>
+${specifier} from '../utils/format'
+</script>`,
+    'utils/format.ts': 'export const fmt = (n: number) => String(n); export const K = 1'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain(`pages/index.vue:2: 原生模板不能调用${target}；请在 <script setup> 的 computed 中调用`)
+})
+
+it.each([
+  ['@tap', 'fmt(3)'],
+  ['v-on:tap', 'fmt']
+])('diagnoses a template event %s="%s" bound to an imported utility', async (directive, expression) => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <button ${directive}="${expression}">Tap</button>
+</template>
+<script setup>
+import { fmt } from '../utils/format'
+</script>`,
+    'utils/format.ts': 'export const fmt = (n: number) => String(n)'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:2: 原生模板事件不能直接绑定导入的工具函数 fmt；请在 <script setup> 中定义本地事件处理函数')
+})
+
+it.each([true, false])('diagnoses a missing JSON key at the import line (used: %s)', async used => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template><view>{{ text }}</view></template>
+<script setup>
+import conf from '../utils/conf.json'
+import { missing as textValue } from '../utils/conf.json'
+const text = conf.a + ${used ? 'textValue' : '1'}
+</script>`,
+    'utils/conf.json': '{"a":7}'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:4: setup 导入不能生成原生模块：JSON 模块 ../utils/conf.json 没有命名导出 "missing"')
+})
+
+it('snapshots template-only imports into independent page data and event arguments', async () => {
+  const page = `<template>
+  <view>{{ K }} {{ conf.a }} {{ meta.title }} {{ flag }}</view>
+  <button @tap="pick(K, conf.a, meta.title)">{{ picked }}</button>
+  <view v-for="K in [1]" :key="K">{{ K }}</view>
+</template>
+<script setup>
+import { K, meta } from '../../../utils/constants'
+import conf, { flag } from '../../../utils/conf.json'
+let picked = ''
+function pick(k, a, title) { picked = k + ':' + a + ':' + title }
+</script>`
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': page,
+    'utils/constants.ts': `const size = 42
+export { size as K }
+export const meta = { title: 'ready' } as const`,
+    'utils/conf.json': '{"a":7,"flag":false}'
+  })
+  expect(status, log).toBe(0)
+  const pkg = join(output, independent.root)
+  const { options, wxml, js } = await loadWeChatRegistration(pkg, 'pages/entry', 'Page')
+  expect(js).toContain('require("../__fmp_setup/')
+  expect(wxml).toContain('{{K}} {{conf.a}} {{meta.title}} {{flag}}')
+  expect(wxml).toContain('data-arg0="{{K}}"')
+  expect(wxml).toContain('data-arg1="{{conf.a}}"')
+  expect(wxml).toContain('data-arg2="{{meta.title}}"')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ K: 42, conf: { a: 7, flag: false }, meta: { title: 'ready' }, flag: false })
+  dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData.picked).toBe('42:7:ready')
+  const second = createWeChatInstance(options)
+  runWeChatLifecycle(second, 'onLoad')
+  await flushWeChatWatchers()
+  expect(second.viewData.picked).toBe('')
+  expect(await readdir(output)).not.toContain('__fmp_setup')
+  for (const path of await readdir(join(pkg, '__fmp_setup'))) {
+    const file = join(pkg, '__fmp_setup', path)
+    for (const [, dependency] of (await readFile(file, 'utf8')).matchAll(/\brequire\(['"]([^'"]+)['"]\)/g)) {
+      const target = resolve(dirname(file), dependency!)
+      expect(target.startsWith(pkg + sep)).toBe(true)
+      expect(await readFile(target, 'utf8')).not.toBe('')
+    }
+  }
+})
+
+it.each([
+  'O.a = 5',
+  'O.a++',
+  'delete O.a',
+  '([O.a] = [5])',
+  'O = { a: 5 }',
+  'O.list.push(5)',
+  "const list = O.list; list['splice'](0, 1)",
+  'Object.assign(O, { a: 5 })',
+  "Reflect.set(O, 'a', 5)"
+])('diagnoses writes to template imports at the script line: %s', async write => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <view>{{ O.a }}</view>
+</template>
+<script setup>
+import O from '../utils/value.json'
+function mutate() {
+  ${write}
+}
+</script>`,
+    'utils/value.json': '{"a":1,"list":[1]}'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:7: 不能修改模板读取的导入值 O，否则视图快照不会更新')
+})
+
+it.each(['() => 1', 'new Date(0)', '{ nested: () => 1 }'])('diagnoses a template import of an unmappable export %s', async initializer => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <view>{{ value }}</view>
+</template>
+<script setup>
+import { value } from '../utils/value'
+</script>`,
+    'utils/value.ts': `export const value = ${initializer}`
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:2: 原生模板无法读取导入值 value：不能静态确认其可序列化')
+})
+
+it('diagnoses imported values in event arguments that cannot be mapped to a native dataset', async () => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template>
+  <button @tap="pick($event, K)">Tap</button>
+</template>
+<script setup>
+import { K } from '../utils/value'
+function pick(event, n) {}
+</script>`,
+    'utils/value.ts': 'export const K = 7'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('pages/index.vue:2: 原生模板无法在此处读取导入值 K')
+})
+
+it('diagnoses a setup utility importing Vue at the dependency line', async () => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template><view>{{ text }}</view></template>
+<script setup>
+import { format } from '../utils/format'
+const text = format(1)
+</script>`,
+    'utils/format.ts': `// Uses Vue
+import { ref } from 'vue'
+export const format = (n: number) => String(ref(n).value)`
+  })
+  expect(status, log).toBe(1)
+  expect(log).toMatch(/pages\/index\.vue:3: .*工具模块不能依赖 Vue \(vue\).*utils\/format\.ts:2/)
+})
+
+it('diagnoses a relative barrel that combines Vue components and utilities', async () => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template><Kid /><view>{{ text }}</view></template>
+<script setup>
+import { Kid, helper2 } from '../components'
+const text = helper2(1)
+</script>`,
+    'components/index.ts': `export { default as Kid } from './Kid.vue'
+export const helper2 = (n: number) => n * 2`,
+    'components/Kid.vue': '<template><view>kid</view></template>'
+  })
+  expect(status, log).toBe(1)
+  expect(log).toMatch(/pages\/index\.vue:3: .*不能转出或加载 Vue 组件.*components\/index\.ts:1.*请直接导入 \.vue 组件/)
+})
+
+it.each([false, true])('merges subPackages when subpackages has entries: %s', async hasLowercaseEntries => {
+  const ordinary = { root: 'ordinary', pages: ['pages/plain'] }
+  const subpackages = hasLowercaseEntries ? [ordinary] : []
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': '<template><view>Offline</view></template>',
+    ...(hasLowercaseEntries && { 'ordinary/pages/plain.vue': '<template><view>Ordinary</view></template>' })
+  }, { subpackages, subPackages: [independent] })
+  expect(status, log).toBe(0)
+  const manifest = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'))
+  expect(manifest.pages).toEqual(['pages/index'])
+  expect(manifest.subpackages).toEqual([...subpackages, independent])
+  expect(manifest).not.toHaveProperty('subPackages')
+  expect(await readFile(join(output, 'feature/offline/pages/entry.js'), 'utf8')).toContain("require('../runtime-injection.js')")
+})
+
+it('rejects conflicting declarations of the same normalized root across both keys', async () => {
+  const { status, log } = await build({}, {
+    subpackages: [independent],
+    subPackages: [{ ...independent, root: './feature/offline/', independent: false }]
+  })
+  expect(status, log).toBe(1)
+  expect(log).toContain('分包 root "feature/offline" 在 subpackages 和 subPackages 中的配置冲突')
+})
+
+it('deduplicates identical declarations across both keys', async () => {
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': '<template><view>Offline</view></template>'
+  }, { subpackages: [independent], subPackages: [{ ...independent, root: './feature/offline/' }] })
+  expect(status, log).toBe(0)
+  expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).subpackages).toEqual([independent])
+})
+
 it('diagnoses an independent page using a native component outside its package at the tag', async () => {
   const { status, log } = await build({
     'feature/offline/pages/entry.vue': `<template>
@@ -128,6 +388,23 @@ it('shows the registered global component path instead of the tag-derived path',
   }, { subpackages: [{ ...independent, root: 'feature/offline/' }], usingComponents: { 'g-out': '/components/Out' } })
   expect(status, log).toBe(1)
   expect(log).toContain('entry.vue:2: 独立分包 feature/offline 不能引用包外组件 <g-out> (/components/Out)')
+})
+
+it('keeps inherited global registrations only in app.json for main and ordinary pages', async () => {
+  const usingComponents = { 'g-out': '/components/Out' }
+  const page = '<template><g-out /></template>'
+  const { output, status, log } = await build({
+    'pages/index.vue': page,
+    'ordinary/pages/plain.vue': page,
+    'components/Out.vue': '<template><view>shared</view></template>'
+  }, { subpackages: [{ root: 'ordinary', pages: ['pages/plain'] }], usingComponents })
+  expect(status, log).toBe(0)
+  expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).usingComponents).toEqual(usingComponents)
+  for (const route of ['pages/index', 'ordinary/pages/plain']) {
+    const config = JSON.parse(await readFile(join(output, route + '.json'), 'utf8'))
+    expect(config.usingComponents ?? {}).not.toHaveProperty('g-out')
+    expect(await readFile(join(output, route + '.wxml'), 'utf8')).toContain('<g-out')
+  }
 })
 
 it('suggests using a normal package or copying sources for npm native components', async () => {

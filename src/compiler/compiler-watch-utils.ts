@@ -110,12 +110,15 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
 
   function syncSetupModules() {
     const next = new Map<string, Map<string, string>>()
-    for (const { context, setupModule } of host.setupModuleRecords?.() ?? []) {
-      if (!context || !setupModule) continue
-      for (const dependency of setupModule.dependencies) {
-        let consumers = next.get(dependency)
-        if (!consumers) next.set(dependency, consumers = new Map())
-        consumers.set(setupModule.outputSource, context.filename)
+    for (const { context, setupModule, composableDependencies } of host.setupModuleRecords?.() ?? []) {
+      if (!context) continue
+      const outputSource = setupModule?.outputSource ?? composableDependencies?.outputSource
+      if (!outputSource) continue
+      for (const dependency of [...(setupModule?.dependencies ?? []), ...(composableDependencies?.sources ?? [])]) {
+        const source = resolve(dependency)
+        let consumers = next.get(source)
+        if (!consumers) next.set(source, consumers = new Map())
+        consumers.set(outputSource, context.filename)
       }
     }
     for (const source of next.keys()) if (!moduleConsumers.has(source)) modules.add(source)

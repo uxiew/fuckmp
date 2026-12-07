@@ -53,6 +53,7 @@ export interface ScriptParseResult {
   nativeMacroReferencesLowered?: true
   setupInitializers?: Map<string, SetupInitializer>
   setupModuleImports?: SetupModuleImports
+  composableSources?: string[]
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
   compositionWarnings?: CompositionApiWarning[]
   nativeAttrs?: NativeAttrsReads
@@ -136,14 +137,15 @@ export class ScriptParser {
    * 解析脚本内容
    */
   async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false,
-    skipSetupModuleImport: SkipSetupModuleImport = () => false): Promise<ScriptParseResult> {
+    skipSetupModuleImport: SkipSetupModuleImport = () => false,
+    templateImports?: ReadonlyMap<string, number>): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
       // 解析为 AST
       const ast = parseScript(content)
       const wxsDeclarations = extractWxsImports(ast, filename)
-      lowerLocalComposables(ast, filename, isPage, inputRoot)
+      const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
@@ -153,7 +155,7 @@ export class ScriptParser {
       const writableSetup = new Set<string>()
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
-      const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport)
+      const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
       const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)
       const nativeWatchers = extractNativeWatchers(ast, filename)
@@ -171,6 +173,7 @@ export class ScriptParser {
         nativeMacroReferencesLowered: true,
         setupInitializers,
         ...(setupModuleImports && { setupModuleImports }),
+        ...(composableSources.length > 0 && { composableSources }),
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),

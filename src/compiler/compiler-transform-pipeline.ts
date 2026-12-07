@@ -6,6 +6,7 @@
  */
 
 import { mergeScriptTransformContext } from './compiler-context-utils.js'
+import { collectTemplateSetupImports } from './compiler-template-setup-imports.js'
 import {
   transformImportedStyleFiles,
   transformVueStyleBlocks,
@@ -36,10 +37,13 @@ export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
-  filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport
+  filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport,
+  templateImports?: ReadonlyMap<string, number>
 ): Promise<ScriptParseResult> {
   try {
-    const result = skipSetupModuleImport
+    const result = templateImports?.size
+      ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport, templateImports)
+      : skipSetupModuleImport
       ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport)
       : await parser.parseScript(script.content, filename, inputRoot, isPage)
     if (!script.setup && result.wxsDeclarations?.length) {
@@ -118,6 +122,7 @@ export interface CompilerTransformPipelineResult {
   styles: StyleTransformResult[]
   wxs?: string[]
   setupModule?: CompiledRuntimeRecord['setupModule']
+  composableSources?: string[]
 }
 
 /**
@@ -130,6 +135,7 @@ export async function parseAndTransformSfcSections(
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
+  const templateImports = collectTemplateSetupImports(parseResult, options.setupModuleTarget?.skipImport)
   const dynamic = analyzeDynamicComponents(parseResult)
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
   let declarations = collectSfcWxs(parseResult)
@@ -138,11 +144,28 @@ export async function parseAndTransformSfcSections(
   if (parseResult.script) {
     const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
-      options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport)
+      options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport, templateImports)
+    if (scriptParseResult.composableSources) results.composableSources = scriptParseResult.composableSources
     if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
       const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start, independentRoot)
+    }
+    if (templateImports.size) {
+      const linked = new Set(scriptParseResult.setupModuleImports?.bindings.filter(binding =>
+        binding.templateLine !== undefined).map(binding => binding.local))
+      const initializers = scriptParseResult.setupInitializers ??= new Map()
+      for (const [name, line] of templateImports) {
+        if (!results.setupModule || !linked.has(name)) {
+          throw new NativeFunctionCodegenError(line,
+            `原生模板无法链接导入值 ${name}；请在 <script setup> 中声明本地数据，再在模板中读取`, context.filename)
+        }
+        if (Object.hasOwn(Object.prototype, name)) {
+          throw new NativeFunctionCodegenError(line, `原生模板不能用 ${name} 作为数据键；请给导入值换一个别名`, context.filename)
+        }
+        const value = `${results.setupModule.identifier}[${JSON.stringify(name)}]`
+        initializers.set(name, { kind: 'deferred', expression: `JSON.parse(JSON.stringify(${value}))` })
+      }
     }
     declarations = collectSfcWxs(parseResult, scriptParseResult)
     results.script = await dependencies.scriptTransformer.transformScript(

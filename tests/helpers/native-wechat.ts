@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
 import { parse } from 'node-html-parser'
 import { vi } from 'vitest'
@@ -21,6 +22,7 @@ export async function loadWeChatRegistration(
   const cached = runtimeModules.get(runtimePath)
   const module = cached ?? { exports: {} }
   const registration = vi.fn()
+  const requireSetupModule = createRequire(resolve(jsPath))
   const context = createContext({
     ...globals,
     console,
@@ -28,8 +30,12 @@ export async function loadWeChatRegistration(
     Behavior: (definition: Record<string, unknown>) => ({ ...definition }),
     [register]: registration,
     require(id: string) {
-      if (id !== runtimeRequest) throw new Error(`Unexpected dependency: ${id}`)
-      return module.exports
+      if (id === runtimeRequest) return module.exports
+      const path = relative(output, resolve(dirname(jsPath), id)).replace(/\\/g, '/')
+      if (id.startsWith('.') && !path.startsWith('../') && !isAbsolute(path) && /(?:^|\/)__fmp_setup\/[^/]+\.js$/.test(path)) {
+        return requireSetupModule(id)
+      }
+      throw new Error(`Unexpected dependency: ${id}`)
     }
   })
   if (!cached) {
