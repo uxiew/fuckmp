@@ -1,0 +1,62 @@
+import { parseExpression } from '@babel/parser'
+import { basename, resolve } from 'node:path'
+import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
+import { unwrapSetupLiteral, readStaticScriptValue } from '@/parser/script-static-value.js'
+import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
+import { getInlineSfc } from '@/transformer/sfc-inline.js'
+import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
+import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
+import { resolveUiTag } from '@/transformer/ui/registry.js'
+import type { ParseResult, TransformContext } from '@/types/index.js'
+import { applySourceEdits, type SourceEdit } from './compiler-source-edits.js'
+
+export function prepareNativeTemplate(parsed: ParseResult, context: TransformContext, outputSource: string,
+  configured?: ReadonlySet<string>, global?: ReadonlySet<string>, edits: SourceEdit[] = []): string {
+  const template = parsed.descriptor.template
+  if (!template?.ast) return parsed.template?.content ?? ''
+  const self = toKebabCase(basename(parsed.filename, '.vue'))
+  const explicit = configured?.has(self) || global?.has(self) ||
+    [...context.components.keys()].some(tag => toKebabCase(tag) === self)
+  let objectIndex = 0
+  const source = template.content + (parsed.script?.content ?? '')
+  visit(template.ast)
+  return applySourceEdits(template.content, edits)
+
+  function visit(node: VueTemplateNode): void {
+    if (node.type === 1 && node.tagType === 1 && !getInlineSfc(context, node) && resolveUiTag(node.tag, context) === undefined) {
+      if (!context.isPage && !explicit && toKebabCase(node.tag) === self) {
+        registerSelfComponent(context, node.tag, outputSource)
+      }
+      for (const prop of node.props) {
+        if (prop.type !== 7 || prop.name !== 'bind' || prop.arg?.type !== 4 || !prop.arg.isStatic ||
+          /^(?:class$|style$|key$|data-)/.test(prop.arg.content) || !prop.exp) continue
+        const { loc } = prop.exp
+        const start = loc.start.offset - template!.loc.start.offset
+        const end = loc.end.offset - template!.loc.start.offset
+        const overlapping = edits.filter(edit => edit.start >= start && edit.end <= end)
+        const expression = overlapping.length
+          ? applySourceEdits(loc.source, overlapping.map(edit => ({ ...edit, start: edit.start - start, end: edit.end - start }))).trim()
+          : prop.exp.type === 4 ? prop.exp.content.trim() : loc.source.trim()
+        let ast
+        try { ast = parseExpression(expression, { plugins: ['typescript'] }) } catch { continue }
+        if (unwrapSetupLiteral(ast)?.type !== 'ObjectExpression') continue
+        const value = readStaticScriptValue(ast, true)
+        if (value === undefined) {
+          throw new NativeFunctionCodegenError(loc.start.line,
+            `原生组件属性 “${prop.arg.content}” 无法静态提取内联对象；请绑定 <script setup> 中的 computed 或响应式对象`, parsed.filename)
+        }
+        let name: string
+        do { name = `__fmpInlineObject${++objectIndex}` } while (source.includes(name) || Object.hasOwn(context.data, name))
+        context.data[name] = value
+        for (const edit of overlapping) edits.splice(edits.indexOf(edit), 1)
+        edits.push({ start, end, value: name })
+      }
+    }
+    if (node.type === 0 || node.type === 1) for (const child of node.children) visit(child)
+  }
+}
+
+export function registerSelfComponent(context: TransformContext, tag: string, outputSource: string): void {
+  context.components.set(tag, resolve(outputSource))
+  registerNativeSfc(context, tag, context.filename, context.emits)
+}

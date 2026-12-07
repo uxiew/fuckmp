@@ -31,7 +31,9 @@ import { emitSetupModules } from './compiler-setup-modules.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import type { SkipSetupModuleImport } from '@/parser/script-setup-modules.js'
 import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
-import { validateSfcStyleModules, validateSfcTemplateBindings } from './compiler-sfc-diagnostics.js'
+import { prepareNativeTemplate } from './compiler-native-template.js'
+import { cssModuleTemplateEdits, lowerCssModuleScript, prepareCssModules } from './compiler-css-modules.js'
+import { remapSourceOffset } from './compiler-source-edits.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -138,16 +140,17 @@ export async function parseAndTransformSfcSections(
   dependencies: CompilerTransformPipelineDependencies,
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
-  validateSfcStyleModules(parseResult)
   const results: CompilerTransformPipelineResult = { styles: [] }
   const templateImports = collectTemplateSetupImports(parseResult, options.setupModuleTarget?.skipImport)
   const dynamic = analyzeDynamicComponents(parseResult)
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
+  const cssModules = await prepareCssModules(parseResult, context, dependencies, options.sourcemap)
   let declarations = collectSfcWxs(parseResult)
   let bindings = new Set<string>()
 
   if (parseResult.script) {
-    const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
+    const script = { ...parseResult.script, content: lowerCssModuleScript(parseResult,
+      dynamic.script ?? parseResult.script.content, cssModules.modules) }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
       options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport,
       new Map(Array.from(templateImports, ([name, read]) => [name, read.line])), options.trackSetupDependency)
@@ -185,7 +188,7 @@ export async function parseAndTransformSfcSections(
       mergeScriptTransformContext(context, results.script.context)
     }
     await options.prepareComponents?.(scriptParseResult, context, parseResult, name => dynamicComponentCalls(dynamic.pending, name))
-    if (declarations.length || hasInlineSfc(context)) bindings = scriptBindingNames(scriptParseResult)
+    if (declarations.length || hasInlineSfc(context) || cssModules.modules.size) bindings = scriptBindingNames(scriptParseResult)
     const uiBindings = collectUiBindings(scriptParseResult.ast)
     if (uiBindings.size) {
       context.uiBindings = uiBindings
@@ -195,12 +198,17 @@ export async function parseAndTransformSfcSections(
 
   const wxs = validateWxs(declarations, context, bindings)
   if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
-  prepareDynamicComponentPlans(dynamic.pending, dynamic.events, context, options.configuredComponentTags)
   if (parseResult.template) {
-    validateSfcTemplateBindings(parseResult, context, options.configuredComponentTags, options.globalComponentTags)
+    const edits = cssModuleTemplateEdits(parseResult, cssModules.modules, bindings)
+    const template = prepareNativeTemplate(parseResult, context, options.setupModuleTarget?.outputSource ?? context.filename,
+      options.configuredComponentTags, options.globalComponentTags, edits)
+    const remap = (offset: number) => remapSourceOffset(parseResult.template!.content, edits, offset)
+    for (const entry of dynamic.pending) entry.offset = remap(entry.offset)
+    prepareDynamicComponentPlans(dynamic.pending, new Map([...dynamic.events].map(([offset, event]) => [remap(offset), event])),
+      context, options.configuredComponentTags)
     if (hasInlineSfc(context)) reserveInlineWxsNames(context, parseResult.template.content, bindings)
     const templateParseResult = await dependencies.templateParser.parseTemplate(
-      parseResult.template.content,
+      template,
       context.filename
     )
     const localComponents = options.globalComponentTags && new Set([...context.components.keys()].map(toKebabCase))
@@ -242,7 +250,7 @@ export async function parseAndTransformSfcSections(
       const rules = countStyleRules(wxss)
       return { wxss, stats: { originalRules: rules, transformedRules: rules, removedRules: 0 } }
     }),
-    ...(await transformVueStyleBlocks(parseResult.styles, context, dependencies, options)),
+    ...(await transformVueStyleBlocks(parseResult.styles, context, dependencies, options, cssModules.styles)),
     ...(await transformImportedStyleFiles(context.styleImports, context, dependencies, options))
   )
 

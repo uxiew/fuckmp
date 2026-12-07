@@ -1,10 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration } from '../helpers/native-wechat.js'
+import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
 
 const cli = resolve('dist/cli/index.js')
 let root: string
@@ -25,31 +25,117 @@ function build() {
   })
 }
 
-it('reports inline object props at the expression line in a generic component call', async () => {
+it('publishes a generic component inline object as instance data', async () => {
   await writeSources({
     'pages/index.vue': `<script setup>import Child from '../components/Child.vue'</script>
 <template><Child
-  :item="{ id: 42 }"
+  :item="{ id: 42, meta: { tags: ['native'] } }"
 /></template>`,
     'components/Child.vue': `<script setup lang="ts" generic="T extends { id: number }">defineProps<{ item: T }>()</script>
 <template><view>{{ item.id }}</view></template>`
   })
   const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  const route = await loadWeChatRegistration(join(root, 'dist'), 'pages/index', 'Page')
+  const key = /item="{{([\w$]+)}}"/.exec(route.wxml)?.[1]
+  expect(key).toBeDefined()
+  const instance = createWeChatInstance(route.options)
+  expect(instance.data[key!]).toEqual({ id: 42, meta: { tags: ['native'] } })
+})
+
+it('points non-static inline component objects to explicit setup data', async () => {
+  await writeSources({
+    'pages/index.vue': `<script setup>import Child from '../components/Child.vue'</script>
+<template><Child
+  :item="{ id: row.id }"
+/></template>`,
+    'components/Child.vue': '<template><view /></template>'
+  })
+  const result = build()
   expect(result.status, result.stderr).toBe(1)
-  expect(result.stderr).toMatch(/pages\/index\.vue:3:.*内联对象字面量.*提取/)
-  await expect(access(join(root, 'dist/pages/index.wxml'))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(result.stderr).toMatch(/pages\/index\.vue:3:.*无法静态提取内联对象.*computed/)
 })
 
 it.each([
-  ['components/Tree.vue', '<template><view>{{ n }}\n  <Tree v-if="n > 0" :n="n - 1" />\n</view></template>', /components\/Tree\.vue:2:.*隐式递归.*展开为列表/],
-  ['components/MyTree.vue', '<template><view>{{ n }}\n  <my-tree v-if="n > 0" :n="n - 1" />\n</view></template>', /components\/MyTree\.vue:2:.*隐式递归.*展开为列表/],
-  ['pages/index.vue', '<template><view :class="$style.hot">Hot</view></template>\n<style module>.hot { color: red }</style>', /pages\/index\.vue:2:.*<style module>.*<style scoped>/],
-  ['pages/index.vue', '<template><view :class="sheet.hot">Hot</view></template>\n<style module="sheet">.hot { color: red }</style>', /pages\/index\.vue:2:.*<style module>.*<style scoped>/]
-] as const)('rejects unsupported native SFC feature in %s', async (path, contents, diagnostic) => {
-  await writeSources({ 'pages/index.vue': '<template><view>Home</view></template>', [path]: contents })
+  ['Tree', 'Tree', 'tree', ''],
+  ['MyTree', 'my-tree', 'my-tree', ''],
+  ['Tree', 'Branch', 'branch', "import Branch from './Tree.vue'"]
+])('registers recursive %s as <%s> and reaches four native component levels', async (file, tag, outputTag, imports) => {
+  await writeSources({
+    'pages/index.vue': '<template><view>Home</view></template>',
+    [`components/nested/${file}.vue`]: `<script setup lang="ts">
+${imports}
+defineProps<{ n: number }>()
+</script><template><view>{{ n }}<${tag} v-if="n > 0" :n="n - 1" /></view></template>`
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  const dist = join(root, 'dist')
+  const route = `components/nested/${file}`
+  const json = JSON.parse(await readFile(join(dist, route + '.json'), 'utf8'))
+  expect(json.usingComponents[outputTag]).toBe(`./${file}`)
+  const { wxml, options } = await loadWeChatRegistration(dist, route, 'Component')
+  expect(options.properties.n.type.name).toBe('Number')
+  const child = new RegExp(`<${outputTag}\\s(?:[^>"']|"[^"]*"|'[^']*')*>`).exec(wxml)?.[0] ?? ''
+  const condition = /wx:if="{{([^}]+)}}"/.exec(wxml)?.[1]
+  const childProp = /n="{{([^}]+)}}"/.exec(child)?.[1]
+  expect(condition?.trim()).toBe('n > 0')
+  expect(childProp?.trim()).toBe('n - 1')
+  const levels = []
+  let n = 3
+  do {
+    const instance = createWeChatInstance(options, { n })
+    levels.push(instance.data.n)
+    if (!new Function('n', `return ${condition}`)(instance.data.n)) break
+    n = new Function('n', `return ${childProp}`)(instance.data.n)
+  } while (levels.length < 6)
+  expect(levels).toEqual([3, 2, 1, 0])
+})
+
+it('compiles default and named CSS modules in WXSS, templates and useCssModule()', async () => {
+  await writeSources({
+    'pages/index.vue': `<script setup lang="ts">
+import { useCssModule as css } from 'vue'
+const sheet = css('theme')
+const own = css()
+const dynamicKey = 'hot'
+function choose() { return [own[dynamicKey], sheet.cool] }
+</script>
+<template>
+  <view :class="$style.hot">{{ $style.hot }}</view>
+  <view :class='theme["cool"]'>{{ sheet.cool }}</view>
+  <view v-for="$style in [{ hot: 'local' }]" :class="$style.hot" />
+</template>
+<style module>.hot { color: red } .hot.emphasis { color: pink }</style>
+<style module="theme" lang="scss">.cool { &.extra { color: blue } }</style>`
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  const dist = join(root, 'dist')
+  const { wxml, options, js } = await loadWeChatRegistration(dist, 'pages/index', 'Page')
+  const wxss = await readFile(join(dist, 'pages/index.wxss'), 'utf8')
+  const hot = /\.(fmp-[\w-]+-hot)\b/.exec(wxss)?.[1]
+  const cool = /\.(fmp-[\w-]+-cool)\b/.exec(wxss)?.[1]
+  expect(hot).toBeDefined()
+  expect(cool).toBeDefined()
+  expect(wxss).toMatch(new RegExp(`\\.${hot}\\.fmp-[\\w-]+-emphasis`))
+  expect(wxss).not.toMatch(/\.(hot|cool|extra)\b/)
+  expect(wxml).toContain(`class="${hot}"`)
+  expect(wxml).toContain(`class="${cool}"`)
+  expect(wxml).toContain('$style.hot') // v-for local, not the CSS module
+  expect(js).not.toContain('useCssModule')
+  const page = createWeChatInstance(options)
+  runWeChatLifecycle(page, 'onLoad')
+  expect(page.choose()).toEqual([hot, cool])
+})
+
+it('rejects a dynamic CSS module key on its template line', async () => {
+  await writeSources({
+    'pages/index.vue': '<template>\n<view :class="$style[key]" />\n</template>\n<style module>.hot { color: red }</style>'
+  })
   const result = build()
   expect(result.status, result.stderr).toBe(1)
-  expect(result.stderr).toMatch(diagnostic)
+  expect(result.stderr).toMatch(/pages\/index\.vue:2:.*动态查找 CSS module.*useCssModule/)
 })
 
 it('warns only in dev for invalid emit payloads and still dispatches the original payload', async () => {

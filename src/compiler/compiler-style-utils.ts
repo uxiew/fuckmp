@@ -50,12 +50,13 @@ export async function transformVueStyleBlocks(
   styles: CompilerStyleBlock[],
   context: TransformContext,
   dependencies: CompilerStylePipelineDependencies,
-  options: CompilerStylePipelineOptions
+  options: CompilerStylePipelineOptions,
+  prepared?: ReadonlyMap<number, Awaited<ReturnType<StyleParser['parseStyle']>>>
 ): Promise<StyleTransformResult[]> {
   const results: StyleTransformResult[] = []
 
-  for (const style of styles) {
-    const styleParseResult = await dependencies.styleParser.parseStyle(
+  for (const [index, style] of styles.entries()) {
+    const styleParseResult = prepared?.get(index) ?? await dependencies.styleParser.parseStyle(
       style.content || '',
       style.lang,
       context.filename,

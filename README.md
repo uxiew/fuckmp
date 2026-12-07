@@ -87,6 +87,9 @@ node ../../dist/cli/index.js build --app-id touristappid --clean
 <summary>更多 CLI 命令示例</summary>
 
 安装好 CLI 后可使用下列命令；`fuckmp dev [options]` 等价于 `build --watch`。
+未显式配置 `mode` 时，单次 `build` 默认用 `production`，
+`dev` / `build --watch` 默认用 `development`。例如，对象式 `defineEmits` 的 payload 校验仅在开发模式生成；
+`--minify` 和 `--no-minify` 只控制压缩，不改变模式。
 
 ```bash
 fuckmp create my-miniprogram --typescript --scss

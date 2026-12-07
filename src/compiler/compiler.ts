@@ -31,6 +31,7 @@ import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionErr
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
+import { registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
 import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
@@ -376,7 +377,7 @@ export class Vue3MiniprogramCompiler {
         minify: this.configManager.getOptimization('minify'),
         sourcemap: this.configManager.getOptimization('sourcemap'),
         prepareComponents: (script, context, caller, dynamicCalls) =>
-          this.prepareComponents(script, context, caller, outputSource !== context.filename, dynamicCalls, warnings),
+          this.prepareComponents(script, context, caller, outputSource, dynamicCalls, warnings),
         compileWxs: declarations => this.wxs.compile(declarations, outputSource, input, output, this.pathResolver,
           !context.isPage && parseResult.descriptor.template?.attrs['fmp-mode'] === 'inline' ? undefined : context.methods,
           (file, line, message) => {
@@ -387,7 +388,7 @@ export class Vue3MiniprogramCompiler {
     )
   }
 
-  private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, packaged: boolean,
+  private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, outputSource: string,
     dynamicCalls: (name: string) => VueTemplateElement[], warnings?: CompileResult['warnings']): Promise<void> {
     const importer = resolve(context.filename)
     for (const statement of script.ast.program.body) {
@@ -398,9 +399,10 @@ export class Vue3MiniprogramCompiler {
         if (binding.type === 'ImportNamespaceSpecifier' || binding.type === 'ImportSpecifier' && binding.importKind === 'type') continue
         const imported = binding.type === 'ImportDefaultSpecifier' ? 'default'
           : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
-        const resolved = this.resolveSfcImport(source, imported, importer, packaged)
+        const resolved = this.resolveSfcImport(source, imported, importer, outputSource !== context.filename)
         if (!resolved) continue
         const { target, isPackage } = resolved
+        if (!context.isPage && target === importer) { registerSelfComponent(context, binding.local.name, outputSource); continue }
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
         const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition,
           ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1,
@@ -527,9 +529,6 @@ export class Vue3MiniprogramCompiler {
     return result
   }
 
-  /**
-   * 生成代码
-   */
   private async generateCode(results: CompilerTransformPipelineResult, context: TransformContext) {
     return await generateTargetCode(results, context, {
       pageGenerator: this.pageGenerator,
