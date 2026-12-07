@@ -119,10 +119,39 @@ export const LIFECYCLE_MAP = {
   onPullDownRefresh: 'onPullDownRefresh',
   onReachBottom: 'onReachBottom',
   onShareAppMessage: 'onShareAppMessage',
+  onShareTimeline: 'onShareTimeline',
   onPageScroll: 'onPageScroll',
   onResize: 'onResize',
-  onTabItemTap: 'onTabItemTap'
+  onTabItemTap: 'onTabItemTap',
+  onAddToFavorites: 'onAddToFavorites',
+  onSaveExitState: 'onSaveExitState'
 } as const
+
+/** 原生 Page 生命周期及分享钩子 */
+export const NATIVE_PAGE_LIFECYCLE_HOOKS = new Set<string>([
+  'onLoad',
+  'onShow',
+  'onReady',
+  'onHide',
+  'onUnload',
+  'onPullDownRefresh',
+  'onReachBottom',
+  'onShareAppMessage',
+  'onShareTimeline',
+  'onPageScroll',
+  'onResize',
+  'onTabItemTap',
+  'onAddToFavorites',
+  'onSaveExitState'
+])
+
+/** 需要保留原生返回值语义的页面钩子 */
+export const NATIVE_RETURN_VALUE_PAGE_HOOKS = new Set<string>([
+  'onShareAppMessage',
+  'onShareTimeline',
+  'onAddToFavorites',
+  'onSaveExitState'
+])
 
 /**
  * Props 类型定义

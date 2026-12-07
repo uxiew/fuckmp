@@ -5,28 +5,39 @@
 import { parseExpression } from '@babel/parser'
 import type { Node } from '@babel/types'
 import { printNativeFunction } from '@/parser/native-function-codegen.js'
-import { LIFECYCLE_MAP } from '@/types/index.js'
+import { LIFECYCLE_MAP, NATIVE_RETURN_VALUE_PAGE_HOOKS } from '@/types/index.js'
 import { generateCode, logger } from '@/utils/index.js'
 
 /**
  * 从生命周期宏参数中提取可注入到小程序生命周期中的回调代码。
  */
-export function extractLifecycleCallback(node: Node): string {
+export function extractLifecycleCallback(node: Node, hookName?: string): string {
+  const preserveReturn = Boolean(hookName && NATIVE_RETURN_VALUE_PAGE_HOOKS.has(hookName))
   if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
+    if (preserveReturn) {
+      return wrapReturnValueCallback(`(${printNativeFunction(node, '<lifecycle>')}).call(this, ...arguments)`)
+    }
     const options = { comments: false, jsescOption: { quotes: 'single' as const } }
-    if (node.body.type !== 'BlockStatement') return generateCode(node.body, options).code
-    if (node.body.body.length === 1 && node.body.body[0]?.type === 'ExpressionStatement' && !node.params?.length) {
+    if (node.body.type !== 'BlockStatement' && !node.params?.length && !node.async) {
+      return generateCode(node.body, options).code
+    }
+    if (node.body.type === 'BlockStatement' && node.body.body.length === 1 &&
+      node.body.body[0]?.type === 'ExpressionStatement' && !node.params?.length && !node.async) {
       return generateCode(node.body.body[0].expression, options).code
     }
     return extractCallbackFunctionString(printNativeFunction(node, '<lifecycle>'))
   }
 
   if (node.type === 'Identifier') {
-    return `this.${node.name}()`
+    return preserveReturn
+      ? wrapReturnValueCallback(`this.${node.name}.apply(this, arguments)`)
+      : `this.${node.name}()`
   }
 
   if (node.type === 'StringLiteral' && typeof node.value === 'string') {
-    return extractCallbackFunctionString(node.value)
+    return preserveReturn
+      ? extractReturnValueCallbackString(node.value)
+      : extractCallbackFunctionString(node.value)
   }
 
   return '// 无效的回调函数'
@@ -71,6 +82,29 @@ export function resolveMiniprogramLifecycleHook(vueHook: string, isPage: boolean
     default:
       return mapping
   }
+}
+
+function wrapReturnValueCallback(invocation: string): string {
+  return `{ const __fmpNextResult = ${invocation}; if (__fmpNextResult !== undefined) __fmpHookResult = __fmpNextResult; }`
+}
+
+function extractReturnValueCallbackString(source: string): string {
+  const trimmed = source.trim()
+  if (!trimmed) return '// 空生命周期回调'
+  if (/^[A-Za-z_$][\w$]*$/.test(trimmed)) {
+    return wrapReturnValueCallback(`this.${trimmed}.apply(this, arguments)`)
+  }
+  const withoutTrailingSemicolon = trimmed.replace(/;\s*$/, '')
+  let expression
+  try {
+    expression = parseExpression(withoutTrailingSemicolon)
+  } catch {
+    return wrapReturnValueCallback(withoutTrailingSemicolon)
+  }
+  if (expression.type === 'FunctionExpression' || expression.type === 'ArrowFunctionExpression') {
+    return wrapReturnValueCallback(`(${withoutTrailingSemicolon}).call(this, ...arguments)`)
+  }
+  return wrapReturnValueCallback(withoutTrailingSemicolon)
 }
 
 function extractCallbackFunctionString(source: string): string {

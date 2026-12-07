@@ -4,6 +4,7 @@ import { parseScript, traverseAST } from '@/utils/ast-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
 import { nativeAttrProperty } from '@/utils/native-attrs.js'
+import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
 
 const globals = new Set([
   '__fmpComposition',
@@ -68,6 +69,7 @@ export function applyComputedDependencies(context: TransformContext, variables: 
           if (access.isCallExpression() && access.node.arguments[0] === path.node &&
             t.isMemberExpression(access.node.callee) && t.isIdentifier(access.node.callee.object, { name: '__fmpComposition' }) &&
             t.isIdentifier(access.node.callee.property, { name: 'readInject' })) {
+            dependencies.paths.add(NATIVE_INJECT_PROPERTY)
             const variable = access.node.arguments[3]
             if (t.isStringLiteral(variable) && context.methods[`_fmpDefault_${variable.value}`]) {
               dependencies.dynamicInject = true

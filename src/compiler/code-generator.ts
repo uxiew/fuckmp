@@ -139,7 +139,7 @@ ${hasNativeWatchers ? 'attachNativeWatchers(appOptions);' : ''}
 
 // 应用实例
 App({
-  ...(appOptions._reactiveVariables${hasNativeWatchers ? ' || appOptions._createWatcherEntries' : ''} ? appOptions : {}),
+  ...(appOptions._reactiveVariables${hasNativeWatchers ? ' || appOptions._createWatcherEntries' : ''} || appOptions._fmpProvideKeys ? appOptions : {}),
   onLaunch(options) {
     try {
       // 初始化Vue3运行时（同步）
@@ -150,6 +150,9 @@ App({
 
       // 创建应用实例
       const app = createApp(appOptions);
+      if (appOptions._fmpProvideKeys && appOptions._fmpProvideKeys.length) {
+        __fmpComposition.registerAppProvider(this);
+      }
       initializeSetupVariables(this, appOptions._reactiveVariables);
 
       // 调用原始的onLaunch

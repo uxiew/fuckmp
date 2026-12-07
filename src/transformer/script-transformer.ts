@@ -7,7 +7,7 @@ import {
   logger
 } from '@/utils/index.js'
 import type { PathResolver } from '@/utils/index.js'
-import type { TransformContext } from '@/types/index.js'
+import { NATIVE_PAGE_LIFECYCLE_HOOKS, type TransformContext } from '@/types/index.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import {
   definePropsHandler,
@@ -86,7 +86,7 @@ export class ScriptTransformer {
     const lifecycleHooks = [
       'onBeforeMount', 'onMounted', 'onBeforeUpdate', 'onUpdated',
       'onBeforeUnmount', 'onUnmounted', 'onActivated', 'onDeactivated',
-      'onLoad', 'onShow', 'onReady', 'onHide', 'onUnload', 'onPullDownRefresh'
+      ...NATIVE_PAGE_LIFECYCLE_HOOKS
     ]
 
     lifecycleHooks.forEach(hook => {

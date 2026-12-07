@@ -1,0 +1,338 @@
+import { spawnSync } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { parse } from 'node-html-parser'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  createWeChatInstance,
+  dispatchWeChatEvent,
+  flushWeChatWatchers,
+  loadWeChatRegistration,
+  runWeChatLifecycle
+} from '../helpers/native-wechat.js'
+
+const cli = resolve('dist/cli/index.js')
+let root: string
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'fuckmp-cli-app-inject-hooks-'))
+})
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+async function writeSources(files: Record<string, string>) {
+  for (const [name, content] of Object.entries(files)) {
+    const file = join(root, 'src', name)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, content)
+  }
+}
+
+function runCliBuild() {
+  return spawnSync(
+    process.execPath,
+    [cli, 'build', '--input', join(root, 'src'), '--output', join(root, 'dist'), '--app-id', 'touristappid', '--clean'],
+    { cwd: root, encoding: 'utf8' }
+  )
+}
+
+function createNativeAppInstance(options: Record<string, any>) {
+  const instance: Record<string, any> = { ...options }
+  return instance
+}
+
+describe('App 级 provide/inject 与 composable 页面钩子 CLI 回归', () => {
+  it('app.vue 提供的静态与响应式 provide 能被页面及子组件接收并响应更新', async () => {
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/index'] }),
+      'app.vue': `<script setup>
+import { provide, ref } from 'vue'
+provide('globalToken', 'provided')
+const count = ref(1)
+const bump = () => { count.value += 1 }
+provide('sharedCount', count)
+provide('bumpShared', bump)
+</script>`,
+      'components/Badge.vue': `<template>
+  <text>{{ token }}|{{ count }}</text>
+</template>
+<script setup>
+import { inject } from 'vue'
+const token = inject('globalToken', 'missing')
+const count = inject('sharedCount', 0)
+</script>`,
+      'pages/index.vue': `<template>
+  <view>
+    <text>{{ token }}|{{ fallback }}|{{ count }}|{{ doubled }}</text>
+    <button class="bump" @tap="onBump">bump</button>
+    <Badge />
+  </view>
+</template>
+<script setup>
+import { computed, inject } from 'vue'
+import Badge from '../components/Badge.vue'
+
+const token = inject('globalToken', 'missing')
+const fallback = inject('notProvided', 'default-val')
+const count = inject('sharedCount', 0)
+const bump = inject('bumpShared', () => {})
+const doubled = computed(() => count.value * 2)
+
+function onBump() {
+  bump()
+}
+</script>`
+    })
+
+    const build = runCliBuild()
+    expect(build.status, build.stdout + build.stderr).toBe(0)
+
+    const output = join(root, 'dist')
+    const runtimeModules = new Map<string, { exports: unknown }>()
+    const appReg = await loadWeChatRegistration(output, 'app', 'App', runtimeModules)
+    const appInstance = createNativeAppInstance(appReg.options)
+    runWeChatLifecycle(appInstance, 'onLaunch', {})
+
+    const globals = {
+      getApp: () => appInstance
+    }
+    const pageReg = await loadWeChatRegistration(output, 'pages/index', 'Page', runtimeModules, globals)
+    const badgeReg = await loadWeChatRegistration(output, 'components/Badge', 'Component', runtimeModules, globals)
+
+    const page = createWeChatInstance(pageReg.options)
+    runWeChatLifecycle(page, 'onLoad', {})
+    await flushWeChatWatchers()
+
+    expect(page.data.token).toBe('provided')
+    expect(page.data.fallback).toBe('default-val')
+    expect(page.data.count).toBe(1)
+    expect(page.data.doubled).toBe(2)
+
+    const badge = createWeChatInstance(badgeReg.options)
+    runWeChatLifecycle(badge, 'attached')
+    await flushWeChatWatchers()
+    expect(badge.data.token).toBe('provided')
+    expect(badge.data.count).toBe(1)
+
+    dispatchWeChatEvent(page, pageReg.wxml, 'button.bump', 'tap')
+    await flushWeChatWatchers()
+
+    expect(page.data.count).toBe(2)
+    expect(page.data.doubled).toBe(4)
+    expect(badge.data.count).toBe(2)
+
+    runWeChatLifecycle(page, 'onUnload')
+    runWeChatLifecycle(badge, 'detached')
+    appInstance.bump()
+    await flushWeChatWatchers()
+    expect(page.data.count).toBe(2)
+    expect(badge.data.count).toBe(2)
+  })
+
+  it('页面级 provide 覆盖 app.vue 的同名 provide', async () => {
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/index'] }),
+      'app.vue': `<script setup>
+import { provide } from 'vue'
+provide('theme', 'app-dark')
+</script>`,
+      'components/Child.vue': `<template><text>{{ theme }}</text></template>
+<script setup>
+import { inject } from 'vue'
+const theme = inject('theme', 'missing')
+</script>`,
+      'pages/index.vue': `<template><Child /></template>
+<script setup>
+import { provide } from 'vue'
+import Child from '../components/Child.vue'
+provide('theme', 'page-light')
+</script>`
+    })
+
+    const build = runCliBuild()
+    expect(build.status, build.stdout + build.stderr).toBe(0)
+
+    const output = join(root, 'dist')
+    const runtimeModules = new Map<string, { exports: unknown }>()
+    const appReg = await loadWeChatRegistration(output, 'app', 'App', runtimeModules)
+    const appInstance = createNativeAppInstance(appReg.options)
+    runWeChatLifecycle(appInstance, 'onLaunch', {})
+
+    const globals = { getApp: () => appInstance }
+    const pageReg = await loadWeChatRegistration(output, 'pages/index', 'Page', runtimeModules, globals)
+    const childReg = await loadWeChatRegistration(output, 'components/Child', 'Component', runtimeModules, globals)
+    const page = createWeChatInstance(pageReg.options)
+    runWeChatLifecycle(page, 'onLoad', {})
+    await flushWeChatWatchers()
+
+    const injectExpr = parse(pageReg.wxml).querySelector('child')?.getAttribute('fmp-inject')
+    expect(injectExpr).toBeTruthy()
+    const scope: Record<string, unknown> = { ...page.viewData }
+    for (const [, name, body] of pageReg.wxml.matchAll(/<wxs module="([^"]+)">([\s\S]*?)<\/wxs>/g)) {
+      scope[name!] = runInNewContext(`(function(module) { ${body}; return module.exports })({})`)
+    }
+    const fmpInject = runInNewContext(`(${injectExpr!.slice(2, -2)})`, scope)
+
+    const child = createWeChatInstance(childReg.options, { fmpInject })
+    runWeChatLifecycle(child, 'attached')
+    await flushWeChatWatchers()
+    expect(child.data.theme).toBe('page-light')
+  })
+
+  it('页面 composable 支持生命周期钩子（vue 与 @dcloudio/uni-app 导入）且多处注册全部执行', async () => {
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/index'] }),
+      'composables/usePageA.ts': `import { ref, onLoad, onShow, onReachBottom } from 'vue'
+
+export function usePageA() {
+  const trace = ref('')
+  onLoad((opts: { from?: string }) => {
+    trace.value += 'a:load:' + (opts?.from || '') + ';'
+  })
+  onShow(() => {
+    trace.value += 'a:show;'
+  })
+  onReachBottom(() => {
+    trace.value += 'a:bottom;'
+  })
+  return { traceA: trace }
+}`,
+      'composables/usePageB.ts': `import { ref } from 'vue'
+import { onShow, onPullDownRefresh, onReachBottom, onPageScroll } from '@dcloudio/uni-app'
+
+export function usePageB() {
+  const trace = ref('')
+  onShow(() => {
+    trace.value += 'b:show;'
+  })
+  onPullDownRefresh(() => {
+    trace.value += 'b:refresh;'
+  })
+  onReachBottom(() => {
+    trace.value += 'b:bottom;'
+  })
+  onPageScroll((e: { scrollTop: number }) => {
+    trace.value += 'b:scroll:' + e.scrollTop + ';'
+  })
+  return { traceB: trace }
+}`,
+      'pages/index.vue': `<template>
+  <view>{{ traceA }}|{{ traceB }}</view>
+</template>
+<script setup>
+import { usePageA } from '../composables/usePageA'
+import { usePageB } from '../composables/usePageB'
+
+const { traceA } = usePageA()
+const { traceB } = usePageB()
+</script>`
+    })
+
+    const build = runCliBuild()
+    expect(build.status, build.stdout + build.stderr).toBe(0)
+
+    const pageReg = await loadWeChatRegistration(join(root, 'dist'), 'pages/index', 'Page')
+    const page = createWeChatInstance(pageReg.options)
+
+    runWeChatLifecycle(page, 'onLoad', { from: 'home' })
+    runWeChatLifecycle(page, 'onShow')
+    runWeChatLifecycle(page, 'onPullDownRefresh')
+    runWeChatLifecycle(page, 'onReachBottom')
+    runWeChatLifecycle(page, 'onPageScroll', { scrollTop: 120 })
+    await flushWeChatWatchers()
+
+    expect(page.data.traceA).toBe('a:load:home;a:show;a:bottom;')
+    expect(page.data.traceB).toBe('b:show;b:refresh;b:bottom;b:scroll:120;')
+  })
+
+  it('页面 composable 支持 onShareAppMessage 与 onShareTimeline，保留返回值语义且多处注册全部执行', async () => {
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/share'] }),
+      'composables/useShareBase.ts': `import { ref, onShareAppMessage, onShareTimeline } from 'vue'
+
+export function useShareBase() {
+  const log = ref('')
+  onShareAppMessage((res: { from?: string }) => {
+    log.value += 'base:msg:' + (res?.from || '') + ';'
+    return { title: 'base-title', path: '/pages/share?from=base' }
+  })
+  onShareTimeline(() => {
+    log.value += 'base:timeline;'
+    return { title: 'timeline-base', query: 'a=1' }
+  })
+  return { baseLog: log }
+}`,
+      'composables/useShareTrack.ts': `import { ref } from 'vue'
+import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
+
+export function useShareTrack() {
+  const log = ref('')
+  onShareAppMessage((res: { from?: string }) => {
+    log.value += 'track:msg:' + (res?.from || '') + ';'
+  })
+  onShareTimeline(() => {
+    log.value += 'track:timeline;'
+    return { title: 'timeline-override', query: 'b=2' }
+  })
+  return { trackLog: log }
+}`,
+      'pages/share.vue': `<template>
+  <view>{{ baseLog }}|{{ trackLog }}</view>
+</template>
+<script setup>
+import { useShareBase } from '../composables/useShareBase'
+import { useShareTrack } from '../composables/useShareTrack'
+
+const { baseLog } = useShareBase()
+const { trackLog } = useShareTrack()
+</script>`
+    })
+
+    const build = runCliBuild()
+    expect(build.status, build.stdout + build.stderr).toBe(0)
+
+    const pageReg = await loadWeChatRegistration(join(root, 'dist'), 'pages/share', 'Page')
+    const page = createWeChatInstance(pageReg.options)
+    runWeChatLifecycle(page, 'onLoad', {})
+    await flushWeChatWatchers()
+
+    const shareMsgResult = runWeChatLifecycle(page, 'onShareAppMessage', { from: 'button' })
+    const shareTimelineResult = runWeChatLifecycle(page, 'onShareTimeline')
+    await flushWeChatWatchers()
+
+    expect(shareMsgResult).toEqual({ title: 'base-title', path: '/pages/share?from=base' })
+    expect(shareTimelineResult).toEqual({ title: 'timeline-override', query: 'b=2' })
+    expect(page.data.baseLog).toBe('base:msg:button;base:timeline;')
+    expect(page.data.trackLog).toBe('track:msg:button;track:timeline;')
+  })
+
+  it.each([
+    ['onReachBottom', `import { onReachBottom } from 'vue'\nexport function useCompHook() { onReachBottom(() => {}) }`],
+    ['onShareAppMessage', `import { onShareAppMessage } from 'vue'\nexport function useCompHook() { onShareAppMessage(() => ({ title: 'x' })) }`],
+    ['onShareTimeline', `import { onShareTimeline } from '@dcloudio/uni-app'\nexport function useCompHook() { onShareTimeline(() => ({ title: 'x' })) }`]
+  ])('组件中调用包含 %s 的 composable 会输出含文件与行号的构建诊断', async (hookName, composableCode) => {
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/index'] }),
+      'composables/useCompHook.ts': composableCode,
+      'components/BadCard.vue': `<template><view>bad</view></template>
+<script setup>
+import { useCompHook } from '../composables/useCompHook'
+useCompHook()
+</script>`,
+      'pages/index.vue': `<template><BadCard /></template>
+<script setup>
+import BadCard from '../components/BadCard.vue'
+</script>`
+    })
+
+    const build = runCliBuild()
+    const output = build.stdout + build.stderr
+    expect(build.status).not.toBe(0)
+    expect(output).toContain('BadCard.vue:4')
+    expect(output).toContain(hookName)
+  })
+})

@@ -322,6 +322,7 @@ function createPage(pageConfig) {
     try {
       return originalOnUnload?.apply(this, arguments);
     } finally {
+      __fmpComposition.releaseInjects(this);
       __fmpComposition.releaseProvider(this);
       releaseSharedSetupState(this);
       disposeNativeData(this);

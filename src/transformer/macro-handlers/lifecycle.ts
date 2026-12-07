@@ -3,7 +3,7 @@
  */
 
 import type { TransformContext } from '@/types/index.js'
-import { LIFECYCLE_MAP } from '@/types/index.js'
+import { LIFECYCLE_MAP, NATIVE_RETURN_VALUE_PAGE_HOOKS } from '@/types/index.js'
 import type { ScriptMacroHandler, ScriptMacroHandlerNode } from '../script-macro-processing-utils.js'
 import { logger } from '@/utils/index.js'
 import { extractLifecycleCallback, resolveMiniprogramLifecycleHook } from './lifecycle-utils.js'
@@ -32,7 +32,7 @@ export function createLifecycleHandler(hookName: string): ScriptMacroHandler {
       }
 
       // 提取回调函数
-      const callback = extractLifecycleCallback(arg)
+      const callback = extractLifecycleCallback(arg, hookName)
 
       // 获取对应的小程序生命周期钩子
       const miniprogramHook = resolveMiniprogramLifecycleHook(hookName, context.isPage)
@@ -82,9 +82,17 @@ function generatePageLifecycleCode(lifecycleHooks: Record<string, string>): stri
 
   Object.entries(lifecycleHooks).forEach(([hookName, code]) => {
     if (code.trim()) {
-      hooks.push(`  ${hookName}(options) {
+      if (NATIVE_RETURN_VALUE_PAGE_HOOKS.has(hookName)) {
+        hooks.push(`  ${hookName}(options) {
+    let __fmpHookResult;
+    ${code.trim()}
+    return __fmpHookResult;
+  }`)
+      } else {
+        hooks.push(`  ${hookName}(options) {
     ${code.trim()}
   }`)
+      }
     }
   })
 

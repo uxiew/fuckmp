@@ -3,7 +3,7 @@
  */
 
 import { isArrowFunctionExpression, isFunctionExpression, type CallExpression, type ExportDefaultDeclaration, type ExportNamedDeclaration, type FunctionDeclaration, type ImportDeclaration, type VariableDeclarator } from '@babel/types'
-import { VUE3_MACROS } from '@/types/index.js'
+import { NATIVE_PAGE_LIFECYCLE_HOOKS, VUE3_MACROS } from '@/types/index.js'
 import { isCallExpression, isIdentifier } from '@/utils/index.js'
 import { extractArgumentValue, generateCodeString } from './script-codegen-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
@@ -73,6 +73,7 @@ export function createVueMacroCall(
   filename?: string
 ): MacroCall | undefined {
   if (!calleeName || (!Object.values(VUE3_MACROS).some(name => name === calleeName) &&
+    !NATIVE_PAGE_LIFECYCLE_HOOKS.has(calleeName) &&
     !loweredComposableApis.has(node))) {
     return undefined
   }

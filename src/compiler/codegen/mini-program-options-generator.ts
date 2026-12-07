@@ -62,10 +62,12 @@ export class MiniProgramOptionsGenerator {
     }
 
     const setup = serializeSetupVariables(context)
-    if (setup.some(variable => 'initialize' in variable || variable.type === 'templateRef' || variable.type === 'writableData') ||
-      context.nativeWatcherEntries) {
+    const hasProvidedValues = Boolean(context.providedValues && Object.keys(context.providedValues).length)
+    if (setup.length && (setup.some(variable => 'initialize' in variable || variable.type === 'templateRef' || variable.type === 'writableData') ||
+      context.nativeWatcherEntries || hasProvidedValues)) {
       options._reactiveVariables = setup
     }
+    Object.assign(options, createProvideRelationOptions(context, false))
     return this.serializer.stringifyWithFunctions(filterInvalidOptions(options))
   }
 
