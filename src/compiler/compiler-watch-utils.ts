@@ -3,9 +3,29 @@
  */
 
 import { logger } from '@/utils/index.js'
+import { stat } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import type { CompilerWxs } from './compiler-wxs.js'
 import type { AppRuntimeRecord } from './compiler-runtime-utils.js'
+
+export interface SetupDependencyConsumer {
+  file: string
+  dependencies: Set<string>
+  missing: Set<string>
+}
+
+export function createSetupDependencyConsumer(file: string) {
+  const dependencies = new Set<string>()
+  const missing = new Set<string>()
+  return { file, dependencies, missing, track: (path: string, unresolved?: boolean) => (unresolved ? missing : dependencies).add(path) }
+}
+
+export function recordFailedSetupConsumer(consumers: Map<string, SetupDependencyConsumer>, outputSource: string,
+  { file, dependencies, missing }: SetupDependencyConsumer): void {
+  if (!dependencies.size && !missing.size) return
+  consumers.get(outputSource)?.dependencies.forEach(dependency => dependencies.add(dependency))
+  consumers.set(outputSource, { file, dependencies, missing })
+}
 
 /** 监听模式需要调用的编译器最小接口。 */
 export interface CompilerWatchHost {
@@ -16,6 +36,7 @@ export interface CompilerWatchHost {
   /** 移除源文件状态并清理对应生成产物。 */
   removeSourceFile(filePath: string): Promise<string[]>
   setupModuleRecords?(): AppRuntimeRecord[]
+  failedSetupConsumers?(): ReadonlyMap<string, SetupDependencyConsumer>
 }
 
 /** 编译器监听模式事件处理器集合。 */
@@ -90,7 +111,7 @@ export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWa
 export async function watchCompiler(input: string, output: string, wxs: CompilerWxs, host: CompilerWatchHost) {
   const inputRoot = resolve(input)
   const outputRoot = resolve(output)
-  const options = createVueFileWatchOptions()
+  const options = { ...createVueFileWatchOptions(), awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 } }
   const ignored = outputRoot.startsWith(inputRoot + sep) ? [options.ignored, (file: string) => {
     const path = resolve(file)
     return path === outputRoot || path.startsWith(outputRoot + sep)
@@ -104,26 +125,64 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   )
   const handlers = createCompilerWatchHandlers(host)
   const modules = watch([], { ...options, ignoreInitial: true })
+  const wxsRevisions = new Map<string, string | null>()
   const close = watcher.close.bind(watcher)
-  watcher.close = async () => { await Promise.all([close(), modules.close()]) }
+  let missingCheck: ReturnType<typeof setTimeout> | undefined
+  let closed = false
+  watcher.close = async () => {
+    closed = true
+    clearTimeout(missingCheck)
+    await Promise.all([close(), modules.close()])
+  }
   let moduleConsumers = new Map<string, Map<string, string>>()
 
   function syncSetupModules() {
+    if (closed) return
     const next = new Map<string, Map<string, string>>()
+    function register(outputSource: string, file: string, dependencies: Iterable<string>) {
+      for (const dependency of dependencies) {
+        const source = resolve(dependency)
+        let consumers = next.get(source)
+        if (!consumers) next.set(source, consumers = new Map())
+        consumers.set(outputSource, file)
+      }
+    }
     for (const { context, setupModule, composableDependencies } of host.setupModuleRecords?.() ?? []) {
       if (!context) continue
       const outputSource = setupModule?.outputSource ?? composableDependencies?.outputSource
       if (!outputSource) continue
-      for (const dependency of [...(setupModule?.dependencies ?? []), ...(composableDependencies?.sources ?? [])]) {
-        const source = resolve(dependency)
-        let consumers = next.get(source)
-        if (!consumers) next.set(source, consumers = new Map())
-        consumers.set(outputSource, context.filename)
-      }
+      register(outputSource, context.filename, [...(setupModule?.dependencies ?? []), ...(composableDependencies?.sources ?? [])])
+    }
+    for (const [outputSource, { file, dependencies }] of host.failedSetupConsumers?.() ?? []) {
+      register(outputSource, file, dependencies)
     }
     for (const source of next.keys()) if (!moduleConsumers.has(source)) modules.add(source)
     for (const source of moduleConsumers.keys()) if (!next.has(source)) void modules.unwatch(source)
     moduleConsumers = next
+
+    if (missingCheck === undefined && [...(host.failedSetupConsumers?.().values() ?? [])].some(consumer => consumer.missing.size)) {
+      missingCheck = setTimeout(() => enqueue(input, checkMissingSetupDependencies), 200)
+    }
+  }
+
+  async function checkMissingSetupDependencies() {
+    try {
+      const stats = new Map<string, Promise<boolean>>()
+      const recovered = new Map<string, Map<string, string>>()
+      await Promise.all([...(host.failedSetupConsumers?.() ?? [])].map(async ([outputSource, { file, missing }]) => {
+        for (const source of missing) {
+          if (!stats.has(source)) stats.set(source, stat(source).then(info => info.isFile(), () => false))
+          if (!await stats.get(source)) continue
+          const consumers = recovered.get(source) ?? new Map()
+          consumers.set(outputSource, file)
+          recovered.set(source, consumers)
+          break
+        }
+      }))
+      for (const [source, consumers] of recovered) if (!closed) await recompileSetupConsumers(source, consumers)
+    } finally {
+      missingCheck = undefined
+    }
   }
 
   let ready = false
@@ -133,8 +192,11 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   }))
   function enqueue(file: string, run: () => Promise<void>) {
     pending = pending.then(async () => {
-      await run()
-      syncSetupModules()
+      try {
+        await run()
+      } finally {
+        syncSetupModules()
+      }
     }).catch(error => logger.error(`监听文件变更处理失败: ${file}`, error as Error))
   }
   watcher.on('all', (event, file) => {
@@ -142,30 +204,47 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     const isWxs = /\.wxs$/i.test(file)
     if (isWxs && event === 'add' && !ready) return
     enqueue(file, () => isWxs
-      ? handleWxsChange(file, event === 'unlink', input, output, wxs, host)
+      ? recompileWxsRevision(file)
       : handlers[event](file))
   })
   modules.on('all', (event, file) => {
     if (event !== 'add' && event !== 'change' && event !== 'unlink') return
     enqueue(file, async () => {
       const consumers = moduleConsumers.get(resolve(file))
-      if (!consumers) return
-      let compiled = false
-      for (const [outputSource, importer] of consumers) {
-        try {
-          await host.compileFile(importer, outputSource)
-          compiled = true
-        } catch {
-          // 编译器已记录诊断，继续处理其他引用方。
-        }
-      }
-      if (compiled) {
-        await host.refreshProjectOutputs()
-        logger.success(`setup 模块引用方重新编译完成: ${file}`)
-      }
+      if (consumers) await recompileSetupConsumers(file, consumers)
     })
   })
 
+  async function recompileSetupConsumers(file: string, consumers: Map<string, string>) {
+    let compiled = false
+    for (const [outputSource, importer] of consumers) {
+      try {
+        await host.compileFile(importer, outputSource)
+        compiled = true
+      } catch {
+        // 编译器已记录诊断，继续处理其他引用方。
+      }
+    }
+    if (compiled) {
+      await host.refreshProjectOutputs()
+      logger.success(`setup 模块引用方重新编译完成: ${file}`)
+    }
+  }
+
+  async function recompileWxsRevision(file: string) {
+    const source = resolve(file)
+    const revision = await stat(source, { bigint: true }).then(
+      ({ ino, size, mtimeNs, ctimeNs }) => `${ino}:${size}:${mtimeNs}:${ctimeNs}`,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+    if (wxsRevisions.get(source) === revision) return
+    await handleWxsChange(file, revision === null, input, output, wxs, host)
+    wxsRevisions.set(source, revision)
+  }
+
+  syncSetupModules()
   logger.info('监听模式已启动，等待文件变更...')
   return watcher
 }

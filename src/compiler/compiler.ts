@@ -31,8 +31,8 @@ import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionErr
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
-import { getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
-import { watchCompiler } from './compiler-watch-utils.js'
+import { configuredSubpackages, getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
+import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
 import { RuntimeInjector } from './runtime-injector'
@@ -74,6 +74,7 @@ export class Vue3MiniprogramCompiler {
   private wxs = new CompilerWxs()
   private packageCompilations = new Set<string>()
   private inlineCandidates = new Map<string, SfcCandidate>()
+  private failedSetupConsumers = new Map<string, SetupDependencyConsumer>()
 
   // 编译过程中收集的数据
   private sourceFiles: Map<string, string> = new Map()
@@ -141,6 +142,7 @@ export class Vue3MiniprogramCompiler {
   private async compileSourceFile(
     filePath: string, warnings?: CompileResult['warnings'], outputSource = filePath, logNativeDiagnostic = false
   ): Promise<void> {
+    const setupConsumer = createSetupDependencyConsumer(filePath)
     try {
       logger.info(`编译文件: ${filePath}`)
 
@@ -168,7 +170,7 @@ export class Vue3MiniprogramCompiler {
       context.isPage = outputSource === filePath && (context.isPage || isConfiguredSubpackagePage(route, userConfig?.app))
 
       const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
-        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, independentRoot))
+        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, setupConsumer.track, independentRoot))
       pruneMissingImplicitComponents(results.template, context, input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
@@ -239,9 +241,10 @@ export class Vue3MiniprogramCompiler {
         compiledComponents: this.compiledComponents
       })
 
+      this.failedSetupConsumers.delete(outputSource)
       logger.success(`文件编译完成: ${filePath}`)
-
     } catch (error) {
+      recordFailedSetupConsumer(this.failedSetupConsumers, outputSource, setupConsumer)
       if (logNativeDiagnostic || !(error instanceof NativeFunctionCodegenError)) {
         logger.error(`文件编译失败: ${filePath}`, error as Error)
       }
@@ -255,7 +258,7 @@ export class Vue3MiniprogramCompiler {
   async compile(): Promise<CompileResult> {
     const startTime = Date.now()
     const options = this.configManager.getOptions()
-
+    configuredSubpackages(this.userConfigManager.getAppConfig())
     logger.info('开始编译项目')
     logger.info(this.configManager.getSummary())
 
@@ -333,6 +336,7 @@ export class Vue3MiniprogramCompiler {
     )
     this.appConfig = removal.appConfig
     this.wxs.removeConsumer(filePath)
+    this.failedSetupConsumers.delete(filePath)
 
     const removedFiles = removal.shouldRemoveGeneratedOutputs
       ? await removeGeneratedOutputFiles(filePath, options.input, options.output)
@@ -347,7 +351,7 @@ export class Vue3MiniprogramCompiler {
    * 解析和转换
    */
   private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined,
-    outputSource: string, wxsDependencies: Set<string>, independentRoot?: string) {
+    outputSource: string, wxsDependencies: Set<string>, trackSetupDependency: (file: string, missing?: boolean) => void, independentRoot?: string) {
     const { input, output } = this.configManager.getOptions()
     const config = this.userConfigManager.getConfig()
     const key = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
@@ -366,6 +370,7 @@ export class Vue3MiniprogramCompiler {
       {
         inputRoot: input,
         setupModuleTarget: { outputSource, output, independentRoot, skipImport: (source, name) => Boolean(this.packageResolver.resolve(source, name, context.filename)) },
+        trackSetupDependency,
         ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
         ...(config.app?.usingComponents && { globalComponentTags: new Set(Object.keys(config.app.usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
@@ -534,11 +539,13 @@ export class Vue3MiniprogramCompiler {
 
   async watch(): Promise<FSWatcher> {
     const { input, output } = this.configManager.getOptions()
+    configuredSubpackages(this.userConfigManager.getAppConfig())
     return watchCompiler(input, output, this.wxs, {
       compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
       removeSourceFile: filePath => this.removeSourceFile(filePath),
-      setupModuleRecords: () => [this.appConfig, ...this.compiledPages.values(), ...this.compiledComponents.values()]
+      setupModuleRecords: () => [this.appConfig, ...this.compiledPages.values(), ...this.compiledComponents.values()],
+      failedSetupConsumers: () => this.failedSetupConsumers
     })
   }
 
@@ -586,6 +593,7 @@ export class Vue3MiniprogramCompiler {
     this.packageCompilations.clear()
     this.inlineCandidates.clear()
     this.wxs.clearConsumers()
+    this.failedSetupConsumers.clear()
     this.appConfig = resetCompilationState(this.sourceFiles, this.compiledPages, this.compiledComponents)
   }
 }

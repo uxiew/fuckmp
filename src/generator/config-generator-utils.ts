@@ -135,21 +135,28 @@ export function isConfiguredSubpackagePage(route: string, app: UserConfig['app']
   return configuredSubpackages(app).some(pkg => pkg.pages.some(page => route === pkg.root + '/' + page))
 }
 
-function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['subpackages']> {
+export function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['subpackages']> {
   const normalize = (pkg: NonNullable<AppConfig['subpackages']>[number]) => ({
     ...pkg, root: pkg.root.replace(/^(?:\.\/)+|\/+$/g, '')
   })
-  const lowercase = (app?.subpackages ?? []).map(normalize)
-  const byRoot = new Map(lowercase.map(pkg => [pkg.root, pkg]))
-  const uppercase = (app?.subPackages ?? []).map(normalize).filter(pkg => {
-    const existing = byRoot.get(pkg.root)
-    if (!existing) return true
-    if (!isDeepStrictEqual(existing, pkg)) {
-      throw new Error(`分包 root "${pkg.root}" 在 subpackages 和 subPackages 中的配置冲突`)
+  const byRoot = new Map<string, { pkg: ReturnType<typeof normalize>; field: 'subpackages' | 'subPackages' }>()
+  for (const field of ['subpackages', 'subPackages'] as const) {
+    for (const entry of app?.[field] ?? []) {
+      const pkg = normalize(entry)
+      const existing = byRoot.get(pkg.root)
+      if (!existing) {
+        byRoot.set(pkg.root, { pkg, field })
+        continue
+      }
+      if (isDeepStrictEqual(existing.pkg, pkg)) continue
+      const fields = new Set([...Object.keys(existing.pkg), ...Object.keys(pkg)] as (keyof typeof pkg)[])
+      const conflicts = [...fields].filter(field =>
+        Object.hasOwn(existing.pkg, field) !== Object.hasOwn(pkg, field) || !isDeepStrictEqual(existing.pkg[field], pkg[field]))
+      const location = existing.field === field ? field : `${existing.field} 和 ${field}`
+      throw new Error(`分包 root "${pkg.root}" 在 ${location} 中的配置冲突：${conflicts.join(', ')}`)
     }
-    return false
-  })
-  return [...lowercase, ...uppercase]
+  }
+  return [...byRoot.values()].map(({ pkg }) => pkg)
 }
 
 /**

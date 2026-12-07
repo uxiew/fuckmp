@@ -138,14 +138,14 @@ export class ScriptParser {
    */
   async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false,
     skipSetupModuleImport: SkipSetupModuleImport = () => false,
-    templateImports?: ReadonlyMap<string, number>): Promise<ScriptParseResult> {
+    templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string, missing?: boolean) => void): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 
       // 解析为 AST
       const ast = parseScript(content)
       const wxsDeclarations = extractWxsImports(ast, filename)
-      const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot)
+      const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot, trackSetupDependency)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)

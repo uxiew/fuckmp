@@ -32,10 +32,10 @@ export async function readSerializableExports(source: string): Promise<Set<strin
 }
 
 function serializable(node: t.Node, scope: Scope): boolean {
-  if (!t.isIdentifier(node)) return readStaticScriptValue(node) !== undefined
+  if (!t.isIdentifier(node)) return readStaticScriptValue(node, true) !== undefined
   const binding = scope.getBinding(node.name)
   if (!binding?.constant || binding.kind !== 'const' || !binding.path.isVariableDeclarator()) return false
-  const value = readStaticScriptValue(binding.path.node.init)
+  const value = readStaticScriptValue(binding.path.node.init, true)
   if (value === undefined) return false
   if (value === null || typeof value !== 'object') return true
   return binding.referencePaths.every(path =>

@@ -230,7 +230,9 @@ export const meta = { title: 'ready' } as const`,
   const instance = createWeChatInstance(options)
   runWeChatLifecycle(instance, 'onLoad')
   await flushWeChatWatchers()
-  expect(instance.viewData).toMatchObject({ K: 42, conf: { a: 7, flag: false }, meta: { title: 'ready' }, flag: false })
+  expect(instance.viewData).toMatchObject({ K: 42, conf: { a: 7 }, meta: { title: 'ready' }, flag: false })
+  expect(instance.viewData.conf).toEqual({ a: 7 })
+  expect(instance.viewData.meta).toEqual({ title: 'ready' })
   dispatchWeChatEvent(instance, wxml, 'button', 'tap')
   await flushWeChatWatchers()
   expect(instance.viewData.picked).toBe('42:7:ready')
@@ -247,6 +249,41 @@ export const meta = { title: 'ready' } as const`,
       expect(await readFile(target, 'utf8')).not.toBe('')
     }
   }
+})
+
+it('keeps static member projections narrow, and keeps whole imports used with dynamic keys or as values', async () => {
+  const { output, status, log } = await build({
+    'pages/index.vue': [
+      '<template>',
+      '  <view>{{ T }} {{ N }} {{ S }}</view>',
+      '  <view>{{ conf.nested.x }} {{ conf["nested"].items[1].a }} {{ conf.nested.items.length }}</view>',
+      '  <view>{{ whole.nested.x }} {{ whole }} {{ dynamic[key] }}</view>',
+      '  <view>{{ parent.nested }} {{ parent.nested.x }}</view>',
+      '</template>',
+      '<script setup>',
+      "import { T, N, S } from '../values'",
+      "import conf from '../conf.json'",
+      "import { default as whole, default as dynamic, default as parent } from '../conf.json'",
+      "const key = 'secret'",
+      '</script>'
+    ].join('\n'),
+    'values.ts': "export const T = `tpl`; export const N = (1 + 2) * 3; export const S = 'a' + 'b'",
+    'conf.json': JSON.stringify({ nested: { x: 7, extra: false, items: [{ a: 0 }, { a: 8, b: 9 }, { b: 2 }] }, secret: 77 })
+  })
+  expect(status, log).toBe(0)
+  const { options, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  expect(wxml).toContain('{{conf.nested.x}}')
+  expect(wxml).toContain('{{dynamic[key]}}')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData).toMatchObject({ T: 'tpl', N: 9, S: 'ab' })
+  expect(instance.viewData.conf).toEqual({ nested: { x: 7, items: [null, { a: 8 }, null] } })
+  expect(instance.viewData.parent).toEqual({
+    nested: { x: 7, extra: false, items: [{ a: 0 }, { a: 8, b: 9 }, { b: 2 }] }
+  })
+  expect(instance.viewData.whole).toEqual({ ...instance.viewData.parent, secret: 77 })
+  expect(instance.viewData.dynamic).toEqual(instance.viewData.whole)
 })
 
 it.each([
@@ -276,7 +313,7 @@ function mutate() {
   expect(log).toContain('pages/index.vue:7: 不能修改模板读取的导入值 O，否则视图快照不会更新')
 })
 
-it.each(['() => 1', 'new Date(0)', '{ nested: () => 1 }'])('diagnoses a template import of an unmappable export %s', async initializer => {
+it.each(['() => 1', 'new Date(0)', '{ nested: () => 1 }', '1 / 0', '`value ${Math.random()}`'])('diagnoses a template import of an unmappable export %s', async initializer => {
   const { status, log } = await build({
     'pages/index.vue': `<template>
   <view>{{ value }}</view>
@@ -303,6 +340,58 @@ function pick(event, n) {}
   })
   expect(status, log).toBe(1)
   expect(log).toContain('pages/index.vue:2: 原生模板无法在此处读取导入值 K')
+})
+
+it('links plain exports alongside a statically expanded composable without Vue in the independent package', async () => {
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': `<template><button @tap="inc">{{ out }}</button></template>
+<script setup>
+import { computed } from 'vue'
+import { useCounter, format } from '../../../utils/mixed'
+const { count, inc } = useCounter()
+const out = computed(() => format(count.value))
+</script>`,
+    'utils/mixed.ts': `import { ref } from 'vue'
+import { prefix } from './prefix'
+export function useCounter() {
+  const count = ref(0)
+  function inc() { count.value++ }
+  return { count, inc }
+}
+export function format(n: number) { return prefix + n }`,
+    'utils/prefix.ts': "export const prefix = 'count='"
+  })
+  expect(status, log).toBe(0)
+  const pkg = join(output, independent.root)
+  const { options, wxml } = await loadWeChatRegistration(pkg, 'pages/entry', 'Page')
+  const instance = createWeChatInstance(options)
+  runWeChatLifecycle(instance, 'onLoad')
+  await flushWeChatWatchers()
+  expect(instance.viewData.out).toBe('count=0')
+  dispatchWeChatEvent(instance, wxml, 'button', 'tap')
+  await flushWeChatWatchers()
+  expect(instance.viewData.out).toBe('count=1')
+  expect(await readdir(output)).not.toContain('__fmp_setup')
+  for (const name of await readdir(join(pkg, '__fmp_setup'))) {
+    const js = await readFile(join(pkg, '__fmp_setup', name), 'utf8')
+    expect(js).not.toMatch(/\brequire\(["'](?:vue|@vue\/)/)
+    expect(js).not.toContain('function useCounter')
+  }
+})
+
+it('diagnoses Vue dependencies retained by a mixed module after excluding its composables', async () => {
+  const { status, log } = await build({
+    'pages/index.vue': `<template><view>{{ out }}</view></template>
+<script setup>
+import { format } from '../utils/mixed'
+const out = format()
+</script>`,
+    'utils/mixed.ts': `import { ref } from 'vue'
+export function useCounter() { return { count: ref(0) } }
+export function format() { return String(ref(1).value) }`
+  })
+  expect(status, log).toBe(1)
+  expect(log).toMatch(/pages\/index\.vue:3: .*同时导出 composable 和工具.*utils\/mixed\.ts:1.*移到不依赖 Vue 的独立模块/)
 })
 
 it('diagnoses a setup utility importing Vue at the dependency line', async () => {
@@ -363,6 +452,14 @@ it('deduplicates identical declarations across both keys', async () => {
   const { output, status, log } = await build({
     'feature/offline/pages/entry.vue': '<template><view>Offline</view></template>'
   }, { subpackages: [independent], subPackages: [{ ...independent, root: './feature/offline/' }] })
+  expect(status, log).toBe(0)
+  expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).subpackages).toEqual([independent])
+})
+
+it('deduplicates identical declarations in the same key', async () => {
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': '<template><view>Offline</view></template>'
+  }, { subpackages: [independent, { ...independent, root: './feature/offline/' }] })
   expect(status, log).toBe(0)
   expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).subpackages).toEqual([independent])
 })

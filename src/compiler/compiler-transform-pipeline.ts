@@ -6,7 +6,7 @@
  */
 
 import { mergeScriptTransformContext } from './compiler-context-utils.js'
-import { collectTemplateSetupImports } from './compiler-template-setup-imports.js'
+import { collectTemplateSetupImports, templateImportSnapshot } from './compiler-template-setup-imports.js'
 import {
   transformImportedStyleFiles,
   transformVueStyleBlocks,
@@ -38,10 +38,12 @@ export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
   filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport,
-  templateImports?: ReadonlyMap<string, number>
+  templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string, missing?: boolean) => void
 ): Promise<ScriptParseResult> {
   try {
-    const result = templateImports?.size
+    const result = trackSetupDependency
+      ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport, templateImports, trackSetupDependency)
+      : templateImports?.size
       ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport, templateImports)
       : skipSetupModuleImport
       ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport)
@@ -87,6 +89,7 @@ export interface CompilerTransformPipelineDependencies {
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
   setupModuleTarget?: { outputSource: string; output: string; skipImport: SkipSetupModuleImport; independentRoot?: string | undefined }
+  trackSetupDependency?: (file: string, missing?: boolean) => void
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
     dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
   configuredComponentTags?: ReadonlySet<string>
@@ -144,18 +147,20 @@ export async function parseAndTransformSfcSections(
   if (parseResult.script) {
     const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
-      options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport, templateImports)
+      options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport,
+      new Map(Array.from(templateImports, ([name, read]) => [name, read.line])), options.trackSetupDependency)
     if (scriptParseResult.composableSources) results.composableSources = scriptParseResult.composableSources
     if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
       const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
-      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start, independentRoot)
+      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start,
+        independentRoot, options.trackSetupDependency)
     }
     if (templateImports.size) {
       const linked = new Set(scriptParseResult.setupModuleImports?.bindings.filter(binding =>
         binding.templateLine !== undefined).map(binding => binding.local))
       const initializers = scriptParseResult.setupInitializers ??= new Map()
-      for (const [name, line] of templateImports) {
+      for (const [name, { line, paths }] of templateImports) {
         if (!results.setupModule || !linked.has(name)) {
           throw new NativeFunctionCodegenError(line,
             `原生模板无法链接导入值 ${name}；请在 <script setup> 中声明本地数据，再在模板中读取`, context.filename)
@@ -164,7 +169,7 @@ export async function parseAndTransformSfcSections(
           throw new NativeFunctionCodegenError(line, `原生模板不能用 ${name} 作为数据键；请给导入值换一个别名`, context.filename)
         }
         const value = `${results.setupModule.identifier}[${JSON.stringify(name)}]`
-        initializers.set(name, { kind: 'deferred', expression: `JSON.parse(JSON.stringify(${value}))` })
+        initializers.set(name, { kind: 'deferred', expression: templateImportSnapshot(value, paths) })
       }
     }
     declarations = collectSfcWxs(parseResult, scriptParseResult)

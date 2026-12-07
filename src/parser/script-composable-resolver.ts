@@ -33,7 +33,7 @@ export interface ResolvedExternalComposable {
 /**
  * 解析相对路径的本地 composable 模块文件路径。
  */
-export function resolveLocalComposableFile(importerFilename: string, source: string): string | null {
+export function resolveLocalComposableFile(importerFilename: string, source: string, trackDependency?: (file: string, missing?: boolean) => void): string | null {
   if (!source.startsWith('.')) return null
   const basePath = resolve(dirname(importerFilename), source)
   const ext = extname(basePath)
@@ -52,7 +52,10 @@ export function resolveLocalComposableFile(importerFilename: string, source: str
         resolve(basePath, 'index.js')
       ]
 
-  return candidates.find(candidate => existsSync(candidate)) ?? null
+  const found = candidates.find(candidate => existsSync(candidate))
+  if (found) trackDependency?.(found)
+  else if (trackDependency) for (const candidate of candidates) trackDependency(candidate, true)
+  return found ?? null
 }
 
 /**
@@ -62,9 +65,10 @@ export function loadExternalComposable(
   importerFilename: string,
   source: string,
   exportName: string | 'default',
-  inputRoot: string
+  inputRoot: string,
+  trackDependency?: (file: string, missing?: boolean) => void
 ): ResolvedExternalComposable | null {
-  const sourceFile = resolveLocalComposableFile(importerFilename, source)
+  const sourceFile = resolveLocalComposableFile(importerFilename, source, trackDependency)
   if (!sourceFile) return null
 
   const ast = parseScript(readFileSync(sourceFile, 'utf8'))
