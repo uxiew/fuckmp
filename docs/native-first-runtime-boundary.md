@@ -47,7 +47,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 | `defineProps` | 内联类型、本地 interface/type alias、相对 import type 到 `Component.properties`；`props.xxx` 模板 / computed / setup 方法访问静态改写为原生 property 访问 | 不注入 component runtime |
 | `withDefaults(defineProps())` | `Component.properties.value` | 不注入 component runtime |
 | 响应式 props 解构 | `Component.properties.value` + 模板别名 / computed getter / 生命周期回调 / setup 方法访问静态还原 | 不注入 props runtime |
-| `defineModel` | `Component.properties` + `update:*` 事件；tuple 解构配合原生 input 修饰符 handler | 不注入 v-model runtime |
+| `defineModel` | `Component.properties` + `update:*` 事件；tuple 解构读取模型修饰符；内联同步 `get` / `set` 编译为可写计算属性和原生事件转换 | 复用计算属性薄桥，不注入 v-model runtime |
 | `defineEmits` | 运行时声明 / TypeScript call signature / named tuple / 本地类型 / 相对 import type 事件名提取 + `this.triggerEvent` | 不注入 event runtime |
 | 本地静态 composable（同 SFC + 跨文件相对路径） | 展开为原生状态、方法、静态 watcher 和支持的生命周期；模块级状态可跨实例共享 | 复用响应式薄桥，通过 `setData` 同步仍存活的实例 |
 | 响应式工具 API（`shallowRef`/`triggerRef`/`toRef`/`toRefs`/`readonly`/`shallowReadonly`/`unref`/`toValue`/`isRef`/`markRaw`/`toRaw`/`nextTick`） | 浅 ref 整体替换或手动刷新；深浅只读写入警告；原始对象、ref 工具和 `wx.nextTick`（含 Promise 回退） | 复用原生薄桥，不加载 Vue 运行时 |
@@ -151,11 +151,13 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 验证测试：`tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts`。
 
-### 其余不支持的 Composition API
+### 其它响应式工具与 Composition API 边界
 
 顶层 `shallowReactive` 初始化只代理第一层；内层原地修改不会主动发布到视图。`effectScope` 不生成运行时作用域，调用时报构建错误；可以使用顶层 `watch` / `watchEffect` 及其停止函数。
 
-`customRef`、`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。其中 `customRef` 的自定义依赖追踪与触发不能通过静态依赖快照等价实现。
+顶层 `const name = customRef(factory)` 每实例执行一次工厂；`track()` 供原生监听器记录依赖，`trigger()` 通过 `setData` 发布当前值。其它调用形态在构建时报错。
+
+`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`。
 

@@ -100,6 +100,7 @@ export interface VariableInfo {
   computedSetter?: string
   computedWarning?: string
   shallowRef?: true
+  customRef?: true
   shallowReactive?: true
   sharedKey?: string
   type: 'const' | 'let' | 'var'
@@ -145,13 +146,23 @@ export class ScriptParser {
 
       // 解析为 AST
       const ast = parseScript(content)
+      const rejectTopLevelAwait = (path: NodePath) => {
+        if (!path.getFunctionParent()) {
+          throw new NativeFunctionCodegenError(path.node.loc?.start.line,
+            '原生初始化不支持顶层 await；请先声明 ref，再在异步 onLoad（页面）或 onMounted（组件）中更新', filename)
+        }
+      }
+      traverseAST(ast, {
+        AwaitExpression: rejectTopLevelAwait,
+        ForOfStatement(path) { if (path.node.await) rejectTopLevelAwait(path) }
+      })
       const wxsDeclarations = extractWxsImports(ast, filename)
       const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot, trackSetupDependency)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
-        ...lowerCompositionApiHelpers(ast, shallowRefs, attrs.supported)]
+        ...lowerCompositionApiHelpers(ast, shallowRefs, filename, attrs.supported)]
       compositionWarnings.push(...omitNestedWatchers(ast))
       const writableSetup = new Set<string>()
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup, this.validateEmitPayloads))

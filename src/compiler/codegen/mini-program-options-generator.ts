@@ -207,6 +207,7 @@ type SetupVariable = {
   name: string
   type: ReactiveVariableInfo['type'] | 'data' | 'writableData' | 'templateRef'
   shallowRef?: true
+  customRef?: true
   shallowReactive?: true
   sharedKey?: string
   initialValue?: unknown
@@ -240,6 +241,7 @@ function serializeSetupVariables(context: SetupContext, template?: TemplateTrans
         name,
         type: variable?.type ?? (initializer.writable ? 'writableData' : 'data'),
         ...(variable?.shallowRef && { shallowRef: true }),
+        ...(variable?.customRef && { customRef: true }),
         ...(variable?.shallowReactive && { shallowReactive: true }),
         initialize: new ExecutableOptionValue(`function() { return (${initializer.expression}); }`)
       })

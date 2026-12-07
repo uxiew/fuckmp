@@ -7,6 +7,7 @@ import type { IndexedModelSegment } from './vue-template-model-path.js'
  */
 import { getSimpleVueExpression, type VueExpressionSource, type VueTemplateExpression, type VueTemplateFor, type VueTemplateInterpolation, type VueTemplateText } from '@/parser/vue-template-ast.js'
 import { isMiniprogramNativeComponentTag } from '@/parser/template-parser-utils.js'
+import { modelModifiersProperty } from '@/parser/script-macro-utils.js'
 import { logger, recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { EVENT_MAP, TAG_MAP } from './template-constants.js'
 import type { NativeModelHandler, TemplateTransformResult } from './template-transformer.js'
@@ -237,6 +238,7 @@ function getVueTemplateEventBindingPrefix(modifiers: readonly string[]): string 
 export function transformVueTemplateVModel(
   expression: string,
   result: TemplateTransformResult,
+  context: TransformContext,
   modifiers: string[] = [],
   elementType?: string,
   modelArg?: string,
@@ -291,7 +293,20 @@ export function transformVueTemplateVModel(
   }
   handlers.set(inputHandler, binding)
   const indexAttrs = indexed?.indices.map((alias, i) => `data-fmp-model-i${i}="{{${alias}}}"`) ?? []
-  if (custom) return [...transformVueTemplateComponentVModel(expression, result, modelArg, inputHandler), ...indexAttrs]
+  if (custom) {
+    const model = modelArg?.replace(/-([\w])/g, (_, next: string) => next.toUpperCase())
+    const attrs = transformVueTemplateComponentVModel(expression, result, model, inputHandler)
+    if (modifiers.length) {
+      let key = '_fmpModelModifiers'
+      for (let suffix = 2; Object.hasOwn(context.data, key) || Object.hasOwn(context.props, key) ||
+        context.reactiveVariables?.has(key) || context.setupInitializers?.has(key); suffix++) {
+        key = `_fmpModelModifiers_${suffix}`
+      }
+      context.data[key] = Object.fromEntries(modifiers.map(name => [name, true]))
+      attrs.push(`${toKebabCase(modelModifiersProperty(model || 'modelValue'))}="{{${key}}}"`)
+    }
+    return [...attrs, ...indexAttrs]
+  }
   result.eventHandlers.set(inputHandler, inputHandler)
 
   if (trimState) {

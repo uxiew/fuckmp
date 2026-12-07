@@ -85,7 +85,7 @@ export function extractNativeWatchers(ast: t.File, filename: string): NativeWatc
       const { id, init } = path.node
       if (!t.isIdentifier(id) || !t.isCallExpression(init)) return
       const api = getVueCallName(init, path.scope)
-      if (api === 'ref' || api === 'computed') {
+      if (api === 'ref' || api === 'customRef' || api === 'computed') {
         refLikeNames.add(id.name)
       } else if (api === 'reactive') {
         reactiveNames.add(id.name)

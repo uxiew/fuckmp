@@ -11,6 +11,7 @@ import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { getSetupFunctionPath, getVueCallName, getVueImportName, isInjectRefDefault, isSetupCall, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
+import { NativeFunctionCodegenError } from './native-function-codegen.js'
 
 export interface CompositionApiWarning {
   api: string
@@ -19,7 +20,6 @@ export interface CompositionApiWarning {
 }
 
 const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
-  customRef: 'customRef 依赖 Vue track/trigger 运行时调度，原生目标不支持，已降级忽略',
   getCurrentScope: 'getCurrentScope 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   onScopeDispose: 'onScopeDispose 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   getCurrentInstance: 'getCurrentInstance 依赖 Vue 运行时组件实例，原生小程序无等价实例对象，已降级忽略',
@@ -33,7 +33,8 @@ const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
   onServerPrefetch: 'onServerPrefetch 仅适用于 SSR 环境，原生小程序目标不支持，已降级忽略'
 }
 
-export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.CallExpression>, staticAttrs?: WeakSet<t.CallExpression>): CompositionApiWarning[] {
+export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.CallExpression>, filename: string,
+  staticAttrs?: WeakSet<t.CallExpression>): CompositionApiWarning[] {
   const warnings = lowerInjectFactoryApis(ast)
 
   // 第一步：展开 const { a, b } = toRefs(source) 为独立的 toRef 声明
@@ -102,6 +103,11 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
       const apiName = getVueCallName(path.node, path.scope)
       if (!apiName) return
       const [arg] = path.node.arguments
+      if (apiName === 'customRef' && (!isSetupCall(path) || !path.parentPath.isVariableDeclarator() ||
+        !t.isIdentifier(path.parentPath.node.id) || path.node.arguments.length !== 1 || !t.isExpression(arg))) {
+        throw new NativeFunctionCodegenError(path.node.loc?.start.line,
+          '原生 customRef 需要在 setup 顶层声明：const name = customRef(factory)', filename)
+      }
       if (apiName === 'isReadonly' && path.node.arguments.length === 1 && t.isIdentifier(arg)) {
         const injected = path.scope.getBinding(arg.name)?.path
         if (injected?.isVariableDeclarator() && isSetupDeclaration(injected.parentPath) &&
@@ -434,7 +440,7 @@ function collectBindingKinds(
       const binding = path.scope.getBinding(id.name)
       if (!binding || !apiName) return
 
-      if (apiName === 'ref' || apiName === 'shallowRef' || apiName === 'computed' || apiName === 'useTemplateRef') {
+      if (apiName === 'ref' || apiName === 'shallowRef' || apiName === 'customRef' || apiName === 'computed' || apiName === 'useTemplateRef') {
         refBindings.add(binding)
       } else if (apiName === 'reactive') {
         reactiveBindings.add(binding)

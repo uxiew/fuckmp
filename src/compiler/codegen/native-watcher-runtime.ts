@@ -39,16 +39,18 @@ const nativeWatcherMethods = {
   },
   _readWatcher(entry) {
     var previousReads = nativeWatcherReads;
-    var reads = { raw: false, targets: new Map() };
+    var reads = { raw: false, targets: new Map(), custom: new Set() };
     nativeWatcherReads = reads;
     try {
       var val = entry.getter.call(this);
       var shapeVersions = entry.deep > 0 ? new Map() : undefined;
       var key = this._watcherKey(val, entry, shapeVersions);
-      if (reads.raw && this.properties) {
+      const tracked = reads.raw || reads.readCustom;
+      if (tracked && this.properties) {
         for (const prop of entry.observedProps) nativeWatcherRead(this.properties, prop, this.properties[prop]);
       }
-      entry.rawReads = reads.raw ? reads.targets : undefined;
+      entry.rawReads = tracked ? reads.targets : undefined;
+      entry.customReads = reads.custom;
       return { val, key, shapeVersions };
     } finally {
       nativeWatcherReads = previousReads;
@@ -154,6 +156,8 @@ const nativeWatcherMethods = {
           var triggerVersions = this._watcherTriggerVersions(entry);
           var triggered = triggerVersions.some((version, i) => version !== entry.triggerVersions[i]);
           if (!entry.pendingInitial && !triggered && !this._watcherRawDepsChanged(entry)) continue;
+          var customTriggered = entry.kind === 'watchEffect' && [...entry.customReads].some(dep =>
+            dep.version !== entry.rawReads?.get(dep)?.get('version'));
           var { val: nextVal, key: nextKey, shapeVersions } = this._readWatcher(entry);
           var shapeChanged = false;
           if (shapeVersions) {
@@ -165,7 +169,7 @@ const nativeWatcherMethods = {
             }
             entry.shapeVersions = shapeVersions;
           }
-          if (entry.pendingInitial || shapeChanged || triggered ||
+          if (entry.pendingInitial || shapeChanged || triggered || customTriggered ||
               this._watcherChanged(entry, nextVal, nextKey)) {
             entry.pendingInitial = false;
             this._flushWatcherCleanups(entry);

@@ -498,8 +498,8 @@ export function transformVueTemplateDirective(
       if (!write && !custom && !textInput && !nativeChangeModelTags.has(tagName ?? '')) {
         return warnModel(result, directive, `不支持标签 <${tagName}>`)
       }
-      if ((!custom && arg) || modifiers.some(modifier => !['trim', 'number'].includes(modifier) &&
-        !(textInput && modifier === 'lazy'))) {
+      if ((!custom && arg) || modifiers.some(modifier => custom ? !/^[\w-]+$/.test(modifier) :
+        !['trim', 'number'].includes(modifier) && !(textInput && modifier === 'lazy'))) {
         warnModel(result, directive, '不支持此参数或修饰符')
         return exp && exp !== 'null' && !arg ? (write ? renderUiModelValue(exp, write) : renderVueTemplateModelValue(exp, tagName)) : null
       }
@@ -508,12 +508,12 @@ export function transformVueTemplateDirective(
       const rawRoot = raw.trim().match(/^[a-zA-Z_$][\w$]*/)?.[0]
       const target = rawRoot && !isLoopAlias(rawRoot, loops) ? resolveModelTarget(exp, context) : undefined
       const indexed = resolveIndexedModel(exp, loops, context)
-      if (indexed) return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, indexed.target, indexed, write)
+      if (indexed) return transformVueTemplateVModel(exp, result, context, modifiers, tagName, arg, indexed.target, indexed, write)
       if (!target) {
         warnModel(result, directive, '目标不是可写的原生数据路径')
         return exp && exp !== 'null' ? (write ? renderUiModelValue(exp, write) : renderVueTemplateModelValue(exp, tagName, arg)) : null
       }
-      return transformVueTemplateVModel(exp, result, modifiers, tagName, arg, target, undefined, write)
+      return transformVueTemplateVModel(exp, result, context, modifiers, tagName, arg, target, undefined, write)
     }
 
     case 'html':
