@@ -79,6 +79,12 @@ it('updates WXS in watch mode and recompiles only direct, transitive and inline 
       expect(compiled()).toEqual(expected)
       expect(compileSuccess).toHaveBeenCalledWith('WXS 引用方重新编译完成: ' + join(root, dependency))
     })
+
+    const unrelated = join(root, 'pages/unrelated.vue')
+    watcher.emit('all', 'change', join(root, dependency))
+    watcher.emit('all', 'change', unrelated)
+    await vi.waitFor(() => expect(compileSuccess).toHaveBeenCalledWith('文件重新编译完成: ' + unrelated))
+    expect(compiled()).toEqual([...expected, '编译文件: ' + unrelated].sort())
   } finally {
     await watcher?.close()
     compileInfo.mockRestore()

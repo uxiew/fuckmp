@@ -138,7 +138,7 @@ export class ScriptParser {
    */
   async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false,
     skipSetupModuleImport: SkipSetupModuleImport = () => false,
-    templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string) => void): Promise<ScriptParseResult> {
+    templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string, missing?: boolean) => void): Promise<ScriptParseResult> {
     try {
       logger.debug(`解析脚本: ${filename}`)
 

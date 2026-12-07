@@ -38,11 +38,34 @@ it.each([
     setup: "import { message } from '../data.json'; let text = ''; function tap() { text = message }",
     broken: '{"other":"recovered"}',
     fixed: '{"message":"recovered"}'
+  },
+  {
+    file: 'utils/new/helper.ts',
+    setup: "import { value } from '../utils/new/helper'; let text = ''; function tap() { text = value() }",
+    fixed: "export function value() { return 'recovered' }"
+  },
+  {
+    file: 'composables/useText.ts',
+    setup: "import { useText } from '../composables/useText.js'; const { text, tap } = useText()",
+    fixed: "import { ref } from 'vue'; export function useText() { const text = ref(''); function tap() { text.value = 'recovered' } return { text, tap } }"
+  },
+  {
+    file: 'utils/nested/index.ts',
+    setup: "import { value } from '../utils/helper'; let text = ''; function tap() { text = value() }",
+    dependencies: { 'utils/helper.ts': "export { value } from './nested'" },
+    fixed: "export function value() { return 'recovered' }"
+  },
+  {
+    file: 'data/missing.json',
+    setup: "import { message } from '../data/missing.json'; let text = ''; function tap() { text = message }",
+    fixed: '{"message":"recovered"}'
   }
-])('dev recovers a startup failure after editing only $file', async ({ file, setup, broken, fixed }) => {
+])('dev recovers a startup failure after editing only $file', async ({ file, setup, broken, fixed, dependencies }) => {
   await writeSources({
     'pages/index.vue': `<template><button @tap="tap">{{ text }}</button></template><script setup>${setup}</script>`,
-    [file]: broken
+    'pages/unrelated.vue': '<template><view>Unrelated</view></template>',
+    ...dependencies,
+    ...(broken === undefined ? {} : { [file]: broken })
   })
   const dev = spawn(process.execPath, [cli, 'dev', '--app-id', 'touristappid'], { cwd: root })
   const closed = once(dev, 'close')
@@ -51,7 +74,9 @@ it.each([
   dev.stderr.on('data', data => { logs += data })
   try {
     await vi.waitFor(() => expect(logs).toMatch(/新文件编译失败:[^\n]*pages\/index\.vue/), { timeout: 5_000 })
-    await writeFile(join(root, 'src', file), fixed)
+    await vi.waitFor(() => expect(logs).toMatch(/新文件编译完成:[^\n]*pages\/unrelated\.vue/), { timeout: 5_000 })
+    const initialLogs = logs.length
+    await writeSources({ [file]: fixed })
     await vi.waitFor(() => expect(logs).toContain('setup 模块引用方重新编译完成:'), { timeout: 5_000 })
     const output = join(root, 'dist')
     const { options, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page')
@@ -61,22 +86,24 @@ it.each([
     await flushWeChatWatchers()
     expect(instance.viewData.text).toBe('recovered')
     expect(wxml).toMatch(/\{\{\s*text\s*\}\}/)
-    expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).pages).toEqual(['pages/index'])
+    expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).pages.sort()).toEqual(['pages/index', 'pages/unrelated'])
+    expect(logs.slice(initialLogs)).not.toContain('pages/unrelated.vue')
   } finally {
     dev.kill()
     await closed
   }
 }, 15_000)
 
-it.each(['build', 'dev'])('%s shows the subpackage conflict in its final error and exits 1', async command => {
+it.each([
+  ['build', 'subpackages', 'subPackages'], ['dev', 'subpackages', 'subPackages'],
+  ['build', 'subpackages', 'subpackages'], ['dev', 'subPackages', 'subPackages']
+] as const)('%s rejects conflicting subpackage roots (%s / %s) before compiling pages', async (command, first, second) => {
+  const primary = { root: 'feature/offline', pages: ['pages/entry'], independent: true }
+  const conflict = { root: './feature/offline/', pages: ['pages/other'], independent: false }
+  const app = first === second ? { [first]: [primary, conflict] } : { [first]: [primary], [second]: [conflict] }
   await writeSources({
     'pages/index.vue': '<template><view>Home</view></template>',
-    'vue3mp.config.json': JSON.stringify({
-      app: {
-        subpackages: [{ root: 'feature/offline', pages: ['pages/entry'], independent: true }],
-        subPackages: [{ root: './feature/offline/', pages: ['pages/other'], independent: false }]
-      }
-    })
+    'vue3mp.config.json': JSON.stringify({ app })
   })
   const result = spawnSync(process.execPath, [cli, command, '--app-id', 'touristappid'], {
     cwd: root, encoding: 'utf8', timeout: 5_000
@@ -84,7 +111,9 @@ it.each(['build', 'dev'])('%s shows the subpackage conflict in its final error a
   expect(result.error).toBeUndefined()
   expect(result.status).toBe(1)
   const finalError = result.stderr.trim().split('\n').filter(line => line.includes('[ERROR]')).at(-1)
-  expect(finalError).toContain('分包 root "feature/offline" 在 subpackages 和 subPackages 中的配置冲突')
+  const location = first === second ? first : `${first} 和 ${second}`
+  expect(finalError).toContain(`分包 root "feature/offline" 在 ${location} 中的配置冲突`)
   expect(finalError).toContain('pages')
   expect(finalError).toContain('independent')
+  expect(result.stdout + result.stderr).not.toMatch(/(?:文件编译失败|编译文件):[^\n]*pages\/index\.vue/)
 })

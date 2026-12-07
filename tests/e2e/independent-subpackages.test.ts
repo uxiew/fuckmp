@@ -456,6 +456,14 @@ it('deduplicates identical declarations across both keys', async () => {
   expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).subpackages).toEqual([independent])
 })
 
+it('deduplicates identical declarations in the same key', async () => {
+  const { output, status, log } = await build({
+    'feature/offline/pages/entry.vue': '<template><view>Offline</view></template>'
+  }, { subpackages: [independent, { ...independent, root: './feature/offline/' }] })
+  expect(status, log).toBe(0)
+  expect(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).subpackages).toEqual([independent])
+})
+
 it('diagnoses an independent page using a native component outside its package at the tag', async () => {
   const { status, log } = await build({
     'feature/offline/pages/entry.vue': `<template>

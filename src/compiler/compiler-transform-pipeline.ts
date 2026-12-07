@@ -38,7 +38,7 @@ export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
   filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport,
-  templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string) => void
+  templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string, missing?: boolean) => void
 ): Promise<ScriptParseResult> {
   try {
     const result = trackSetupDependency
@@ -89,7 +89,7 @@ export interface CompilerTransformPipelineDependencies {
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
   setupModuleTarget?: { outputSource: string; output: string; skipImport: SkipSetupModuleImport; independentRoot?: string | undefined }
-  trackSetupDependency?: (file: string) => void
+  trackSetupDependency?: (file: string, missing?: boolean) => void
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
     dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
   configuredComponentTags?: ReadonlySet<string>

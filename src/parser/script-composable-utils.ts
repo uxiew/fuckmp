@@ -29,7 +29,7 @@ export class ComposableCodegenError extends NativeFunctionCodegenError {
 }
 
 export function lowerLocalComposables(ast: t.File, filename: string, isPage: boolean, inputRoot: string,
-  trackDependency?: (file: string) => void): string[] {
+  trackDependency?: (file: string, missing?: boolean) => void): string[] {
   const sources = new Set<string>()
   traverseAST(ast, {
     Program(program) {
@@ -143,7 +143,7 @@ function resolveComposableTarget(
   program: NodePath<t.Program>,
   filename: string,
   inputRoot: string,
-  trackDependency?: (file: string) => void
+  trackDependency?: (file: string, missing?: boolean) => void
 ): ComposableTarget | null {
   const binding = program.scope.getBinding(calleeName)
   const bindingPath = binding?.path

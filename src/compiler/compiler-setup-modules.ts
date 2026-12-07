@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { dirname, extname, resolve } from 'node:path'
 import { build, type BuildFailure, type Plugin } from 'esbuild'
 import { writeFile } from '@/utils/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
@@ -11,11 +12,12 @@ import { isVueSetupDependency, separateMixedSetupExports } from './compiler-mixe
 
 const moduleDirectory = '__fmp_setup'
 const resolving = Symbol('resolve setup module')
+const setupExtensions = ['.tsx', '.ts', '.jsx', '.js', '.css', '.json']
 const moduleName = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 24) + '.js'
 
 export async function emitSetupModules(
   { bindings, identifier }: SetupModuleImports, importer: string, destination: string, output: string, scriptStart: number,
-  independentRoot?: string, trackDependency?: (file: string) => void
+  independentRoot?: string, trackDependency?: (file: string, missing?: boolean) => void
 ): Promise<CompiledRuntimeRecord['setupModule']> {
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
@@ -40,11 +42,19 @@ export async function emitSetupModules(
         if (isVueSetupDependency(request)) {
           return { errors: [{ text: `原生 setup 工具模块不能依赖 Vue (${request})`, detail: '请将 Vue API 移到 <script setup> 或可静态展开的 composable' }] }
         }
+        const resolveDir = binding?.importer ? dirname(binding.importer) : args.resolveDir
         const resolved = await builder.resolve(request, {
           kind: args.kind, importer: binding?.importer ?? args.importer,
-          resolveDir: binding?.importer ? dirname(binding.importer) : args.resolveDir, pluginData: resolving
+          resolveDir, pluginData: resolving
         })
-        if (resolved.errors.length) return { errors: resolved.errors }
+        if (resolved.errors.length) {
+          if (trackDependency && /^\.\.?[/\\]/.test(request)) {
+            for (const candidate of unresolvedSetupCandidates(resolve(resolveDir, request))) {
+              if (!statSync(candidate, { throwIfNoEntry: false })?.isFile()) trackDependency(candidate, true)
+            }
+          }
+          return { errors: resolved.errors }
+        }
         if (/\.vue$/i.test(resolved.path)) {
           return { errors: [{ text: `setup 工具模块不能转出或加载 Vue 组件 (${request})`, detail: '请直接导入 .vue 组件，并从不含组件的模块导入工具函数' }] }
         }
@@ -95,7 +105,7 @@ export async function emitSetupModules(
     : imported === undefined ? `export * as ${local} from "${specifier}"`
       : `export { ${JSON.stringify(imported)} as ${local} } from "${specifier}"`).join('\n')
   const options = { bundle: true, write: false, format: 'cjs', platform: 'browser', logLevel: 'silent',
-    plugins: [linker] as Plugin[] } as const
+    resolveExtensions: setupExtensions, plugins: [linker] as Plugin[] } as const
   const entryFile = moduleName('entry:' + destination)
   let line = bindings[0]!.line
   try {
@@ -173,6 +183,13 @@ export async function emitSetupModules(
       return result
     }
   }
+}
+
+function unresolvedSetupCandidates(path: string): string[] {
+  const ext = extname(path)
+  const substitute = ext === '.js' || ext === '.jsx' ? ['.ts', '.tsx'] : ext === '.mjs' ? ['.mts'] : ext === '.cjs' ? ['.cts'] : []
+  return [path, resolve(path, 'package.json'), ...substitute.map(extension => path.slice(0, -ext.length) + extension),
+    ...setupExtensions.filter(extension => extension !== '.css').flatMap(extension => [path + extension, resolve(path, 'index' + extension)])]
 }
 
 async function readJsonModule(source: string): Promise<{ value: unknown; keys: string[] }> {

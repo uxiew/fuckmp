@@ -32,7 +32,7 @@ import { removeFileFromCompilationState, resetCompilationState } from './compile
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
 import { configuredSubpackages, getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
-import { recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
+import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
 import { RuntimeInjector } from './runtime-injector'
@@ -142,7 +142,7 @@ export class Vue3MiniprogramCompiler {
   private async compileSourceFile(
     filePath: string, warnings?: CompileResult['warnings'], outputSource = filePath, logNativeDiagnostic = false
   ): Promise<void> {
-    const setupDependencies = new Set<string>()
+    const setupConsumer = createSetupDependencyConsumer(filePath)
     try {
       logger.info(`编译文件: ${filePath}`)
 
@@ -170,7 +170,7 @@ export class Vue3MiniprogramCompiler {
       context.isPage = outputSource === filePath && (context.isPage || isConfiguredSubpackagePage(route, userConfig?.app))
 
       const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
-        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, setupDependencies, independentRoot))
+        this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, setupConsumer.track, independentRoot))
       pruneMissingImplicitComponents(results.template, context, input, this.userConfigManager.getConfig())
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
@@ -244,7 +244,7 @@ export class Vue3MiniprogramCompiler {
       this.failedSetupConsumers.delete(outputSource)
       logger.success(`文件编译完成: ${filePath}`)
     } catch (error) {
-      recordFailedSetupConsumer(this.failedSetupConsumers, outputSource, filePath, setupDependencies)
+      recordFailedSetupConsumer(this.failedSetupConsumers, outputSource, setupConsumer)
       if (logNativeDiagnostic || !(error instanceof NativeFunctionCodegenError)) {
         logger.error(`文件编译失败: ${filePath}`, error as Error)
       }
@@ -258,7 +258,7 @@ export class Vue3MiniprogramCompiler {
   async compile(): Promise<CompileResult> {
     const startTime = Date.now()
     const options = this.configManager.getOptions()
-
+    configuredSubpackages(this.userConfigManager.getAppConfig())
     logger.info('开始编译项目')
     logger.info(this.configManager.getSummary())
 
@@ -351,7 +351,7 @@ export class Vue3MiniprogramCompiler {
    * 解析和转换
    */
   private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined,
-    outputSource: string, wxsDependencies: Set<string>, setupDependencies: Set<string>, independentRoot?: string) {
+    outputSource: string, wxsDependencies: Set<string>, trackSetupDependency: (file: string, missing?: boolean) => void, independentRoot?: string) {
     const { input, output } = this.configManager.getOptions()
     const config = this.userConfigManager.getConfig()
     const key = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
@@ -370,7 +370,7 @@ export class Vue3MiniprogramCompiler {
       {
         inputRoot: input,
         setupModuleTarget: { outputSource, output, independentRoot, skipImport: (source, name) => Boolean(this.packageResolver.resolve(source, name, context.filename)) },
-        trackSetupDependency: file => setupDependencies.add(file),
+        trackSetupDependency,
         ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
         ...(config.app?.usingComponents && { globalComponentTags: new Set(Object.keys(config.app.usingComponents)) }),
         minify: this.configManager.getOptimization('minify'),
