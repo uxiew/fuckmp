@@ -38,10 +38,12 @@ export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
   filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport,
-  templateImports?: ReadonlyMap<string, number>
+  templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string) => void
 ): Promise<ScriptParseResult> {
   try {
-    const result = templateImports?.size
+    const result = trackSetupDependency
+      ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport, templateImports, trackSetupDependency)
+      : templateImports?.size
       ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport, templateImports)
       : skipSetupModuleImport
       ? await parser.parseScript(script.content, filename, inputRoot, isPage, skipSetupModuleImport)
@@ -87,6 +89,7 @@ export interface CompilerTransformPipelineDependencies {
 export type CompilerTransformPipelineOptions = CompilerStylePipelineOptions & {
   inputRoot?: string
   setupModuleTarget?: { outputSource: string; output: string; skipImport: SkipSetupModuleImport; independentRoot?: string | undefined }
+  trackSetupDependency?: (file: string) => void
   prepareComponents?: (script: ScriptParseResult, context: TransformContext, caller: ParseResult,
     dynamicCalls: (name: string) => VueTemplateElement[]) => Promise<void>
   configuredComponentTags?: ReadonlySet<string>
@@ -145,12 +148,13 @@ export async function parseAndTransformSfcSections(
     const script = dynamic.script === undefined ? parseResult.script : { ...parseResult.script, content: dynamic.script }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
       options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport,
-      new Map(Array.from(templateImports, ([name, read]) => [name, read.line])))
+      new Map(Array.from(templateImports, ([name, read]) => [name, read.line])), options.trackSetupDependency)
     if (scriptParseResult.composableSources) results.composableSources = scriptParseResult.composableSources
     if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
       const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
-      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start, independentRoot)
+      results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start,
+        independentRoot, options.trackSetupDependency)
     }
     if (templateImports.size) {
       const linked = new Set(scriptParseResult.setupModuleImports?.bindings.filter(binding =>

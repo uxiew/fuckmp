@@ -15,7 +15,7 @@ const moduleName = (id: string) => createHash('sha256').update(id).digest('hex')
 
 export async function emitSetupModules(
   { bindings, identifier }: SetupModuleImports, importer: string, destination: string, output: string, scriptStart: number,
-  independentRoot?: string
+  independentRoot?: string, trackDependency?: (file: string) => void
 ): Promise<CompiledRuntimeRecord['setupModule']> {
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
@@ -52,6 +52,7 @@ export async function emitSetupModules(
           !/\.(?:[cm]?[jt]s|jsx|tsx|json)$/.test(resolved.path)) {
           return { errors: [{ text: `不能生成原生 JavaScript 模块: ${request}` }] }
         }
+        trackDependency?.(resolved.path)
         if (resolved.path.endsWith('.json') && binding?.imported !== undefined && binding.imported !== 'default') {
           const { keys } = await readJsonExports(resolved.path)
           if (!keys.includes(binding.imported)) return { errors: [{

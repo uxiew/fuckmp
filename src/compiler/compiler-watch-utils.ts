@@ -7,6 +7,18 @@ import { resolve, sep } from 'node:path'
 import type { CompilerWxs } from './compiler-wxs.js'
 import type { AppRuntimeRecord } from './compiler-runtime-utils.js'
 
+export interface SetupDependencyConsumer {
+  file: string
+  dependencies: Set<string>
+}
+
+export function recordFailedSetupConsumer(consumers: Map<string, SetupDependencyConsumer>, outputSource: string,
+  file: string, dependencies: Set<string>): void {
+  if (!dependencies.size) return
+  consumers.get(outputSource)?.dependencies.forEach(dependency => dependencies.add(dependency))
+  consumers.set(outputSource, { file, dependencies })
+}
+
 /** 监听模式需要调用的编译器最小接口。 */
 export interface CompilerWatchHost {
   /** 编译单个 Vue 源文件。 */
@@ -16,6 +28,7 @@ export interface CompilerWatchHost {
   /** 移除源文件状态并清理对应生成产物。 */
   removeSourceFile(filePath: string): Promise<string[]>
   setupModuleRecords?(): AppRuntimeRecord[]
+  failedSetupConsumers?(): ReadonlyMap<string, SetupDependencyConsumer>
 }
 
 /** 编译器监听模式事件处理器集合。 */
@@ -110,16 +123,22 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
 
   function syncSetupModules() {
     const next = new Map<string, Map<string, string>>()
+    function register(outputSource: string, file: string, dependencies: Iterable<string>) {
+      for (const dependency of dependencies) {
+        const source = resolve(dependency)
+        let consumers = next.get(source)
+        if (!consumers) next.set(source, consumers = new Map())
+        consumers.set(outputSource, file)
+      }
+    }
     for (const { context, setupModule, composableDependencies } of host.setupModuleRecords?.() ?? []) {
       if (!context) continue
       const outputSource = setupModule?.outputSource ?? composableDependencies?.outputSource
       if (!outputSource) continue
-      for (const dependency of [...(setupModule?.dependencies ?? []), ...(composableDependencies?.sources ?? [])]) {
-        const source = resolve(dependency)
-        let consumers = next.get(source)
-        if (!consumers) next.set(source, consumers = new Map())
-        consumers.set(outputSource, context.filename)
-      }
+      register(outputSource, context.filename, [...(setupModule?.dependencies ?? []), ...(composableDependencies?.sources ?? [])])
+    }
+    for (const [outputSource, { file, dependencies }] of host.failedSetupConsumers?.() ?? []) {
+      register(outputSource, file, dependencies)
     }
     for (const source of next.keys()) if (!moduleConsumers.has(source)) modules.add(source)
     for (const source of moduleConsumers.keys()) if (!next.has(source)) void modules.unwatch(source)
@@ -133,8 +152,11 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   }))
   function enqueue(file: string, run: () => Promise<void>) {
     pending = pending.then(async () => {
-      await run()
-      syncSetupModules()
+      try {
+        await run()
+      } finally {
+        syncSetupModules()
+      }
     }).catch(error => logger.error(`监听文件变更处理失败: ${file}`, error as Error))
   }
   watcher.on('all', (event, file) => {
@@ -166,6 +188,7 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     })
   })
 
+  syncSetupModules()
   logger.info('监听模式已启动，等待文件变更...')
   return watcher
 }

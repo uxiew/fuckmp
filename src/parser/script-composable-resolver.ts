@@ -62,10 +62,12 @@ export function loadExternalComposable(
   importerFilename: string,
   source: string,
   exportName: string | 'default',
-  inputRoot: string
+  inputRoot: string,
+  trackDependency?: (file: string) => void
 ): ResolvedExternalComposable | null {
   const sourceFile = resolveLocalComposableFile(importerFilename, source)
   if (!sourceFile) return null
+  trackDependency?.(sourceFile)
 
   const ast = parseScript(readFileSync(sourceFile, 'utf8'))
   const vueAliases = collectImportAliases(ast, 'vue')

@@ -135,7 +135,7 @@ export function isConfiguredSubpackagePage(route: string, app: UserConfig['app']
   return configuredSubpackages(app).some(pkg => pkg.pages.some(page => route === pkg.root + '/' + page))
 }
 
-function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['subpackages']> {
+export function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['subpackages']> {
   const normalize = (pkg: NonNullable<AppConfig['subpackages']>[number]) => ({
     ...pkg, root: pkg.root.replace(/^(?:\.\/)+|\/+$/g, '')
   })
@@ -145,7 +145,10 @@ function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['s
     const existing = byRoot.get(pkg.root)
     if (!existing) return true
     if (!isDeepStrictEqual(existing, pkg)) {
-      throw new Error(`分包 root "${pkg.root}" 在 subpackages 和 subPackages 中的配置冲突`)
+      const fields = new Set([...Object.keys(existing), ...Object.keys(pkg)] as (keyof typeof pkg)[])
+      const conflicts = [...fields].filter(field =>
+        Object.hasOwn(existing, field) !== Object.hasOwn(pkg, field) || !isDeepStrictEqual(existing[field], pkg[field]))
+      throw new Error(`分包 root "${pkg.root}" 在 subpackages 和 subPackages 中的配置冲突：${conflicts.join(', ')}`)
     }
     return false
   })

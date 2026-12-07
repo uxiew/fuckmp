@@ -28,7 +28,8 @@ export class ComposableCodegenError extends NativeFunctionCodegenError {
   }
 }
 
-export function lowerLocalComposables(ast: t.File, filename: string, isPage: boolean, inputRoot: string): string[] {
+export function lowerLocalComposables(ast: t.File, filename: string, isPage: boolean, inputRoot: string,
+  trackDependency?: (file: string) => void): string[] {
   const sources = new Set<string>()
   traverseAST(ast, {
     Program(program) {
@@ -53,7 +54,7 @@ export function lowerLocalComposables(ast: t.File, filename: string, isPage: boo
         if (statement.isExpressionStatement() && t.isCallExpression(statement.node.expression)) {
           const call = statement.node.expression
           if (t.isIdentifier(call.callee) && /^use[A-Z]/.test(call.callee.name) && !getVueCallName(call, program.scope)) {
-            const target = resolveComposableTarget(call.callee.name, call, program, filename, inputRoot)
+            const target = resolveComposableTarget(call.callee.name, call, program, filename, inputRoot, trackDependency)
             if (target) {
               statement.replaceWithMultiple(expandComposable(target, null, call, program, filename, isPage, utilityImports))
               rememberCall(target, call)
@@ -77,7 +78,7 @@ export function lowerLocalComposables(ast: t.File, filename: string, isPage: boo
             continue
           }
 
-          const target = resolveComposableTarget(init.callee.name, init, program, filename, inputRoot)
+          const target = resolveComposableTarget(init.callee.name, init, program, filename, inputRoot, trackDependency)
           if (!target) {
             if (t.isObjectPattern(id) && program.scope.getBinding(init.callee.name)) {
               throw new ComposableCodegenError(filename, init, '只支持同 SFC 或相对路径本地模块导出的静态 composable，不支持第三方包或动态实现')
@@ -141,7 +142,8 @@ function resolveComposableTarget(
   call: t.CallExpression,
   program: NodePath<t.Program>,
   filename: string,
-  inputRoot: string
+  inputRoot: string,
+  trackDependency?: (file: string) => void
 ): ComposableTarget | null {
   const binding = program.scope.getBinding(calleeName)
   const bindingPath = binding?.path
@@ -172,7 +174,7 @@ function resolveComposableTarget(
         : bindingPath.node.imported.value
     let resolved: ResolvedExternalComposable | null
     try {
-      resolved = loadExternalComposable(filename, source, exportName, inputRoot)
+      resolved = loadExternalComposable(filename, source, exportName, inputRoot, trackDependency)
     } catch (error) {
       throw new ComposableCodegenError(filename, call, `无法读取或解析本地模块 ${source}`, error)
     }

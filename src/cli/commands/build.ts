@@ -105,7 +105,7 @@ async function handleBuildCommand(options: BuildOptions, command: Command): Prom
     }
 
   } catch (error) {
-    logger.error('构建失败', error as Error)
+    logger.error(`构建失败: ${error instanceof Error ? error.message : String(error)}`)
     process.exit(1)
   }
 }
