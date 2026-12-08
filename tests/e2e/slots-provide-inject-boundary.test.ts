@@ -133,7 +133,7 @@ provide('accent', 'emerald')
     expect(typeof childOptions.observers?.fmpInject).toBe('function')
   })
 
-  it('应该对动态 key 保持显式 provide/inject 降级记录', async () => {
+  it('应该对具名提供值的动态 key 保持显式 provide/inject 降级记录', async () => {
     const componentContent = `<template>
   <view>{{ theme }}</view>
 </template>
@@ -142,7 +142,8 @@ provide('accent', 'emerald')
 import { provide, inject } from 'vue'
 
 let THEME_KEY = Symbol('theme')
-provide(THEME_KEY, 'dark')
+const providedTheme = 'dark'
+provide(THEME_KEY, providedTheme)
 const theme = inject(THEME_KEY, 'light')
 </script>`
 

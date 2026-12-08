@@ -21,7 +21,7 @@ import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attr
 import { collectSetupInitializers } from './script-setup-initializers.js'
 import { lowerSetupModuleImports, type SetupModuleImports, type SkipSetupModuleImport } from './script-setup-modules.js'
 import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
-import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
+import { extractNativeProvideInject, hoistInlineProvides, unsupportedInlineProvide, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
 import { omitInjectedWatchSources, omitNestedWatchers } from './script-watcher-utils.js'
 import {
@@ -159,6 +159,7 @@ export class ScriptParser {
       })
       const wxsDeclarations = extractWxsImports(ast, filename)
       const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot, trackSetupDependency)
+      const inlineProvides = hoistInlineProvides(ast, filename)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename, isPage)
@@ -169,7 +170,7 @@ export class ScriptParser {
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup, this.validateEmitPayloads))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
-      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings, isPage)
+      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings, isPage, inlineProvides)
       const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
@@ -236,6 +237,14 @@ export class ScriptParser {
         }
       })
       if (setupStatements.length) result.setupStatements = setupStatements
+      for (const [name, line] of inlineProvides) {
+        const variable = result.variables.get(name)
+        const initializer = setupInitializers.get(name)
+        if (!variable?.isReactive || variable.computedWarning || initializer?.kind === 'unsupported') {
+          throw unsupportedInlineProvide(filename, line,
+            variable?.computedWarning ?? (initializer?.kind === 'unsupported' ? initializer.reason : undefined))
+        }
+      }
 
       logger.debug(`脚本解析完成: ${filename}`)
 

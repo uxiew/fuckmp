@@ -12,7 +12,8 @@ import {
   dispatchWeChatEvent,
   flushWeChatWatchers,
   loadWeChatRegistration,
-  runWeChatLifecycle
+  runWeChatLifecycle,
+  setWeChatProperties
 } from '../helpers/native-wechat.js'
 
 const cli = resolve('dist/cli/index.js')
@@ -160,6 +161,99 @@ provide('bound', bound)
     const later = createWeChatInstance(other.options)
     await runWeChatLifecycle(later, 'onLoad')
     for (const page of [first, second, later]) expect(page.data.state).toEqual({ count: 10, list: [1, 2] })
+  })
+
+  it.each(['App', 'Page', 'Component'] as const)('builds live inline provides from %s', async kind => {
+    const owner = kind === 'App' ? 'app' : kind === 'Page' ? 'pages/index' : 'components/Owner'
+    const consumer = kind === 'App' ? 'pages/index' : 'components/Child'
+    await writeSources({
+      'pages/index.vue': '<template><view /></template>',
+      [owner + '.vue']: `${kind === 'App' ? '' : '<template><Child /></template>'}
+<script setup>
+import { computed as derive, customRef, provide, reactive, readonly, ref, shallowRef } from 'vue'
+${kind === 'App' ? '' : "import Child from '../components/Child.vue'"}
+const b = ref(4)
+const _fmpProvide = ref(30)
+function bump() { b.value++; _fmpProvide.value++ }
+provide('c', derive(() => ({ n: b.value })))
+provide('ref', ref({ n: 1 }))
+provide('reactive', reactive({ n: 2 }))
+provide('shallow', shallowRef(3))
+provide('ro', readonly(ref(7)))
+provide('roReactive', readonly(reactive({ n: 8 })))
+provide('roComputed', readonly(derive(() => b.value)))
+provide('custom', customRef((track, trigger) => {
+  let value = 9
+  return { get() { track(); return value }, set(next) { value = next; trigger() } }
+}))
+provide('collision', _fmpProvide)
+provide('bump', bump)
+</script>`,
+      [consumer + '.vue']: `<template><button @tap="advance">{{ c.n }}</button></template>
+<script setup>
+import { computed, inject, isReadonly } from 'vue'
+const c = inject('c')
+const r = inject('ref')
+const state = inject('reactive')
+const shallow = inject('shallow')
+const ro = inject('ro')
+const roReactive = inject('roReactive')
+const roComputed = inject('roComputed')
+const custom = inject('custom')
+const collision = inject('collision')
+const bump = inject('bump')
+const marked = computed(() => isReadonly(ro) && isReadonly(roReactive) && isReadonly(roComputed))
+function advance() { bump(); r.n++; state.n++; if (!isReadonly(roReactive)) roReactive.n++ }
+</script>`
+    })
+    const built = runCliBuild()
+    const log = built.stdout + built.stderr
+    expect(built.status, log).toBe(0)
+    expect(log).not.toMatch(/provide\/inject 降级: provide/)
+    const output = join(root, 'dist')
+    const modules = new Map<string, { exports: unknown }>()
+    const ownerReg = await loadWeChatRegistration(output, owner, kind, modules)
+    const provider = kind === 'App' ? createNativeAppInstance(ownerReg.options) : createWeChatInstance(ownerReg.options)
+    await runWeChatLifecycle(provider, kind === 'App' ? 'onLaunch' : kind === 'Page' ? 'onLoad' : 'attached')
+    const registration = await loadWeChatRegistration(output, consumer, kind === 'App' ? 'Page' : 'Component', modules)
+    const props = kind === 'App' ? {} : { fmpInject: injectPacket(ownerReg.wxml, 'child', provider.viewData) }
+    const instance = createWeChatInstance(registration.options, props)
+    await runWeChatLifecycle(instance, kind === 'App' ? 'onLoad' : 'attached')
+    expect(instance.data).toMatchObject({
+      c: { n: 4 }, r: { n: 1 }, state: { n: 2 }, shallow: 3, ro: 7, roReactive: { n: 8 },
+      roComputed: 4, custom: 9, collision: 30, marked: true
+    })
+    dispatchWeChatEvent(instance, registration.wxml, 'button', 'tap')
+    await flushWeChatWatchers()
+    if (kind !== 'App') {
+      setWeChatProperties(instance, { fmpInject: injectPacket(ownerReg.wxml, 'child', provider.viewData) })
+      await flushWeChatWatchers()
+    }
+    expect(instance.data).toMatchObject({
+      c: { n: 5 }, r: { n: 2 }, state: { n: 3 }, ro: 7, roReactive: { n: 8 }, roComputed: 5, collision: 31
+    })
+  })
+
+  it.each([
+    "provide('x', Math.random())",
+    "provide('x', computed(Math.random))",
+    "provide('x', readonly(getValue()))",
+    "provide(key, ref(1))",
+    "provide(key, 'dark')",
+    "provide('x', { ...globalThis })"
+  ])('fails at the source line for unsupported inline calls: %s', async source => {
+    await writeSources({
+      'app.vue': `<script setup>
+import { computed, provide, readonly, ref } from 'vue'
+let key = 'x'
+${source}
+</script>`,
+      'pages/index.vue': '<template><view /></template>'
+    })
+    const result = runCliBuild()
+    const log = result.stdout + result.stderr
+    expect(result.status, log).toBe(1)
+    expect(log).toMatch(/app\.vue:4:.*无法生成内联 provide/)
   })
 
   it.each([
