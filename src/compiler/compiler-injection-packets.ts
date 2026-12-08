@@ -4,7 +4,8 @@ import { getOutputPath, logger, writeFile, type PathResolver } from '@/utils/ind
 import { kebabCase } from '@/generator/shared-generator-utils.js'
 import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
 import { enableInjectionPacket, injectProvidedAttrsToWxml } from '@/transformer/script-provide-inject-transformer.js'
-import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import type { AppRuntimeRecord, CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import { ReadonlyInjectWriteError } from './compiler-result-utils.js'
 
 export async function refreshInjectionPackets(
   pages: ReadonlyMap<string, CompiledRuntimeRecord>,
@@ -13,7 +14,8 @@ export async function refreshInjectionPackets(
   output: string,
   pathResolver: PathResolver,
   warnings?: CompileResult['warnings'],
-  singleFile?: string
+  singleFile?: string,
+  app?: AppRuntimeRecord
 ): Promise<boolean> {
   const records = [...pages, ...components]
   const hasProviders = records.some(([, record]) => record.context.providedValues)
@@ -21,7 +23,7 @@ export async function refreshInjectionPackets(
   const parents = new Map<string, Set<string>>()
   const needsPacket = new Set([...components].filter(([, record]) => record.context.injectedValues).map(([file]) => file))
   let needsSharedRuntime = Boolean(singleFile && records.some(([, { context }]) =>
-    Object.values(context.providedValues ?? {}).some(provide => provide.valueKind === 'function')
+    Object.values(context.providedValues ?? {}).some(provide => provide.valueKind === 'function' || provide.packetExpression)
   ))
   for (const [file, { context, renderedWxml, fallthroughWxml }] of records) {
     if (!renderedWxml) continue
@@ -43,6 +45,7 @@ export async function refreshInjectionPackets(
   for (const dependent of needsPacket) {
     for (const parent of parents.get(dependent) ?? []) needsPacket.add(parent)
   }
+  rejectReadonlyInjectWrites(records, components, children, app)
   const privateNeeds = collectPrivateInjectionNeeds(components, children, needsPacket)
   await Promise.all(records.map(async ([file, record]) => {
     const { context, renderedWxml } = record
@@ -87,6 +90,44 @@ export async function refreshInjectionPackets(
     record.injectionWxml = content
   }))
   return needsSharedRuntime
+}
+
+function rejectReadonlyInjectWrites(
+  records: Array<[string, CompiledRuntimeRecord]>,
+  components: ReadonlyMap<string, CompiledRuntimeRecord>,
+  children: ReadonlyMap<string, Map<string, string>>,
+  app?: AppRuntimeRecord
+) {
+  if (!records.some(([, { context }]) => context.injectedMemberWrites?.length)) return
+  const incoming = new Map<string, Array<{ file: string; record: CompiledRuntimeRecord; enclosing: ReadonlySet<string> }>>()
+  for (const [file, record] of records) {
+    const rendered = record.renderedWxml
+    if (!rendered) continue
+    for (const site of componentSites(record.fallthroughWxml ?? rendered.content, children.get(file), components)) {
+      const parents = incoming.get(site.target) ?? []
+      parents.push({ file, record, enclosing: site.enclosingProviders })
+      incoming.set(site.target, parents)
+    }
+  }
+  function readonlyAt(file: string, record: CompiledRuntimeRecord, key: string, depth: number, ancestors: Set<string>): boolean {
+    const blocks = (mark: 'r' | 's' | undefined) => mark === 'r' || mark === 's' && depth === 1
+    if (record.context.isPage) return !record.independentRoot && blocks(app?.context?.readonlyProvideKeys?.get(key))
+    if (ancestors.has(file)) return false
+    const parents = incoming.get(file)
+    const seen = new Set(ancestors).add(file)
+    return !!parents?.every(parent => {
+      if (parent.enclosing.has(key)) return false
+      const own = parent.record.context.readonlyProvideKeys
+      return own?.has(key) ? blocks(own.get(key)) : readonlyAt(parent.file, parent.record, key, depth, seen)
+    })
+  }
+  for (const [file, record] of records) {
+    for (const write of record.context.injectedMemberWrites ?? []) {
+      if (readonlyAt(file, record, write.packetKey, write.depth, new Set())) {
+        throw new ReadonlyInjectWriteError(record.context.filename, write.line, write.variable)
+      }
+    }
+  }
 }
 
 function collectPrivateInjectionNeeds(

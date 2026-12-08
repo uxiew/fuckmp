@@ -23,15 +23,21 @@ export function transformStyleUnits(css: string, pxToRpx = true): string {
 /**
  * 为 CSS 选择器添加 scoped 属性。
  */
-export function addScopedStyles(css: string, scopeId: string): string {
+export function addScopedStyles(css: string, scopeId: string, preserveKeyframes = false): string {
+  const scopeSelector = (selector: string) => selector.split(',')
+    .map(sel => addScopeToSelector(sel.trim(), scopeId)).join(', ')
+  if (preserveKeyframes) {
+    const root = postcss.parse(css)
+    root.walkRules(rule => {
+      const parent = rule.parent
+      if (parent?.type === 'atrule' && 'name' in parent && /^(?:-webkit-)?keyframes$/i.test(String(parent.name))) return
+      rule.selector = scopeSelector(rule.selector)
+    })
+    return root.toString()
+  }
   return css.replace(/([^{}]+){/g, (match, selector) => {
     if (/@font-face\s*$/i.test(selector)) return match
-    const scopedSelector = selector
-      .split(',')
-      .map((sel: string) => addScopeToSelector(sel.trim(), scopeId))
-      .join(', ')
-
-    return `${scopedSelector} {`
+    return `${scopeSelector(selector)} {`
   })
 }
 

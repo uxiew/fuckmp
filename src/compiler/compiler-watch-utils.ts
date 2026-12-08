@@ -205,7 +205,7 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     if (isWxs && event === 'add' && !ready) return
     enqueue(file, () => isWxs
       ? recompileWxsRevision(file)
-      : handlers[event](file))
+      : handlers[event](resolve(file)))
   })
   modules.on('all', (event, file) => {
     if (event !== 'add' && event !== 'change' && event !== 'unlink') return

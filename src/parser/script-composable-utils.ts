@@ -8,7 +8,7 @@ import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 import { composableImportOrigins } from './script-setup-modules.js'
 
-type ComposableKind = 'ref' | 'shallowRef' | 'reactive' | 'computed' | 'method' | 'watcher'
+type ComposableKind = 'ref' | 'shallowRef' | 'customRef' | 'reactive' | 'computed' | 'method' | 'watcher'
 
 interface ComposableTarget {
   fnNode: t.FunctionDeclaration
@@ -199,7 +199,7 @@ function getComposableVueCallKind(
   if (!t.isIdentifier(call.callee)) return null
   const name = getComposableVueApi(call, scope, external)
 
-  if (name === 'ref' || name === 'shallowRef') return name
+  if (name === 'ref' || name === 'shallowRef' || name === 'customRef') return name
   if (name === 'reactive') return 'reactive'
   if (name === 'computed') return 'computed'
   return null
@@ -273,9 +273,10 @@ function expandComposable(
       const kind = t.isCallExpression(init)
         ? getComposableVueCallKind(init, program.scope, target.external)
         : null
-      if (kind === 'ref' || kind === 'shallowRef' || kind === 'reactive' || kind === 'computed') {
+      if (kind) {
         if (!t.isCallExpression(init) || init.arguments.length !== 1 ||
-          (kind === 'computed' && !t.isArrowFunctionExpression(init.arguments[0]))) {
+          (kind === 'computed' && !t.isArrowFunctionExpression(init.arguments[0])) ||
+          (kind === 'customRef' && !t.isExpression(init.arguments[0]))) {
           return fail('响应式调用只接受一个初始值或无参 getter')
         }
         locals.set(id.name, kind)
@@ -438,7 +439,8 @@ function expandComposable(
               return
             }
             if (target.external?.moduleBindings.has(name) ||
-              !['Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'JSON', 'wx'].includes(name)) {
+              (name === 'console' ? !target.external && program.scope.hasBinding(name, { noGlobals: true }) :
+                !['Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'JSON', 'wx'].includes(name))) {
               fail(`不能捕获外部绑定：${name}`)
             }
             return
@@ -459,7 +461,8 @@ function expandComposable(
           } else if (id && (localKind === 'method' || localKind === 'watcher') &&
             parent.isCallExpression() && parent.node.callee === path.node) {
             path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
-          } else if (id && (localKind === 'ref' || localKind === 'shallowRef') && parent.isMemberExpression() && parent.node.object === path.node &&
+          } else if (id && (localKind === 'ref' || localKind === 'shallowRef' || localKind === 'customRef') &&
+            parent.isMemberExpression() && parent.node.object === path.node &&
             !parent.node.computed && t.isIdentifier(parent.node.property, { name: 'value' })) {
             path.replaceWith(t.memberExpression(t.thisExpression(), t.cloneNode(id)))
           } else if (id && localKind === 'reactive') {
@@ -500,6 +503,9 @@ function expandComposable(
               fail('composable 的 ref 初始值必须是静态字面量')
             }
             declaration.init = t.callExpression(t.identifier(kind), [t.valueToNode(value)])
+            loweredComposableApis.set(declaration.init, kind)
+          } else if (kind === 'customRef' && t.isCallExpression(init)) {
+            declaration.init = t.callExpression(t.identifier(kind), init.arguments)
             loweredComposableApis.set(declaration.init, kind)
           } else if (kind === 'reactive') {
             const value = t.isCallExpression(init) ? readStaticScriptValue(init.arguments[0]) : undefined

@@ -63,5 +63,12 @@ function onTap() {
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
-.fmp-ui-checkbox--disabled { opacity: .5; }
+.fmp-ui-checkbox--disabled .fmp-ui-checkbox__indicator {
+  border-color: var(--fmp-ui-checkbox-disabled-border, #d8d8dc);
+  background: var(--fmp-ui-checkbox-disabled-background, #fafafc);
+}
+.fmp-ui-checkbox--disabled .fmp-ui-checkbox__mark {
+  border-color: var(--fmp-ui-checkbox-disabled-check, #c2c2c2);
+}
+.fmp-ui-checkbox--disabled .fmp-ui-checkbox__label { opacity: .5; }
 </style>

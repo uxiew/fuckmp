@@ -40,7 +40,7 @@ export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
-  filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport,
+  filename: string, inputRoot?: string, isPage?: boolean, skipSetupModuleImport?: SkipSetupModuleImport,
   templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string, missing?: boolean) => void
 ): Promise<ScriptParseResult> {
   try {
@@ -187,6 +187,14 @@ export async function parseAndTransformSfcSections(
     if (results.script.context) {
       mergeScriptTransformContext(context, results.script.context)
     }
+    if (scriptParseResult.nativeProvides?.length) {
+      context.readonlyProvideKeys = new Map(scriptParseResult.nativeProvides.map(spec => [spec.packetKey, spec.readonlyRef]))
+    }
+    const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+    const writes = scriptParseResult.nativeInjects?.flatMap(spec => (spec.fallbackOnly ? [] : spec.writes ?? []).map(write => ({
+      ...write, line: start + write.line - 1, packetKey: spec.packetKey, variable: spec.variable
+    })))
+    if (writes?.length) context.injectedMemberWrites = writes
     await options.prepareComponents?.(scriptParseResult, context, parseResult, name => dynamicComponentCalls(dynamic.pending, name))
     if (declarations.length || hasInlineSfc(context) || cssModules.modules.size || parseResult.template?.content.includes('$style')) {
       bindings = scriptBindingNames(scriptParseResult)

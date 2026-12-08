@@ -2,7 +2,7 @@
  * Script 解析器
  */
 
-import { parseScript, traverseAST } from '@/utils/index.js'
+import { isPageComponent, parseScript, traverseAST } from '@/utils/index.js'
 import { VUE3_MACROS } from '@/types/index.js'
 import type { File, FunctionDeclaration, ImportDeclaration, CallExpression, ExportDefaultDeclaration, ExportNamedDeclaration, VariableDeclaration } from '@babel/types'
 import { logger } from '@/utils/index.js'
@@ -21,7 +21,7 @@ import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attr
 import { collectSetupInitializers } from './script-setup-initializers.js'
 import { lowerSetupModuleImports, type SetupModuleImports, type SkipSetupModuleImport } from './script-setup-modules.js'
 import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
-import { extractNativeProvideInject, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
+import { extractNativeProvideInject, hoistInlineProvides, unsupportedInlineProvide, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
 import { omitInjectedWatchSources, omitNestedWatchers } from './script-watcher-utils.js'
 import {
@@ -71,6 +71,7 @@ export interface ImportInfo {
     type: 'default' | 'named' | 'namespace'
     imported?: string
     local: string
+    typeOnly?: true
   }>
   isVue: boolean
   isComponent: boolean
@@ -138,7 +139,7 @@ export class ScriptParser {
   /**
    * 解析脚本内容
    */
-  async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = false,
+  async parseScript(content: string, filename: string, inputRoot = process.cwd(), isPage = isPageComponent(filename),
     skipSetupModuleImport: SkipSetupModuleImport = () => false,
     templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string, missing?: boolean) => void): Promise<ScriptParseResult> {
     try {
@@ -158,9 +159,10 @@ export class ScriptParser {
       })
       const wxsDeclarations = extractWxsImports(ast, filename)
       const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot, trackSetupDependency)
+      const inlineProvides = hoistInlineProvides(ast, filename)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
-      const attrs = lowerStaticUseAttrs(ast, filename)
+      const attrs = lowerStaticUseAttrs(ast, filename, isPage)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
         ...lowerCompositionApiHelpers(ast, shallowRefs, filename, attrs.supported)]
       compositionWarnings.push(...omitNestedWatchers(ast))
@@ -168,7 +170,7 @@ export class ScriptParser {
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup, this.validateEmitPayloads))
       compositionWarnings.push(...omitInjectedWatchSources(ast))
       const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
-      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings)
+      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings, isPage, inlineProvides)
       const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)
       const nativeWatchers = extractNativeWatchers(ast, filename)
 
@@ -235,6 +237,14 @@ export class ScriptParser {
         }
       })
       if (setupStatements.length) result.setupStatements = setupStatements
+      for (const [name, line] of inlineProvides) {
+        const variable = result.variables.get(name)
+        const initializer = setupInitializers.get(name)
+        if (!variable?.isReactive || variable.computedWarning || initializer?.kind === 'unsupported') {
+          throw unsupportedInlineProvide(filename, line,
+            variable?.computedWarning ?? (initializer?.kind === 'unsupported' ? initializer.reason : undefined))
+        }
+      }
 
       logger.debug(`脚本解析完成: ${filename}`)
 
@@ -251,6 +261,8 @@ export class ScriptParser {
    */
   private handleImportDeclaration(node: ImportDeclaration, result: ScriptParseResult): void {
     const importInfo = createImportInfo(node)
+    const previous = result.imports.get(importInfo.source)
+    if (importInfo.isComponent && previous) importInfo.specifiers.unshift(...previous.specifiers)
     result.imports.set(importInfo.source, importInfo)
   }
 

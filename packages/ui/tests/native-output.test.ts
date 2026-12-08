@@ -92,9 +92,9 @@ describe('UI native output through the public compiler', () => {
 
   it('preserves Space named sizes, style, alignment and wrap without WXS for static props', async () => {
     const wxml = await read('pages/space.wxml')
-    expect(wxml).toContain('gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap;')
-    expect(wxml).toContain('gap: 4px; justify-content: start; align-items: stretch; flex-wrap: wrap; width: 140px')
-    expect(wxml).toContain('gap: 4px; justify-content: start; align-items: stretch; flex-wrap: nowrap; width: 140px')
+    expect(wxml).toContain('gap: 12px 16px; justify-content: center; align-items: center; flex-wrap: wrap;')
+    expect(wxml).toContain('gap: 4px 8px; justify-content: start; align-items: stretch; flex-wrap: wrap; width: 140px')
+    expect(wxml).toContain('gap: 4px 8px; justify-content: start; align-items: stretch; flex-wrap: nowrap; width: 140px')
     expect(wxml).toContain('gap: 6px; justify-content: start; align-items: flex-start; flex-wrap: wrap;')
     expect(wxml).not.toContain('<wxs')
   })

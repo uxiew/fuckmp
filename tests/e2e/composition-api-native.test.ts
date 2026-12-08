@@ -9,7 +9,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { runInNewContext } from 'node:vm'
@@ -19,6 +19,7 @@ import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import { logger } from '@/utils/index.js'
 import { parse } from '@babel/parser'
 import { VISITOR_KEYS, type Node } from '@babel/types'
+import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import {
   createWeChatInstance,
   dispatchWeChatEvent,
@@ -32,7 +33,7 @@ import {
 const dirs: string[] = []
 
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+  await Promise.all(dirs.splice(0).map(dir => checkAndRemoveCliProject(dir, ['dist', 'cli-dist'])))
 })
 
 it('keeps setup let writes in the instance when a watcher calls a helper', async () => {
@@ -774,11 +775,13 @@ import { countKey } from '../count-key'
 const count = inject(countKey, ref(-1))
 const readOnly = isReadonly(count)
 const seen = ref(false)
+function tryIncrement(target) { target.value++ }
+function getTarget(target) { return target }
 function mutate() {
   seen.value = readOnly && isReadonly(count)
-  count.value++
+  tryIncrement(getTarget(count))
   const target = count
-  target.value++
+  tryIncrement(getTarget(target))
 }
 </script>`
   })
@@ -838,7 +841,7 @@ function mutate() { count.value++; seen.value = count.value }
   expect(instance.data).toMatchObject({ count: -1, seen: -1 })
 })
 
-it('runs inline ref injection defaults on attach and diagnoses unsupported readonly reactive objects', async () => {
+it('runs inline ref injection defaults on attach before a readonly reactive provider is linked', async () => {
   const { output, result } = await createTempProject({
     'pages/index.vue': `<template><Injected /></template>
 <script setup>
@@ -858,12 +861,12 @@ function read() { seen.value = count.value + fallback.value }
 </script>`
   })
   expect(result.errors).toEqual([])
-  expect(result.warnings).toContainEqual(expect.objectContaining({
+  expect(result.warnings).not.toContainEqual(expect.objectContaining({
     file: expect.stringMatching(/pages\/index\.vue$/), line: 6,
     message: expect.stringMatching(/无法保留.*只读代理.*computed/)
   }))
   const parent = await loadWeChatRegistration(output, 'pages/index', 'Page')
-  expect(parent.wxml).not.toContain('fmp-inject=')
+  expect(parent.wxml).toContain('fmp-inject=')
   const child = await loadWeChatRegistration(output, 'components/Injected', 'Component')
   const instance = createWeChatInstance(child.options)
   runWeChatLifecycle(instance, 'attached')
@@ -2810,15 +2813,19 @@ useHooks()
     expect(result.errors).toEqual([])
     expect(result.warnings).toEqual([])
 
-    const parent = await loadWeChatRegistration(output, 'pages/host/index', 'Page')
-    const packet = readInjectionPacket(parent.wxml, createWeChatInstance(parent.options).data)
+    const modules = new Map<string, { exports: unknown }>()
+    const parent = await loadWeChatRegistration(output, 'pages/host/index', 'Page', modules)
+    const parentInstance = createWeChatInstance(parent.options)
+    runWeChatLifecycle(parentInstance, 'onLoad')
+    const packet = readInjectionPacket(parent.wxml, parentInstance.data)
     expect(packet).toEqual({
       fmpKeys: ['k_theme', 'k_theme_2d_mode', 'k_theme_5f_mode'],
-      k_theme: 'dark', k_theme_2d_mode: 'contrast', k_theme_5f_mode: 'automatic'
+      k_theme: expect.stringMatching(/^fmpProvider_/), k_theme_2d_mode: 'contrast', k_theme_5f_mode: 'automatic',
+      fmpFunctions: { k_theme: 'o', k_theme_2d_mode: false, k_theme_5f_mode: false }
     })
     expect(await readFile(join(output, 'runtime-injection.js'), 'utf8')).not.toContain('function attachNativeWatchers')
 
-    const child = await loadWeChatRegistration(output, 'components/ThemedBox', 'Component')
+    const child = await loadWeChatRegistration(output, 'components/ThemedBox', 'Component', modules)
     expect(child.options.properties.fmpInject.type.name).toBe('Object')
 
     // 传入父组件 provide 值
@@ -2831,8 +2838,8 @@ useHooks()
     expect(withParent.data.label).toBe('used:dark')
 
     // 模拟父组件更新 theme
-    withParent.properties.fmpInject = { ...packet, k_theme: 'solarized' }
-    child.options.observers.fmpInject.call(withParent)
+    parentInstance.theme.value = 'solarized'
+    await flushWeChatWatchers()
     expect(withParent.data.theme).toBe('solarized')
 
     // 未传入时回退到 inject 默认值

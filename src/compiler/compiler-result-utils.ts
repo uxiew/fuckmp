@@ -12,6 +12,12 @@ export class InlineSfcError extends Error {
   }
 }
 
+export class ReadonlyInjectWriteError extends Error {
+  constructor(readonly file: string, readonly line: number, variable: string) {
+    super(`${file}:${line}: 不能修改只读注入值 "${variable}"；请调用提供方暴露的更新函数，或用同一注入绑定的 !isReadonly(${variable}) 分支保护写入（if、三元、短路条件，或 if (isReadonly(${variable})) return 提前返回）`)
+  }
+}
+
 /**
  * 创建空编译结果。
  */
@@ -80,7 +86,8 @@ export function createCompileError(
   error: unknown
 ): CompileResult['errors'][number] {
   const normalizedError = normalizeError(error)
-  const hasLocation = error instanceof WxsError || error instanceof InlineSfcError || error instanceof DynamicComponentError
+  const hasLocation = error instanceof WxsError || error instanceof InlineSfcError ||
+    error instanceof DynamicComponentError || error instanceof ReadonlyInjectWriteError
   const compileError: CompileResult['errors'][number] = {
     file: hasLocation ? error.file : filePath,
     message: normalizedError.message

@@ -32,7 +32,7 @@
   "scripts": {
     "dev": "tsx src/cli/index.ts dev",
     "build": "tsup",
-    "build:ui-showcase": "pnpm --filter fuckmp-ui-showcase build",
+    "build:ui-showcase": "pnpm build && pnpm --filter fuckmp-ui-showcase build",
     "generate:ui": "node packages/ui/scripts/generate.mjs --showcase examples/ui-showcase",
     "check:ui-generated": "pnpm generate:ui --check",
     "build:watch": "tsup --watch",

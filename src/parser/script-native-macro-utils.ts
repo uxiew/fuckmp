@@ -7,6 +7,7 @@ import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { createValidatedEmit } from './script-native-emit-validator.js'
 import { modelModifiersProperty, transformedModelBindings } from './script-macro-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
+import { loweredSetupCalls } from './script-injected-write-utils.js'
 
 export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>(),
   validateEmitPayloads = false): CompositionApiWarning[] {
@@ -187,6 +188,7 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
         const method = emitBindings.get(binding)
         path.node.callee = t.memberExpression(t.thisExpression(), method ? t.cloneNode(method) : t.identifier('triggerEvent'))
       } else if (binding && methodBindings.has(binding) && isInstanceExpression(path)) {
+        loweredSetupCalls.set(path.node, callee.name)
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier(callee.name))
       }
     },

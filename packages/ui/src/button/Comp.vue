@@ -3,7 +3,7 @@
     'fmp-ui-button--' + props.type,
     'fmp-ui-button--' + props.size,
     { 'fmp-ui-button--round': props.round }
-  ]" :disabled="props.disabled || props.loading" :loading="props.loading" @tap="handleClick">
+  ]" :disabled="props.disabled" :loading="props.loading" @tap="handleClick">
     <slot name="icon" />
     <slot />
   </button>

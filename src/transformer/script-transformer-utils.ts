@@ -20,6 +20,7 @@ export interface ScriptImportInfoLike {
     type: 'default' | 'named' | 'namespace'
     imported?: string
     local: string
+    typeOnly?: true
   }>
   /** 是否来自 Vue。 */
   isVue: boolean
@@ -78,7 +79,7 @@ export function recordScriptImports(
       })
     } else if (importInfo.isComponent) {
       importInfo.specifiers.forEach(spec => {
-        if (spec.type === 'default') {
+        if (spec.type === 'default' && !spec.typeOnly) {
           context.components.set(spec.local, source)
         }
       })

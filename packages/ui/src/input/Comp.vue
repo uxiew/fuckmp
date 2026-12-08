@@ -6,7 +6,8 @@
     <input class="fmp-ui-input" :value="value" :placeholder="props.placeholder"
       :disabled="props.disabled" :focus="focusRequested && !props.disabled"
       @input="onInput" @focus="onFocus" @blur="onBlur" />
-    <button v-if="showClear" class="fmp-ui-input-clear" aria-label="清空输入" @tap.stop="clear">
+    <button v-if="showClear" class="fmp-ui-input-clear" aria-label="清空输入"
+      @touchstart.stop="onClearStart" @touchend.stop="clear" @touchcancel.stop="onClearCancel" @tap.stop="clear">
       <text class="fmp-ui-input-clear-icon">×</text>
     </button>
   </view>
@@ -21,16 +22,26 @@ const value = defineModel<string>('value', { default: '' })
 const emit = defineEmits<{ clear: [] }>()
 const focused = ref(false)
 const focusRequested = ref(false)
-const showClear = computed(() => props.clearable && !props.disabled && value.value !== '')
+const clearing = ref(false)
+const showClear = computed(() => props.clearable && !props.disabled && value.value !== '' && (focused.value || clearing.value))
 
 function clear() {
   if (!showClear.value) return
+  clearing.value = false
   value.value = ''
   emit('clear')
   focusRequested.value = false
   nextTick(() => {
     if (!props.disabled) focusRequested.value = true
   })
+}
+
+function onClearStart() {
+  if (showClear.value) clearing.value = true
+}
+
+function onClearCancel() {
+  clearing.value = false
 }
 
 function onFocus() {
@@ -56,7 +67,7 @@ function onInput(event: Event | { detail: { value: string } }) {
 .fmp-ui-input-frame {
   position: relative;
   border: 2px solid transparent;
-  border-radius: var(--fmp-ui-input-focus-radius, 10px);
+  border-radius: var(--fmp-ui-input-focus-radius, 3px);
 }
 .fmp-ui-input-frame--focused {
   border-color: var(--fmp-ui-input-focus-ring, rgba(36, 88, 198, .16));
@@ -65,10 +76,11 @@ function onInput(event: Event | { detail: { value: string } }) {
   border-color: var(--fmp-ui-input-focus-border, var(--fmp-ui-primary-color, #2458c6));
 }
 .fmp-ui-input {
-  min-height: 40px;
+  box-sizing: border-box;
+  height: 34px;
   padding: 0 12px;
   border: 1px solid var(--fmp-ui-border-color, #a7b1c2);
-  border-radius: var(--fmp-ui-radius, 8px);
+  border-radius: var(--fmp-ui-input-radius, 3px);
   color: var(--fmp-ui-text-color, #182032);
 }
 .fmp-ui-input-frame--with-clear .fmp-ui-input {

@@ -2,11 +2,12 @@ import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
-import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
-import type { CompositionApiWarning } from './script-composition-api-utils.js'
+import { getSetupFunctionPath, getVueCallName, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
+import { loweredReadonlySources, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
-import { printNativeFunction } from './native-function-codegen.js'
-import { readStaticScriptValue } from './script-static-value.js'
+import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
+import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
+import { injectedAssignmentTarget, injectedCallWriteTargets, isGuardedInjectWrite } from './script-injected-write-utils.js'
 
 export interface NativeProvideSpec {
   key: string
@@ -14,6 +15,8 @@ export interface NativeProvideSpec {
   valueKind: 'reactive' | 'static' | 'function' | 'object'
   expression: string
   readonlyRef?: 'r' | 's'
+  readonlyReactive?: true
+  diagnosticOnly?: true
   staticValue?: unknown
   members?: NativeProvideMember[]
 }
@@ -26,6 +29,7 @@ export interface NativeInjectSpec {
   fallbackOnly?: true
   defaultValue?: SetupStaticValue
   defaultGetter?: string
+  writes?: Array<{ line: number; depth: number }>
 }
 
 export const NATIVE_INJECT_ATTRIBUTE = 'fmp-inject'
@@ -50,13 +54,76 @@ export function buildNativeInjectRead(spec: NativeInjectSpec): string {
   return generateCode(nativeInjectRead(spec, true)).code
 }
 
+const inlineReactiveApis = new Set(['ref', 'shallowRef', 'reactive', 'shallowReactive', 'computed', 'customRef'])
+
+export function hoistInlineProvides(ast: t.File, filename: string): Map<string, number> {
+  const bindings = new Map<string, number>()
+  traverseAST(ast, {
+    CallExpression(path) {
+      const call = path.node
+      if (getVueCallName(call, path.scope) !== 'provide') return
+      const stmt = path.parentPath
+      if (!stmt.isExpressionStatement() || !stmt.parentPath.isProgram()) return
+      const value = unwrapSetupLiteral(call.arguments[1])
+      if (t.isIdentifier(value)) {
+        call.arguments[1] = value
+        return
+      }
+      const line = call.loc?.start.line ?? 1
+      if (!t.isExpression(value) || call.arguments.length !== 2) {
+        throw unsupportedInlineProvide(filename, line)
+      }
+      const scope = stmt.scope
+      function hoist(initializer: t.CallExpression, api: string): t.Identifier {
+        const args = initializer.arguments
+        if (args.length > 1 || (args.length === 0 && api !== 'ref' && api !== 'shallowRef') ||
+            (args.length > 0 && !t.isExpression(args[0]))) throw unsupportedInlineProvide(filename, line)
+        const id = scope.generateUidIdentifier('fmpProvide')
+        stmt.insertBefore(t.inherits(t.variableDeclaration('const', [
+          t.inherits(t.variableDeclarator(id, initializer), call)
+        ]), call))
+        bindings.set(id.name, line)
+        return id
+      }
+      if (t.isCallExpression(value)) {
+        const api = getVueCallName(value, scope)
+        if (api && inlineReactiveApis.has(api)) {
+          call.arguments[1] = hoist(value, api)
+        } else if (api === 'readonly' || api === 'shallowReadonly') {
+          const source = unwrapSetupLiteral(value.arguments[0])
+          if (value.arguments.length !== 1 || !t.isExpression(source)) throw unsupportedInlineProvide(filename, line)
+          const sourceApi = t.isCallExpression(source) ? getVueCallName(source, scope) : null
+          if (t.isCallExpression(source) && sourceApi && inlineReactiveApis.has(sourceApi)) {
+            value.arguments[0] = hoist(source, sourceApi)
+          } else if ((t.isObjectExpression(source) || t.isArrayExpression(source)) && readStaticScriptValue(source) !== undefined) {
+            const reactive = t.callExpression(t.identifier('reactive'), [source])
+            loweredComposableApis.set(reactive, 'reactive')
+            value.arguments[0] = hoist(reactive, 'reactive')
+          } else if (!t.isIdentifier(source)) throw unsupportedInlineProvide(filename, line)
+          call.arguments[1] = value
+        } else throw unsupportedInlineProvide(filename, line)
+      } else call.arguments[1] = value
+    },
+    Program: {
+      exit(path) { if (bindings.size) path.scope.crawl() }
+    }
+  })
+  return bindings
+}
+
+export function unsupportedInlineProvide(filename: string, line: number | undefined, detail?: string): NativeFunctionCodegenError {
+  return new NativeFunctionCodegenError(line,
+    `无法生成内联 provide${detail ? `：${detail}` : ' 的原生注入'}；请使用静态键及可编译的响应式初始化、静态值或 setup 函数`, filename)
+}
+
 export function extractNativeProvideInject(
   ast: t.File,
   filename: string,
   inputRoot: string,
-  warnings: CompositionApiWarning[]
+  warnings: CompositionApiWarning[],
+  isPage = isPageComponent(filename),
+  inlineBindings: ReadonlyMap<string, number> = new Map()
 ): { nativeProvides: NativeProvideSpec[]; nativeInjects: NativeInjectSpec[] } {
-  const isPage = isPageComponent(filename)
   const reactiveNames = new Set<string>()
   const refNames = new Set<string>()
   const modelNames = new Map<string, string>()
@@ -88,26 +155,40 @@ export function extractNativeProvideInject(
           if (!callPath.isCallExpression() || getVueCallName(callPath.node, callPath.scope) !== 'provide') continue
           const [keyNode, value] = callPath.node.arguments
           const key = resolveInjectionKey(keyNode, program.scope, filename, inputRoot)
-          if (!key) continue
-          const readonlySource = readReadonlySource(value)
-          const staticValue = readStaticScriptValue(value)
+          const inline = !t.isIdentifier(value) || inlineBindings.has(value.name)
+          const failInline = () => unsupportedInlineProvide(filename, callPath.node.loc?.start.line)
+          if (!key) {
+            if (inline) throw failInline()
+            continue
+          }
+          const binding = t.isIdentifier(value) ? program.scope.getBinding(value.name) : undefined
+          const readonlySource = readReadonlySource(value) ??
+            (binding?.constant && binding.path.isVariableDeclarator() ? loweredReadonlySources.get(binding.path.node) : undefined)
+          const initializer = binding?.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()
+            ? unwrapSetupLiteral(binding.path.node.init) : undefined
+          const staticValue = readStaticScriptValue(t.isObjectExpression(initializer) || t.isArrayExpression(initializer) ? initializer : value)
           if (staticValue !== undefined) {
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
-          } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
-            nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
           } else if (readonlySource && t.isIdentifier(readonlySource.value) && refNames.has(readonlySource.value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.value.name, readonlyRef: readonlySource.mark })
           } else if (readonlySource && t.isIdentifier(readonlySource.value) && reactiveNames.has(readonlySource.value.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.value.name,
+              readonlyRef: readonlySource.mark, readonlyReactive: true })
+          } else if (readonlySource) {
+            if (inline) throw failInline()
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: '', readonlyRef: readonlySource.mark, diagnosticOnly: true })
             warnings.push({
               api: 'provide',
               line: callPath.node.loc?.start.line,
-              message: '原生注入数据包无法保留 readonly(reactive(...)) 的只读代理，已省略；请用 computed(() => state.field) 提供所需字段'
+              message: '无法静态解析只读提供值，已省略；请用 readonly 包装具名 reactive 或 ref，或用 computed(() => state.field) 提供所需字段'
             })
+          } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
           } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
           } else if (t.isObjectExpression(value)) {
             const members = readProvideMembers(value, program, { reactiveNames, refNames, modelNames })
-            if (!members) continue
+            if (!members) throw failInline()
             nativeProvides.push({ ...key, valueKind: 'object', expression: '', members })
           } else if (t.isArrowFunctionExpression(value) || t.isFunctionExpression(value)) {
             const id = program.scope.generateUidIdentifier('fmpProvideFunction')
@@ -115,9 +196,11 @@ export function extractNativeProvideInject(
             nativeProvides.push({ ...key, valueKind: 'function', expression: id.name })
           } else if (t.isIdentifier(value) && getSetupFunctionPath(value.name, program.scope)) {
             nativeProvides.push({ ...key, valueKind: 'function', expression: value.name })
-          } else if (t.isCallExpression(value) && /^(?:ref|shallowRef|computed|customRef|reactive)$/.test(getVueCallName(value, program.scope) ?? '')) {
+          } else if (inline) {
+            throw failInline()
+          } else if (binding?.path.isVariableDeclarator()) {
             warnings.push({ api: 'provide', line: callPath.node.loc?.start.line,
-              message: '原生注入需要具名响应式绑定；请先声明变量，再将该变量传给 provide' })
+              message: '无法静态解析提供值的变量或成员，已省略；请使用静态 const 字面量、具名 reactive 或 ref' })
           } else {
             continue
           }
@@ -150,17 +233,22 @@ export function extractNativeProvideInject(
           if (binding) injectBindings.set(binding, spec)
         }
         program.traverse({
+          CallExpression(path) {
+            if (path.node.loc) for (const { node, scope, depth } of injectedCallWriteTargets(path)) {
+              recordInjectedMemberWrite(node, scope, injectBindings, path, depth)
+            }
+          },
           'AssignmentExpression|UpdateExpression|UnaryExpression'(path) {
-            const target = path.isAssignmentExpression() ? path.node.left :
-              path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
+            const target = injectedAssignmentTarget(path)
+            recordInjectedMemberWrite(target, path.scope, injectBindings, path)
             const targets = injectedWriteTargets(target, path.scope, injectBindings)
             if (!targets.size) return
             if ((path.isAssignmentExpression() || path.isUpdateExpression()) &&
               t.isMemberExpression(target) && isRefValue(target) && t.isIdentifier(target.object)) {
               const binding = path.scope.getBinding(target.object.name)
               const spec = binding && injectBindings.get(binding)
-              if (spec) {
-                warnings.push({ api: 'inject', message: `注入值 "${spec.variable}" 为只读，原生实例将拒绝写入`, line: path.node.loc?.start.line })
+              if (spec && binding) {
+                if (!isGuardedInjectWrite(path, binding)) warnings.push({ api: 'inject', message: `注入值 "${spec.variable}" 为只读，原生实例将拒绝写入`, line: path.node.loc?.start.line })
                 target.object = t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('protectInjectWrite')), [
                   nativeInjectRead(spec)
                 ])
@@ -174,7 +262,9 @@ export function extractNativeProvideInject(
             path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
             path.skip()
             if (statement?.isExpressionStatement()) statement.remove()
-          },
+          }
+        })
+        program.traverse({
           ReferencedIdentifier(refPath) {
             const binding = refPath.scope.getBinding(refPath.node.name)
             const spec = binding && injectBindings.get(binding)
@@ -197,6 +287,39 @@ export function extractNativeProvideInject(
   })
 
   return { nativeProvides, nativeInjects }
+}
+
+function recordInjectedMemberWrite(
+  node: t.Node | undefined,
+  scope: Scope,
+  injections: ReadonlyMap<Binding, NativeInjectSpec>,
+  path: NodePath,
+  depth = 0,
+  seen = new Set<Binding>()
+): void {
+  node = unwrapSetupLiteral(node) ?? undefined
+  if (t.isMemberExpression(node)) {
+    recordInjectedMemberWrite(node.object, scope, injections, path, depth + 1, seen)
+  } else if (t.isIdentifier(node) && depth > 0) {
+    const binding = scope.getBinding(node.name)
+    if (!binding || seen.has(binding)) return
+    seen.add(binding)
+    const spec = injections.get(binding)
+    if (spec) {
+      const line = path.node.loc?.start.line
+      if (line !== undefined && !isGuardedInjectWrite(path, binding)) (spec.writes ??= []).push({ line, depth })
+    }
+    else if (binding.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()) {
+      recordInjectedMemberWrite(binding.path.node.init ?? undefined, binding.path.scope, injections, path, depth, seen)
+    }
+  } else if (t.isObjectPattern(node) || t.isArrayPattern(node)) {
+    const entries = t.isObjectPattern(node) ? node.properties : node.elements
+    for (const entry of entries) {
+      recordInjectedMemberWrite(t.isObjectProperty(entry) ? entry.value : entry ?? undefined, scope, injections, path)
+    }
+  } else if (t.isRestElement(node) || t.isAssignmentPattern(node)) {
+    recordInjectedMemberWrite(t.isRestElement(node) ? node.argument : node.left, scope, injections, path)
+  }
 }
 
 function readReadonlySource(node: t.Node | undefined): { value: t.Node | undefined; mark: 'r' | 's' } | undefined {

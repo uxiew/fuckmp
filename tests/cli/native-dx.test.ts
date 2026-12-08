@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -9,7 +10,7 @@ import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration, runW
 const cli = resolve('dist/cli/index.js')
 let root: string
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'fuckmp-native-dx-')) })
-afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+afterEach(() => checkAndRemoveCliProject(root, ['dist', 'configured-dist', 'dev-dist']))
 
 async function writeSources(files: Record<string, string>) {
   for (const [name, contents] of Object.entries(files)) {
@@ -24,6 +25,140 @@ function build() {
     cwd: root, encoding: 'utf8', timeout: 10_000
   })
 }
+
+it.each(['build', 'dev'])('%s registers a component imported from the same pages directory with an existing native path', async command => {
+  await writeSources({
+    'pages/index.vue': '<template><Card label="local" /></template><script setup>import Card from "./Card.vue"</script>',
+    'pages/Card.vue': '<template><view>{{ label }}</view></template><script setup>defineProps({ label: String })</script>'
+  })
+  const dist = join(root, 'dist')
+  if (command === 'build') {
+    const result = build()
+    expect(result.status, result.stderr).toBe(0)
+    await expectLocalComponent(dist)
+    return
+  }
+  const dev = spawn(process.execPath, [cli, 'dev', '--app-id', 'touristappid'], { cwd: root })
+  const closed = once(dev, 'close')
+  let logs = ''
+  dev.stdout.on('data', data => { logs += data })
+  dev.stderr.on('data', data => { logs += data })
+  try {
+    await vi.waitFor(() => expect(logs).toMatch(/新文件编译完成:[^\n]*pages\/Card\.vue/))
+    await vi.waitFor(() => expectLocalComponent(dist))
+  } finally {
+    dev.kill()
+    await closed
+  }
+})
+
+async function expectLocalComponent(dist: string) {
+  const pageDir = join(dist, 'pages')
+  const config = JSON.parse(await readFile(join(pageDir, 'index.json'), 'utf8'))
+  expect(config.usingComponents.card).toBe('./Card')
+  const target = resolve(pageDir, config.usingComponents.card)
+  for (const ext of ['.js', '.json', '.wxml', '.wxss']) await access(target + ext)
+  expect(JSON.parse(await readFile(target + '.json', 'utf8')).component).toBe(true)
+  expect(JSON.parse(await readFile(join(dist, 'app.json'), 'utf8')).pages).toEqual(['pages/index'])
+  await loadWeChatRegistration(dist, 'pages/Card', 'Component')
+}
+
+it.each([
+  { independent: false, page: 'pages/a/index', component: './components/Card' },
+  { independent: true, page: 'pages/a', component: './Card' }
+])('registers local native components in subpackages (independent=$independent)', async ({ independent, page, component }) => {
+  const app = { pages: ['pages/index'], subpackages: [{ root: 'sub', pages: [page], ...(independent && { independent }) }] }
+  const source = 'sub/' + page
+  const target = join(dirname(source), component).replace(/\\/g, '/')
+  await writeSources({
+    [independent ? 'vue3mp.config.json' : 'app.json']: JSON.stringify(independent ? { app } : app),
+    'pages/index.vue': '<template><view>home</view></template>',
+    [source + '.vue']: `<template><Card /></template><script setup>import Card from '${component}.vue'</script>`,
+    [target + '.vue']: '<template><view>{{ title }}</view></template><script setup>defineProps({ title: String })</script>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const dist = join(root, 'dist')
+  const readConfig = async (name: string) => JSON.parse(await readFile(join(dist, name + '.json'), 'utf8'))
+  expect(await readConfig(source)).toMatchObject({ usingComponents: { card: component } })
+  expect(await readConfig(target)).toMatchObject({ component: true })
+  for (const ext of ['.js', '.json', '.wxml', '.wxss']) await access(join(dist, target + ext))
+  expect((await readConfig('app')).subpackages).toEqual(app.subpackages)
+  const compiled = await loadWeChatRegistration(dist, target, 'Component')
+  if (independent) expect(compiled.js).toContain("require('../runtime-injection.js')")
+})
+
+it('does not register type-only SFC imports as native components', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card /></template><script setup lang="ts">
+import type T from './missing.vue'
+import Card from './Card.vue'
+import type CardType from './Card.vue'
+</script>`,
+    'pages/Card.vue': '<template><view /></template>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const config = JSON.parse(await readFile(join(root, 'dist/pages/index.json'), 'utf8'))
+  expect(config.usingComponents).toEqual({ card: './Card' })
+})
+
+it('preserves declared first routes in the main package and subpackages', async () => {
+  await writeSources({
+    'app.json': JSON.stringify({
+      pages: ['pages/home'],
+      subpackages: [{ root: 'sub', pages: ['pages/home'] }]
+    }),
+    'vue3mp.config.json': JSON.stringify({
+      app: {
+        pages: ['pages/about'],
+        subPackages: [
+          { root: 'sub', pages: ['pages/about'] },
+          { root: 'offline', pages: ['pages/home', 'pages/about'], independent: true }
+        ]
+      }
+    }),
+    ...Object.fromEntries(['pages', 'sub/pages', 'offline/pages'].flatMap(directory =>
+      ['home', 'about', 'index'].map(page => [`${directory}/${page}.vue`, '<template><view /></template>'])))
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const config = JSON.parse(await readFile(join(root, 'dist/app.json'), 'utf8'))
+  expect(config.pages).toEqual(['pages/home', 'pages/about', 'pages/index'])
+  expect(config.subpackages).toEqual([
+    { root: 'sub', pages: ['pages/home', 'pages/about', 'pages/index'] },
+    { root: 'offline', pages: ['pages/home', 'pages/about', 'pages/index'], independent: true }
+  ])
+})
+
+it.each([
+  ['app.json', false], ['vue3mp.config.json', false],
+  ['app.json', true], ['vue3mp.config.json', true]
+])('rejects component imports of declared pages from %s (subpackage=%s)', async (manifest, subpackage) => {
+  const directory = subpackage ? 'sub/pages' : 'pages'
+  const target = directory + '/other'
+  const app = subpackage
+    ? { pages: ['pages/home'], subPackages: [{ root: 'sub', pages: ['pages/index', 'pages/other'], independent: true }] }
+    : { pages: [directory + '/index', target] }
+  await writeSources({
+    [manifest]: JSON.stringify(manifest === 'app.json' ? app : { app }),
+    'pages/home.vue': '<template><view /></template>',
+    [directory + '/index.vue']: `<template><Other /></template>
+<script setup>
+import Other from './other.vue'
+</script>`,
+    [target + '.vue']: '<template><view /></template>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toContain(directory + '/index.vue:3: 已声明的页面 "' + target + '"')
+  const dist = join(root, 'dist')
+  const generated = JSON.parse(await readFile(join(dist, 'app.json'), 'utf8'))
+  const routes = subpackage ? generated.subpackages[0].pages : generated.pages
+  expect(routes).toContain(subpackage ? 'pages/other' : target)
+  expect(JSON.parse(await readFile(join(dist, target + '.json'), 'utf8')).component).not.toBe(true)
+  await loadWeChatRegistration(dist, target, 'Page')
+})
 
 it('publishes a generic component inline object as instance data', async () => {
   await writeSources({
@@ -126,6 +261,63 @@ defineProps<{ n: number }>()
     n = new Function('n', `return ${childProp}`)(instance.data.n)
   } while (levels.length < 6)
   expect(levels).toEqual([3, 2, 1, 0])
+})
+
+it.each([
+  ['NoEnd', '', 'NoEnd'],
+  ['Alias', "import Branch from './Alias.vue'", 'Branch'],
+])('diagnoses unguarded direct recursion in %s', async (file, imports, tag) => {
+  await writeSources({
+    'pages/index.vue': '<template><view>Home</view></template>',
+    [`components/${file}.vue`]: `<script setup>${imports}</script>
+<template><view>
+  <${tag} />
+</view></template>`,
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(1)
+  expect(result.stderr).toMatch(new RegExp(`${file}\\.vue:3:.*缺少终止条件`))
+})
+
+it('accepts recursion guarded by an ancestor v-for', async () => {
+  await writeSources({
+    'pages/index.vue': '<template><view>Home</view></template>',
+    'components/Tree.vue': `<script setup>defineProps({ nodes: Array })</script>
+<template><view><block v-for="node in nodes" :key="node.id"><Tree :nodes="node.children" /></block></view></template>`,
+    'components/Branch.vue': `<script setup>defineProps({ end: Boolean })</script>
+<template><view v-if="end" /><Branch v-else :end="true" /></template>`,
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  expect(await readFile(join(root, 'dist/components/Tree.wxml'), 'utf8')).toContain('wx:for="{{nodes}}"')
+})
+
+it('preserves separately scoped CSS module animations and their native step selectors', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><view :class="[$style.a, theme.b]" /></template>
+<style module scoped>
+.a { animation: 1s linear pulse, 2s ease fade; animation-name: pulse, fade }
+@keyframes pulse { from { opacity: 0 } 50% { opacity: .5 } to { opacity: 1 } }
+</style>
+<style module>@keyframes fade { to { opacity: 0 } }</style>
+<style module="theme">
+.b { -webkit-animation: pulse 1s; animation-name: pulse }
+@-webkit-keyframes pulse { to { opacity: 0 } }
+</style>`,
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  const wxss = await readFile(join(root, 'dist/pages/index.wxss'), 'utf8')
+  const [, pulse, fade] = /animation:\s*1s linear ([\w-]+),\s*2s ease ([\w-]+)/.exec(wxss) ?? []
+  const [, namedPulse] = /-webkit-animation:\s*([\w-]+) 1s/.exec(wxss) ?? []
+  expect(pulse).toMatch(/^fmp-.*-pulse$/)
+  expect(namedPulse).toMatch(/^fmp-.*-pulse$/)
+  expect(namedPulse).not.toBe(pulse)
+  expect(wxss).toMatch(new RegExp(`animation-name:\\s*${pulse},\\s*${fade}\\b`))
+  expect(wxss).toContain(`@keyframes ${pulse}`)
+  expect(wxss).toContain(`@keyframes ${fade}`)
+  expect(wxss).toContain(`@-webkit-keyframes ${namedPulse}`)
+  expect(wxss).not.toMatch(/(?:from|50%|to)\s*\[data-v-/)
 })
 
 it('compiles default and named CSS modules in WXSS, templates and useCssModule()', async () => {

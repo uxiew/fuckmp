@@ -3,6 +3,8 @@
  */
 
 import { isDeepStrictEqual } from 'node:util'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { UserConfig } from '@/config/user-config.js'
 import type { AppConfig, ComponentConfig, PageConfig, TabBarItem, WindowConfig } from '@/types/index.js'
 export {
@@ -35,12 +37,13 @@ export function buildAppConfig(
   }
 
   const configured = configuredSubpackages(userAppConfig)
-  const subpackages = buildSubpackages(pages, configured)
+  const subpackages = buildSubpackages(pages, configured, userAppConfig?.pages)
   if (subpackages.length > 0 || userAppConfig?.subpackages || userAppConfig?.subPackages) {
     appConfig.subpackages = subpackages
   }
 
-  const mainPages = pages.filter(page => !appConfig.subpackages?.some(pkg => page.startsWith(pkg.root + '/')))
+  const mainRoutes = new Set(pages.filter(page => !appConfig.subpackages?.some(pkg => page.startsWith(pkg.root + '/'))))
+  const mainPages = [...new Set([...(userAppConfig?.pages ?? []).filter(page => mainRoutes.has(page)), ...mainRoutes])]
   appConfig.pages = mainPages
   const tabBarPages = selectTabBarPages(mainPages, userAppConfig)
   const userTabBarConfig = userAppConfig?.tabBar
@@ -106,11 +109,11 @@ export function selectTabBarPages(pages: string[], userAppConfig: UserConfig['ap
  * 生成分包配置。
  */
 export function buildSubpackages(
-  pages: string[], configured: NonNullable<UserConfig['app']>['subpackages'] = []
+  pages: string[], configured: NonNullable<UserConfig['app']>['subpackages'] = [], mainPages: string[] = []
 ): NonNullable<AppConfig['subpackages']> {
   const packages = new Map(configured.map(pkg => [pkg.root, { ...pkg, pages: [...pkg.pages] }]))
   for (const page of pages) {
-    const root = findSubpackageRoot(page, configured) ?? page.split('/')[0]
+    const root = findSubpackageRoot(page, configured) ?? (mainPages.includes(page) ? undefined : page.split('/')[0])
     if (!root || root === 'pages' && !packages.has(root) || !page.startsWith(root + '/')) continue
     const pkg = packages.get(root) ?? { root, pages: [] }
     const route = page.slice(root.length + 1)
@@ -131,8 +134,26 @@ export function getIndependentRoot(route: string, app: UserConfig['app']): strin
   return packages.find(pkg => pkg.root === root)?.independent ? root : undefined
 }
 
-export function isConfiguredSubpackagePage(route: string, app: UserConfig['app']): boolean {
-  return configuredSubpackages(app).some(pkg => pkg.pages.some(page => route === pkg.root + '/' + page))
+export function isDeclaredPage(route: string, app: UserConfig['app']): boolean {
+  return !!app?.pages?.includes(route) ||
+    configuredSubpackages(app).some(pkg => pkg.pages.some(page => route === pkg.root + '/' + page))
+}
+
+export function readProjectAppConfig(input: string, config: NonNullable<UserConfig['app']>): UserConfig['app'] {
+  const file = join(input, 'app.json')
+  if (!existsSync(file)) return config
+  const manifest = JSON.parse(readFileSync(file, 'utf8')) as UserConfig['app']
+  const packages = new Map(configuredSubpackages(manifest).map(pkg => [pkg.root, pkg]))
+  for (const pkg of configuredSubpackages(config)) {
+    const previous = packages.get(pkg.root)
+    packages.set(pkg.root, { ...previous, ...pkg, pages: [...new Set([...(previous?.pages ?? []), ...pkg.pages])] })
+  }
+  const { subPackages, ...rest } = config
+  return {
+    ...rest,
+    pages: [...new Set([...(manifest?.pages ?? []), ...(config.pages ?? [])])],
+    ...(packages.size > 0 && { subpackages: [...packages.values()] })
+  }
 }
 
 export function configuredSubpackages(app: UserConfig['app']): NonNullable<AppConfig['subpackages']> {

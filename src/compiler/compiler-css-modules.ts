@@ -23,7 +23,7 @@ export async function prepareCssModules(parsed: ParseResult, context: TransformC
     const name = typeof block.module === 'string' && block.module ? block.module : '$style'
     const style = parsed.styles[index]!
     const css = await styleParser.parseStyle(style.content, style.lang, parsed.filename,
-      createVueStyleParseOptions(style, parsed.filename, sourcemap))
+      { ...createVueStyleParseOptions(style, parsed.filename, sourcemap), preserveKeyframes: true })
     const identity = relative(inputRoot, parsed.filename).replaceAll('\\', '/')
     const id = createHash('sha256').update(identity + '\0' + name).digest('hex').slice(0, 12)
     const result = await compileStyleAsync({

@@ -4,7 +4,7 @@ import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import { unwrapSetupLiteral, readStaticScriptValue } from '@/parser/script-static-value.js'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 import { getInlineSfc } from '@/transformer/sfc-inline.js'
-import { isGenericNativeSfc, registerNativeSfc } from '@/transformer/sfc-native-events.js'
+import { isGenericNativeSfc, nativeSfcSource, registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { resolveUiTag } from '@/transformer/ui/registry.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
@@ -22,10 +22,16 @@ export function prepareNativeTemplate(parsed: ParseResult, context: TransformCon
   visit(template.ast)
   return applySourceEdits(template.content, edits)
 
-  function visit(node: VueTemplateNode): void {
+  function visit(node: VueTemplateNode, guarded = false): void {
+    if (node.type === 1) guarded ||= node.props.some(prop => prop.type === 7 && prop.exp &&
+      (prop.name === 'if' || prop.name === 'else-if' || prop.name === 'for'))
     if (node.type === 1 && node.tagType === 1 && !getInlineSfc(context, node) && resolveUiTag(node.tag, context) === undefined) {
       if (!context.isPage && !explicit && toKebabCase(node.tag) === self) {
         registerSelfComponent(context, node.tag, outputSource, isGenericSfc(parsed))
+      }
+      if (!guarded && nativeSfcSource(context, node.tag) === context.filename) {
+        throw new NativeFunctionCodegenError(node.loc.start.line,
+          `递归组件 <${node.tag}> 缺少终止条件；请在自身或祖先节点使用带有终止条件的 v-if 或 v-for`, parsed.filename)
       }
       for (const prop of isGenericNativeSfc(context, node.tag) ? node.props : []) {
         if (prop.type !== 7 || prop.name !== 'bind' || prop.arg?.type !== 4 || !prop.arg.isStatic ||
@@ -52,7 +58,17 @@ export function prepareNativeTemplate(parsed: ParseResult, context: TransformCon
         edits.push({ start, end, value: name })
       }
     }
-    if (node.type === 0 || node.type === 1) for (const child of node.children) visit(child)
+    if (node.type === 0 || node.type === 1) {
+      let siblingCondition = false
+      for (const child of node.children) {
+        if (child.type === 3 || (child.type === 2 && !child.content.trim())) continue
+        const branch = child.type === 1 ? child.props.find(prop => prop.type === 7 &&
+          (prop.name === 'if' || prop.name === 'else-if' || prop.name === 'else')) : undefined
+        visit(child, guarded || (siblingCondition && branch?.type === 7 && branch.name === 'else'))
+        siblingCondition = Boolean(branch && branch.type === 7 &&
+          (branch.name === 'if' || (siblingCondition && branch.name === 'else-if')))
+      }
+    }
   }
 }
 

@@ -65,7 +65,7 @@ export async function transformVueStyleBlocks(
     const styleTransformResult = await dependencies.styleTransformer.transformStyle(
       styleParseResult,
       context,
-      createVueStyleTransformOptions(style, options.minify)
+      { ...createVueStyleTransformOptions(style, options.minify), ...(prepared?.has(index) && { preserveKeyframes: true }) }
     )
     results.push(styleTransformResult)
   }

@@ -118,7 +118,7 @@ provide('accent', 'emerald')
     const runtime = await readTestFile('output/runtime-injection.js')
 
     expect(() => parse(childJs, { sourceType: 'script' })).not.toThrow()
-    expect(parentWxml).toContain(`fmp-inject="{{fmpInjection.merge(null, [['k_theme', currentTheme], ['k_accent', fmpProvide_k_accent]])}}"`)
+    expect(parentWxml).toContain(`fmp-inject="{{fmpInjection.merge(null, [['k_theme', fmpProvide_k_theme, 'o'], ['k_accent', fmpProvide_k_accent]])}}"`)
 
     const runtimeModule = { exports: {} }
     let childOptions: any
@@ -133,7 +133,7 @@ provide('accent', 'emerald')
     expect(typeof childOptions.observers?.fmpInject).toBe('function')
   })
 
-  it('应该对动态 key 保持显式 provide/inject 降级记录', async () => {
+  it('应该对具名提供值的动态 key 保持显式 provide/inject 降级记录', async () => {
     const componentContent = `<template>
   <view>{{ theme }}</view>
 </template>
@@ -142,7 +142,8 @@ provide('accent', 'emerald')
 import { provide, inject } from 'vue'
 
 let THEME_KEY = Symbol('theme')
-provide(THEME_KEY, 'dark')
+const providedTheme = 'dark'
+provide(THEME_KEY, providedTheme)
 const theme = inject(THEME_KEY, 'light')
 </script>`
 

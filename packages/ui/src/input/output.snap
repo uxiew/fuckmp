@@ -1,20 +1,21 @@
 --- WXML ---
-<view class="{{'fmp-ui-input-frame' + ' ' + (((focused && !disabled ? 'fmp-ui-input-frame--focused' : '') + ' ' + (showClear ? 'fmp-ui-input-frame--with-clear' : '')))}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><button wx:if="{{showClear}}" aria-label="清空输入" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE><text class="fmp-ui-input-clear-icon" data-v-SCOPE>×</text></button></view>
+<view class="{{'fmp-ui-input-frame' + ' ' + (((focused && !disabled ? 'fmp-ui-input-frame--focused' : '') + ' ' + (showClear ? 'fmp-ui-input-frame--with-clear' : '')))}}" data-v-SCOPE><input value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><button wx:if="{{showClear}}" aria-label="清空输入" catch:touchstart="onClearStart" catch:touchend="clear" catch:touchcancel="onClearCancel" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE><text class="fmp-ui-input-clear-icon" data-v-SCOPE>×</text></button></view>
 
 --- WXSS ---
 .fmp-ui-input-frame[data-v-SCOPE] {
   position: relative;
   border: 2px solid transparent;
-  border-radius: var(--fmp-ui-input-focus-radius, 10px);
+  border-radius: var(--fmp-ui-input-focus-radius, 3px);
 }.fmp-ui-input-frame--focused[data-v-SCOPE] {
   border-color: var(--fmp-ui-input-focus-ring, rgba(36, 88, 198, .16));
 }.fmp-ui-input-frame--focused .fmp-ui-input[data-v-SCOPE] {
   border-color: var(--fmp-ui-input-focus-border, var(--fmp-ui-primary-color, #2458c6));
 }.fmp-ui-input[data-v-SCOPE] {
-  min-height: 40px;
+  box-sizing: border-box;
+  height: 34px;
   padding: 0 12px;
   border: 1px solid var(--fmp-ui-border-color, #a7b1c2);
-  border-radius: var(--fmp-ui-radius, 8px);
+  border-radius: var(--fmp-ui-input-radius, 3px);
   color: var(--fmp-ui-text-color, #182032);
 }.fmp-ui-input-frame--with-clear .fmp-ui-input[data-v-SCOPE] {
   padding-right: 44px;
@@ -65,7 +66,8 @@ const { createComponent, __fmpComposition } = require('../runtime-injection.js')
 const componentOptions = {
     data: {
     focused: false,
-    focusRequested: false
+    focusRequested: false,
+    clearing: false
   },
     properties: {
       placeholder: {
@@ -88,6 +90,7 @@ const componentOptions = {
     methods: {
       clear: function() {
   if (!this.showClear.value) return;
+  this.clearing.value = false;
   {
     const _modelValue = '';
     this.setData({
@@ -101,6 +104,12 @@ const componentOptions = {
   this._nextTick(() => {
     if (!this.properties.disabled) this.focusRequested.value = true;
   });
+},
+      onClearStart: function() {
+  if (this.showClear.value) this.clearing.value = true;
+},
+      onClearCancel: function() {
+  this.clearing.value = false;
 },
       onFocus: function() {
   if (!this.properties.disabled) this.focused.value = true;
@@ -134,10 +143,10 @@ const componentOptions = {
       _emitClear: function(detail) { this.triggerEvent('clear', detail) },
       _emitUpdateValue: function(detail) { this.triggerEvent('update:value', detail) },
       _computed_showClear: function() {
-    return this.properties.clearable && !this.properties.disabled && this.data.value !== ''
+    return this.properties.clearable && !this.properties.disabled && this.data.value !== '' && (this.data.focused || this.data.clearing)
   },
       _updateComputed: function(changes) {
-    const table = [["showClear",["clearable","disabled","value"]]];
+    const table = [["showClear",["clearable","disabled","value","focused","clearing"]]];
     const writes = changes?.map(key => key.replace(/\[(\d+)\]/g, '.$1'));
     const affected = deps => !deps || writes.some(write => deps.some(dep =>
       dep === write || dep.startsWith(write + '.') || write.startsWith(dep + '.')
@@ -183,9 +192,13 @@ const componentOptions = {
         type: "ref",
         initialValue: false
       }, {
+        name: "clearing",
+        type: "ref",
+        initialValue: false
+      }, {
         name: "showClear",
         type: "computed",
-        initialValue: function() { return this.properties.clearable && !this.properties.disabled && this.data.value !== '' }
+        initialValue: function() { return this.properties.clearable && !this.properties.disabled && this.data.value !== '' && (this.focused.value || this.clearing.value) }
       }]
   };
 
