@@ -3,6 +3,8 @@
  */
 
 import type { MacroCall, VariableInfo } from '@/parser/script-parser.js'
+import * as t from '@babel/types'
+import { getStaticPropertyKey } from '@/parser/script-static-value.js'
 import { readInitializerRecord, readInitializerString } from './script-value-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import {
@@ -22,6 +24,12 @@ import { appendLifecycleCode } from './script-transformer-utils.js'
  * 将 defineExpose 标记为原生小程序目标降级记录。
  */
 export function applyDefineExposeMacro(macroCall: MacroCall, context: TransformContext): void {
+  if (t.isObjectExpression(macroCall.runtimeArgument)) {
+    context.expose.native = macroCall.runtimeArgument.properties.flatMap(property =>
+      t.isObjectProperty(property) && t.isIdentifier(property.value)
+        ? [[getStaticPropertyKey(property), property.value.name]] : [])
+    return
+  }
   const previousKeys = Array.isArray(context.expose?.keys) ? context.expose.keys : []
   context.expose = createDefineExposeDegradeRecord(macroCall.arguments?.[0], previousKeys)
 

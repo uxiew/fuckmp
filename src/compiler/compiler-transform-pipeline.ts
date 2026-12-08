@@ -34,6 +34,7 @@ import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { prepareNativeTemplate } from './compiler-native-template.js'
 import { cssModuleTemplateEdits, lowerCssModuleScript, prepareCssModules } from './compiler-css-modules.js'
 import { remapSourceOffset } from './compiler-source-edits.js'
+import { prepareGlobalProperties } from './compiler-global-properties.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -147,14 +148,21 @@ export async function parseAndTransformSfcSections(
   const cssModules = await prepareCssModules(parseResult, context, dependencies, options.sourcemap, options.inputRoot)
   let declarations = collectSfcWxs(parseResult)
   let bindings = new Set<string>()
+  const globalProperties = await prepareGlobalProperties(parseResult, options.inputRoot ?? process.cwd(),
+    dynamic.script ?? parseResult.script?.content ?? '', file => {
+      options.trackSetupDependency?.(file)
+      results.composableSources = [file]
+    })
 
   if (parseResult.script) {
     const script = { ...parseResult.script, content: lowerCssModuleScript(parseResult,
-      dynamic.script ?? parseResult.script.content, cssModules.modules) }
+      globalProperties.script, cssModules.modules) }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
       options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport,
       new Map(Array.from(templateImports, ([name, read]) => [name, read.line])), options.trackSetupDependency)
-    if (scriptParseResult.composableSources) results.composableSources = scriptParseResult.composableSources
+    if (scriptParseResult.composableSources) {
+      results.composableSources = [...(results.composableSources ?? []), ...scriptParseResult.composableSources]
+    }
     if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
       const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
@@ -206,10 +214,11 @@ export async function parseAndTransformSfcSections(
     }
   }
 
+  Object.assign(context.data, globalProperties.data)
   const wxs = validateWxs(declarations, context, bindings)
   if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
   if (parseResult.template) {
-    const edits = cssModuleTemplateEdits(parseResult, cssModules.modules, bindings)
+    const edits = [...cssModuleTemplateEdits(parseResult, cssModules.modules, bindings), ...globalProperties.templateEdits]
     const template = prepareNativeTemplate(parseResult, context, options.setupModuleTarget?.outputSource ?? context.filename,
       options.configuredComponentTags, options.globalComponentTags, edits)
     const remap = (offset: number) => remapSourceOffset(parseResult.template!.content, edits, offset)

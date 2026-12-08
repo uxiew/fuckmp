@@ -4,6 +4,7 @@ import { parse } from '@vue/compiler-sfc'
 import { parseScript, readFile, type PathResolver } from '@/utils/index.js'
 import type { UserConfig } from '@/config/user-config.js'
 import { isDeclaredPage } from '@/generator/config-generator-utils.js'
+import { lowerNativeAsyncComponents } from '@/parser/script-native-async-component.js'
 
 export async function collectLocalComponents(
   files: string[], input: string, config: UserConfig, resolver: PathResolver, app: UserConfig['app']
@@ -20,7 +21,9 @@ export async function collectLocalComponents(
       const { descriptor } = parse(await readFile(filename), { filename })
       for (const block of [descriptor.script, descriptor.scriptSetup]) {
         if (!block) continue
-        for (const stmt of parseScript(block.content).program.body) {
+        const script = parseScript(block.content)
+        lowerNativeAsyncComponents(script, filename)
+        for (const stmt of script.program.body) {
           if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type' ||
               !stmt.specifiers.some(spec => spec.type === 'ImportDefaultSpecifier')) continue
           const source = stmt.source.value

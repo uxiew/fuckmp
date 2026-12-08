@@ -4,7 +4,7 @@ import type { Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import { parseScript, traverseAST } from '@/utils/index.js'
 import { resolveLocalComposableFile } from './script-composable-resolver.js'
-import { readStaticScriptValue } from './script-static-value.js'
+import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
 
 function encodeKey(key: string): string {
   return key.replace(/[^a-zA-Z0-9]/gu, char => `_${char.codePointAt(0)!.toString(16)}_`)
@@ -19,12 +19,16 @@ function isSymbolDeclaration(node: t.Node | null | undefined): boolean {
 
 export function resolveInjectionKey(node: t.Node | undefined, scope: Scope, filename: string, inputRoot: string):
   { key: string; packetKey: string } | null {
-  const value = readStaticScriptValue(node)
+  const value = readInjectionLiteral(node)
   if (typeof value === 'string') return { key: value, packetKey: 'k_' + encodeKey(value) }
   if (!t.isIdentifier(node)) return null
   const binding = scope.getBinding(node.name)
   if (!binding?.constant) return null
   const path = binding.path
+  if (path.isVariableDeclarator() && binding.kind === 'const') {
+    const literal = readInjectionLiteral(path.node.init)
+    if (typeof literal === 'string') return { key: literal, packetKey: 'k_' + encodeKey(literal) }
+  }
   if (path.isVariableDeclarator() && binding.kind === 'const' &&
     !path.scope.getBinding('Symbol') && isSymbolDeclaration(path.node.init)) {
     const key = relative(inputRoot, filename) + '#' + node.name
@@ -77,4 +81,11 @@ export function resolveInjectionKey(node: t.Node | undefined, scope: Scope, file
   } catch {
     return null
   }
+}
+
+export function readInjectionLiteral(node: t.Node | null | undefined) {
+  const value = unwrapSetupLiteral(node)
+  return t.isTemplateLiteral(value) && value.expressions.length === 0
+    ? value.quasis[0]?.value.cooked ?? undefined
+    : readStaticScriptValue(value)
 }

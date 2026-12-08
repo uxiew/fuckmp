@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -170,10 +170,13 @@ provide('bound', bound)
       'pages/index.vue': '<template><view /></template>',
       [owner + '.vue']: `${kind === 'App' ? '' : '<template><Child /></template>'}
 <script setup>
-import { computed as derive, customRef, provide, reactive, readonly, ref, shallowRef } from 'vue'
+import { computed as derive, customRef, provide, reactive, readonly, ref, shallowRef, toRef } from 'vue'
 ${kind === 'App' ? '' : "import Child from '../components/Child.vue'"}
 const b = ref(4)
 const _fmpProvide = ref(30)
+const numberKey = 'number'
+const plainObject = { n: 12 }
+const stateForRef = reactive({ n: 20 })
 function bump() { b.value++; _fmpProvide.value++ }
 provide('c', derive(() => ({ n: b.value })))
 provide('ref', ref({ n: 1 }))
@@ -187,6 +190,10 @@ provide('custom', customRef((track, trigger) => {
   return { get() { track(); return value }, set(next) { value = next; trigger() } }
 }))
 provide('collision', _fmpProvide)
+provide(numberKey, ref(10))
+provide('plainReadonly', readonly(plainObject))
+provide('text', \`text\`)
+provide('propertyRef', toRef(stateForRef, 'n'))
 provide('bump', bump)
 </script>`,
       [consumer + '.vue']: `<template><button @tap="advance">{{ c.n }}</button></template>
@@ -201,9 +208,13 @@ const roReactive = inject('roReactive')
 const roComputed = inject('roComputed')
 const custom = inject('custom')
 const collision = inject('collision')
+const number = inject('number')
+const plainReadonly = inject('plainReadonly')
+const text = inject('text')
+const propertyRef = inject('propertyRef')
 const bump = inject('bump')
-const marked = computed(() => isReadonly(ro) && isReadonly(roReactive) && isReadonly(roComputed))
-function advance() { bump(); r.n++; state.n++; if (!isReadonly(roReactive)) roReactive.n++ }
+const marked = computed(() => isReadonly(ro) && isReadonly(roReactive) && isReadonly(roComputed) && isReadonly(plainReadonly))
+function advance() { bump(); r.n++; state.n++; number.value++; propertyRef.value++; if (!isReadonly(roReactive)) roReactive.n++ }
 </script>`
     })
     const built = runCliBuild()
@@ -221,7 +232,7 @@ function advance() { bump(); r.n++; state.n++; if (!isReadonly(roReactive)) roRe
     await runWeChatLifecycle(instance, kind === 'App' ? 'onLoad' : 'attached')
     expect(instance.data).toMatchObject({
       c: { n: 4 }, r: { n: 1 }, state: { n: 2 }, shallow: 3, ro: 7, roReactive: { n: 8 },
-      roComputed: 4, custom: 9, collision: 30, marked: true
+      roComputed: 4, custom: 9, collision: 30, number: 10, propertyRef: 20, plainReadonly: { n: 12 }, text: 'text', marked: true
     })
     dispatchWeChatEvent(instance, registration.wxml, 'button', 'tap')
     await flushWeChatWatchers()
@@ -230,7 +241,7 @@ function advance() { bump(); r.n++; state.n++; if (!isReadonly(roReactive)) roRe
       await flushWeChatWatchers()
     }
     expect(instance.data).toMatchObject({
-      c: { n: 5 }, r: { n: 2 }, state: { n: 3 }, ro: 7, roReactive: { n: 8 }, roComputed: 5, collision: 31
+      c: { n: 5 }, r: { n: 2 }, state: { n: 3 }, ro: 7, roReactive: { n: 8 }, roComputed: 5, collision: 31, number: 11, propertyRef: 21
     })
   })
 
@@ -254,6 +265,7 @@ ${source}
     const log = result.stdout + result.stderr
     expect(result.status, log).toBe(1)
     expect(log).toMatch(/app\.vue:4:.*无法生成内联 provide/)
+    expect(log).toContain('再传给 provide')
   })
 
   it.each([
@@ -493,7 +505,7 @@ provide('value', readonly(value))
       const child = createWeChatInstance(childReg.options, { fmpInject })
       await runWeChatLifecycle(child, 'attached')
       expect(child.data.value).toBe(7)
-      return { child, wxml: childReg.wxml }
+      return { child, page, wxml: childReg.wxml }
     }
     try {
       await vi.waitFor(() => loadChild(), { timeout: 5000 })
@@ -508,6 +520,16 @@ provide('value', readonly(value))
       dispatchWeChatEvent(child, wxml, 'button', 'tap')
       await flushWeChatWatchers()
       expect(child.data.value).toBe(7)
+
+      const afterGuard = logs.length
+      const providerSource = join(root, 'src/pages/index.vue')
+      await writeSources({ 'pages/index.vue': (await readFile(providerSource, 'utf8')).replace('readonly(value)', 'value') })
+      await vi.waitFor(() => expect(logs.slice(afterGuard)).toMatch(/文件重新编译完成:[^\n]*pages\/index\.vue/), { timeout: 5000 })
+      const writable = await loadChild()
+      dispatchWeChatEvent(writable.child, writable.wxml, 'button', 'tap')
+      await flushWeChatWatchers()
+      expect(writable.page.data.value).toBe(8)
+      expect(writable.child.data.value).toBe(8)
     } finally {
       dev.kill()
       await closed

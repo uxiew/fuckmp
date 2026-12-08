@@ -2875,7 +2875,7 @@ useHooks()
     expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone', optional: 'none' })
   })
 
-  it('reports source lines for injected writes and runs the remaining handler', async () => {
+  it('rejects writes to non-live injected values and runs the remaining handler', async () => {
     const { result, output } = await createTempProject({
       'components/ReadOnlyLeaf.vue': `<template><view @tap="bump">{{ count }}</view></template>
 <script setup lang="ts">
@@ -2891,10 +2891,7 @@ function bump() {
 </script>`
     })
     expect(result.errors).toEqual([])
-    expect(result.warnings).toEqual([
-      expect.objectContaining({ line: 8, message: expect.stringContaining('注入值 "a" 为只读') }),
-      expect.objectContaining({ line: 9, message: expect.stringContaining('注入值 "b" 为只读') })
-    ])
+    expect(result.warnings).toEqual([])
     const { options, wxml } = await loadWeChatRegistration(output, 'components/ReadOnlyLeaf', 'Component')
     const leaf = createWeChatInstance(options)
     setWeChatProperties(leaf, { fmpInject: { k_b: 2 } })

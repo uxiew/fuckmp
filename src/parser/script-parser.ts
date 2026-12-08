@@ -11,6 +11,8 @@ import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { lowerNativeCompositionBoundaries } from './script-native-composition-boundaries.js'
+import { lowerNativeAsyncComponents } from './script-native-async-component.js'
+import { validateNativeExpose } from './script-native-expose.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
@@ -147,6 +149,8 @@ export class ScriptParser {
 
       // 解析为 AST
       const ast = parseScript(content)
+      lowerNativeAsyncComponents(ast, filename)
+      validateNativeExpose(ast, filename, isPage)
       const rejectTopLevelAwait = (path: NodePath) => {
         if (!path.getFunctionParent()) {
           throw new NativeFunctionCodegenError(path.node.loc?.start.line,

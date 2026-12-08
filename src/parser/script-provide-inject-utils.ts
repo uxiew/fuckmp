@@ -4,7 +4,7 @@ import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { loweredReadonlySources, type CompositionApiWarning } from './script-composition-api-utils.js'
-import { resolveInjectionKey } from './script-injection-key.js'
+import { readInjectionLiteral, resolveInjectionKey } from './script-injection-key.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
 import { injectedAssignmentTarget, injectedCallWriteTargets, isGuardedInjectWrite } from './script-injected-write-utils.js'
@@ -35,7 +35,7 @@ export interface NativeInjectSpec {
 export const NATIVE_INJECT_ATTRIBUTE = 'fmp-inject'
 export const NATIVE_INJECT_PROPERTY = 'fmpInject'
 
-function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false): t.CallExpression {
+function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false, forWrite = false): t.CallExpression {
   return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('readInject')), [
     t.thisExpression(),
     spec.isPage || spec.fallbackOnly ? t.nullLiteral() : t.memberExpression(
@@ -46,7 +46,8 @@ function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess =
     t.stringLiteral(spec.variable),
     spec.defaultValue === undefined ? t.unaryExpression('void', t.numericLiteral(0)) : t.valueToNode(spec.defaultValue),
     t.booleanLiteral(forData),
-    ...(valueAccess ? [t.booleanLiteral(true)] : [])
+    ...(valueAccess || forWrite ? [t.booleanLiteral(valueAccess)] : []),
+    ...(forWrite ? [t.booleanLiteral(true)] : [])
   ])
 }
 
@@ -76,7 +77,7 @@ export function hoistInlineProvides(ast: t.File, filename: string): Map<string, 
       const scope = stmt.scope
       function hoist(initializer: t.CallExpression, api: string): t.Identifier {
         const args = initializer.arguments
-        if (args.length > 1 || (args.length === 0 && api !== 'ref' && api !== 'shallowRef') ||
+        if (args.length > (api === 'toRef' ? 2 : 1) || (args.length === 0 && api !== 'ref' && api !== 'shallowRef') ||
             (args.length > 0 && !t.isExpression(args[0]))) throw unsupportedInlineProvide(filename, line)
         const id = scope.generateUidIdentifier('fmpProvide')
         stmt.insertBefore(t.inherits(t.variableDeclaration('const', [
@@ -87,7 +88,7 @@ export function hoistInlineProvides(ast: t.File, filename: string): Map<string, 
       }
       if (t.isCallExpression(value)) {
         const api = getVueCallName(value, scope)
-        if (api && inlineReactiveApis.has(api)) {
+        if (api && (inlineReactiveApis.has(api) || api === 'toRef' && isReactivePropertyRef(value, scope))) {
           call.arguments[1] = hoist(value, api)
         } else if (api === 'readonly' || api === 'shallowReadonly') {
           const source = unwrapSetupLiteral(value.arguments[0])
@@ -95,7 +96,7 @@ export function hoistInlineProvides(ast: t.File, filename: string): Map<string, 
           const sourceApi = t.isCallExpression(source) ? getVueCallName(source, scope) : null
           if (t.isCallExpression(source) && sourceApi && inlineReactiveApis.has(sourceApi)) {
             value.arguments[0] = hoist(source, sourceApi)
-          } else if ((t.isObjectExpression(source) || t.isArrayExpression(source)) && readStaticScriptValue(source) !== undefined) {
+          } else if (isStaticReadonlyContainer(source, scope)) {
             const reactive = t.callExpression(t.identifier('reactive'), [source])
             loweredComposableApis.set(reactive, 'reactive')
             value.arguments[0] = hoist(reactive, 'reactive')
@@ -111,9 +112,25 @@ export function hoistInlineProvides(ast: t.File, filename: string): Map<string, 
   return bindings
 }
 
+function isStaticReadonlyContainer(source: t.Expression, scope: Scope): boolean {
+  const binding = t.isIdentifier(source) ? scope.getBinding(source.name) : undefined
+  const value = binding?.constant && binding.kind === 'const' && binding.path.isVariableDeclarator()
+    ? unwrapSetupLiteral(binding.path.node.init) : source
+  return (t.isObjectExpression(value) || t.isArrayExpression(value)) && readStaticScriptValue(value) !== undefined
+}
+
+function isReactivePropertyRef(call: t.CallExpression, scope: Scope): boolean {
+  const source = call.arguments[0]
+  const binding = t.isIdentifier(source) ? scope.getBinding(source.name) : undefined
+  const declaration = binding?.path
+  const initializer = declaration?.isVariableDeclarator() ? declaration.node.init : undefined
+  return call.arguments.length === 2 && typeof readStaticScriptValue(call.arguments[1]) === 'string' &&
+    t.isCallExpression(initializer) && ['reactive', 'shallowReactive'].includes(getVueCallName(initializer, scope) ?? '')
+}
+
 export function unsupportedInlineProvide(filename: string, line: number | undefined, detail?: string): NativeFunctionCodegenError {
   return new NativeFunctionCodegenError(line,
-    `无法生成内联 provide${detail ? `：${detail}` : ' 的原生注入'}；请使用静态键及可编译的响应式初始化、静态值或 setup 函数`, filename)
+    `无法生成内联 provide${detail ? `：${detail}` : ' 的原生注入'}；请使用静态键，并尝试先将受支持的响应式值、静态值或 setup 函数声明为具名变量，再传给 provide`, filename)
 }
 
 export function extractNativeProvideInject(
@@ -166,7 +183,7 @@ export function extractNativeProvideInject(
             (binding?.constant && binding.path.isVariableDeclarator() ? loweredReadonlySources.get(binding.path.node) : undefined)
           const initializer = binding?.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()
             ? unwrapSetupLiteral(binding.path.node.init) : undefined
-          const staticValue = readStaticScriptValue(t.isObjectExpression(initializer) || t.isArrayExpression(initializer) ? initializer : value)
+          const staticValue = readInjectionLiteral(t.isObjectExpression(initializer) || t.isArrayExpression(initializer) ? initializer : value)
           if (staticValue !== undefined) {
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (readonlySource && t.isIdentifier(readonlySource.value) && refNames.has(readonlySource.value.name)) {
@@ -248,10 +265,7 @@ export function extractNativeProvideInject(
               const binding = path.scope.getBinding(target.object.name)
               const spec = binding && injectBindings.get(binding)
               if (spec && binding) {
-                if (!isGuardedInjectWrite(path, binding)) warnings.push({ api: 'inject', message: `注入值 "${spec.variable}" 为只读，原生实例将拒绝写入`, line: path.node.loc?.start.line })
-                target.object = t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('protectInjectWrite')), [
-                  nativeInjectRead(spec)
-                ])
+                target.object = nativeInjectRead(spec, false, false, true)
                 return
               }
             }
