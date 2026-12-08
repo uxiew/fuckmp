@@ -18,6 +18,7 @@ export type SfcCandidate = {
   emits?: readonly string[]
   issue?: InlineIssue
   fallbackSlots?: ReadonlySet<string>
+  generic?: boolean
 }
 type ReportInlineIssue = (line: number, reason: string) => undefined
 

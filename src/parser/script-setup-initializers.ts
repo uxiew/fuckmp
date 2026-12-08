@@ -10,13 +10,19 @@ export function collectSetupInitializers(ast: t.File, filename: string,
   writableSetup: ReadonlySet<string>, moduleIdentifier?: string): Map<string, SetupInitializer> {
   const initializers = new Map<string, SetupInitializer>()
   const refKinds = new Map<string, string>()
-  const containers = new Map<string, { value: t.Expression; declaration: NodePath<t.VariableDeclarator> }>()
+  const containers = new Map<string, { value: t.Expression; declaration: NodePath<t.VariableDeclarator>; customFactory?: true }>()
   traverseAST(ast, {
     VariableDeclarator(path) {
       const { id, init } = path.node
       if (!t.isIdentifier(id) || !isSetupDeclaration(path.parentPath) ||
         t.isFunctionExpression(init) || t.isArrowFunctionExpression(init)) return
       const macro = t.isCallExpression(init) ? getVueCallName(init, path.scope) : null
+      if (macro === 'customRef' && t.isCallExpression(init) && t.isExpression(init.arguments[0])) {
+        initializers.set(id.name, { kind: 'deferred', expression: '' })
+        containers.set(id.name, { value: init.arguments[0], declaration: path, customFactory: true })
+        refKinds.set(id.name, 'ref')
+        return
+      }
       if (macro === 'useTemplateRef') {
         initializers.set(id.name, { kind: 'static', value: null })
         refKinds.set(id.name, 'ref')
@@ -52,8 +58,8 @@ export function collectSetupInitializers(ast: t.File, filename: string,
     }
   })
 
-  for (const [name, { value, declaration }] of containers) {
-    const expression = lowerSetupContainer(value, declaration, initializers, refKinds, filename)
+  for (const [name, { value, declaration, customFactory }] of containers) {
+    const expression = lowerSetupContainer(value, declaration, initializers, refKinds, filename, customFactory)
     initializers.set(name, { kind: 'deferred', expression, ...(writableSetup.has(name) && { writable: true }) })
   }
 
@@ -77,9 +83,11 @@ function lowerSetupContainer(
   declaration: NodePath<t.VariableDeclarator>,
   initializers: ReadonlyMap<string, SetupInitializer>,
   refKinds: ReadonlyMap<string, string>,
-  filename: string
+  filename: string,
+  customFactory?: true
 ): string {
   const file = t.file(t.program([t.expressionStatement(t.cloneNode(expression))]))
+  let instance: t.Identifier | undefined
   function unsupported(path: NodePath, name: string): never {
     throw new NativeFunctionCodegenError(path.node.loc?.start.line ?? expression.loc?.start.line,
       '原生 setup 字面量初始化无法访问 ' + name + '；请改用静态导入、原生全局函数或已映射的 setup 绑定', filename)
@@ -99,7 +107,10 @@ function lowerSetupContainer(
     ForInStatement(path) { if (!t.isVariableDeclaration(path.node.left)) checkWrite(path.get('left')) },
     ForOfStatement(path) { if (!t.isVariableDeclaration(path.node.left)) checkWrite(path.get('left')) },
     ThisExpression(path) {
-      if (path.node.loc && !path.findParent(parent => parent.isFunction() && !parent.isArrowFunctionExpression())) {
+      if (customFactory && !path.node.loc) {
+        instance ??= declaration.scope.generateUidIdentifier('instance')
+        path.replaceWith(t.cloneNode(instance))
+      } else if (path.node.loc && !path.findParent(parent => parent.isFunction() && !parent.isArrowFunctionExpression())) {
         path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
       }
     },
@@ -121,23 +132,32 @@ function lowerSetupContainer(
           ? binding.path.node.init : null
       if (t.isFunctionDeclaration(fn) || t.isFunctionExpression(fn) || t.isArrowFunctionExpression(fn)) {
         const access = instanceValue(name)
+        const receiver = customFactory ? (instance ??= declaration.scope.generateUidIdentifier('instance')) : t.thisExpression()
+        access.object = t.cloneNode(receiver)
         path.replaceWith(parent.isCallExpression({ callee: path.node }) || parent.isOptionalCallExpression({ callee: path.node })
           ? access
-          : t.callExpression(t.memberExpression(access, t.identifier('bind')), [t.thisExpression()]))
+          : t.callExpression(t.memberExpression(access, t.identifier('bind')), [t.cloneNode(receiver)]))
         return
       }
       const initial = initializers.get(name)
       if (initial && initial.kind !== 'unsupported' && binding?.path.isVariableDeclarator() &&
         binding.path.node !== declaration.node && isSetupDeclaration(binding.path.parentPath)) {
-        path.replaceWith(setupValue(name, initial, refKinds))
+        const access = setupValue(name, initial, refKinds)
+        if (customFactory) {
+          let root = access
+          while (t.isMemberExpression(root.object)) root = root.object
+          instance ??= declaration.scope.generateUidIdentifier('instance')
+          root.object = t.cloneNode(instance)
+        }
+        path.replaceWith(access)
         return
       }
       unsupported(path, name)
     }
   })
   const value = (file.program.body[0] as t.ExpressionStatement).expression
-  const initialize = t.functionExpression(null, [], t.blockStatement([t.returnStatement(value)]))
-  return '(' + printNativeFunction(initialize, filename) + ').call(this)'
+  const initialize = t.functionExpression(null, instance ? [instance] : [], t.blockStatement([t.returnStatement(value)]))
+  return '(' + printNativeFunction(initialize, filename) + (instance ? ').call(this, this)' : ').call(this)')
 }
 
 function lowerExpression(

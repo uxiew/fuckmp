@@ -5,13 +5,18 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, extname, relative, resolve } from 'node:path'
 import * as t from '@babel/types'
+import { NATIVE_PAGE_LIFECYCLE_HOOKS } from '@/types/index.js'
 import { parseScript, traverseAST } from '@/utils/index.js'
 import { getVueCallName } from './script-binding-utils.js'
 import { readStaticScriptValue, type StaticValue } from './script-static-value.js'
 import { isSetupUtilityImport } from './script-setup-modules.js'
 
-export const nativeComposablePageHooks = new Set([
-  'onLoad', 'onShow', 'onReady', 'onHide', 'onUnload', 'onPullDownRefresh'
+export const nativeComposablePageHooks = NATIVE_PAGE_LIFECYCLE_HOOKS
+export const nativePageHookSources = new Set([
+  '@dcloudio/uni-app',
+  'vue',
+  'fuckmp',
+  'fuckmp/runtime'
 ])
 
 export interface SharedComposableState {
@@ -73,7 +78,7 @@ export function loadExternalComposable(
 
   const ast = parseScript(readFileSync(sourceFile, 'utf8'))
   const vueAliases = collectImportAliases(ast, 'vue')
-  const pageHookAliases = collectImportAliases(ast, '@dcloudio/uni-app')
+  const pageHookAliases = collectImportAliases(ast, nativePageHookSources)
   const { sharedState, moduleBindings } = collectModuleState(ast, relative(inputRoot, realpathSync(sourceFile)))
   const utilityImports: ResolvedExternalComposable['utilityImports'] = new Map()
   for (const stmt of ast.program.body) {
@@ -160,10 +165,11 @@ export function toFunctionDeclaration(name: string, node: t.Node): t.FunctionDec
   return null
 }
 
-function collectImportAliases(ast: t.File, source: string): Map<string, string> {
+function collectImportAliases(ast: t.File, source: string | ReadonlySet<string>): Map<string, string> {
   const aliases = new Map<string, string>()
   for (const stmt of ast.program.body) {
-    if (!t.isImportDeclaration(stmt) || stmt.source.value !== source || stmt.importKind === 'type') continue
+    if (!t.isImportDeclaration(stmt) || stmt.importKind === 'type') continue
+    if (typeof source === 'string' ? stmt.source.value !== source : !source.has(stmt.source.value)) continue
     for (const spec of stmt.specifiers) {
       if (t.isImportSpecifier(spec) && spec.importKind !== 'type') {
         const imported = t.isIdentifier(spec.imported) ? spec.imported.name : spec.imported.value

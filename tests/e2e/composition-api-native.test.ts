@@ -3334,7 +3334,6 @@ function run() {
         <script setup lang="ts">
         import {
           ref,
-          customRef,
           getCurrentInstance,
           useSlots,
           useAttrs,
@@ -3343,7 +3342,6 @@ function run() {
         } from 'vue'
 
         const ok = ref('yes')
-        const cr = customRef((track, trigger) => ({ get() { track(); return 1 }, set() { trigger() } }))
         const inst = getCurrentInstance()
         const slots = useSlots()
         const attrs = useAttrs()
@@ -3355,7 +3353,6 @@ function run() {
 
     expect(result.errors).toEqual([])
     const warningMessages = result.warnings.map(w => w.message)
-    expect(warningMessages.some(m => m.includes('customRef'))).toBe(true)
     expect(warningMessages.some(m => m.includes('getCurrentInstance'))).toBe(true)
     expect(warningMessages.some(m => m.includes('useSlots'))).toBe(true)
     expect(warningMessages.some(m => m.includes('useAttrs'))).toBe(true)

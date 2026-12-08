@@ -14,7 +14,46 @@ const providerConsumers = new WeakMap();
 const consumerLinks = new WeakMap();
 const consumerProviders = new WeakMap();
 const providedObjects = new WeakSet();
+let appProvider;
 let nextProviderId = 0;
+
+function getAppProvider() {
+  if (typeof getApp === 'function') {
+    try {
+      const app = getApp({ allowDefault: false });
+      if (app) return app;
+    } catch {
+      try {
+        const app = getApp();
+        if (app) return app;
+      } catch {}
+    }
+  }
+  return appProvider;
+}
+
+function hasProvidedKey(provider, key) {
+  return !!(provider && Array.isArray(provider._fmpProvideKeys) && provider._fmpProvideKeys.includes(key));
+}
+
+function applyAppDataPatch(data, patch) {
+  for (const [key, value] of Object.entries(patch || {})) {
+    const parts = Array.from(key.matchAll(/\\[(\\d+)\\]|\\.?([^.[\\]]+)/g), ([, index, property]) =>
+      ({ key: index ?? property, indexed: index !== undefined }));
+    if (!parts.length) continue;
+    let parent = data;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i].key;
+      if (!Object.prototype.hasOwnProperty.call(parent, part) || !parent[part] || typeof parent[part] !== 'object') {
+        parent[part] = parts[i + 1].indexed ? [] : {};
+      }
+      parent = parent[part];
+    }
+    const field = parts[parts.length - 1].key;
+    if (value === undefined && parts.length > 1) delete parent[field];
+    else parent[field] = value === undefined ? null : value;
+  }
+}
 
 function relationBehavior(key, role) {
   let pair = relationBehaviors.get(key);
@@ -170,6 +209,39 @@ const __fmpComposition = {
   triggerVersion(value) {
     return triggerVersions.get(value) || 0;
   },
+  registerAppProvider(app) {
+    appProvider = app;
+    if (typeof app.data === 'function') app.data = app.data();
+    else if (!app.data || typeof app.data !== 'object') app.data = {};
+    if (typeof app._updateComputed === 'function') {
+      if (typeof app.setData !== 'function') {
+        app.setData = function(patch, callback) {
+          applyAppDataPatch(app.data, patch);
+          if (typeof callback === 'function') callback();
+        };
+      }
+      initializeNativeData(app);
+      const writeComputed = app._setComputedData;
+      app._setComputedData = function(patch) {
+        writeComputed.call(this, patch);
+        __fmpComposition.notifyProvide(app);
+      };
+    }
+    if (typeof app.setData === 'function') {
+      const write = app.setData;
+      app.setData = function() {
+        const result = write.apply(this, arguments);
+        __fmpComposition.notifyProvide(app);
+        return result;
+      };
+    } else {
+      app.setData = function(patch, callback) {
+        applyAppDataPatch(app.data, patch);
+        __fmpComposition.notifyProvide(app);
+        if (typeof callback === 'function') callback();
+      };
+    }
+  },
   registerProvides(instance, methods) {
     const patch = {};
     for (const [key, method] of methods) {
@@ -178,7 +250,8 @@ const __fmpComposition = {
       providedFunctions.set(token, fn.bind(instance));
       patch[key] = token;
     }
-    instance.setData(patch);
+    if (typeof instance.setData === 'function') instance.setData(patch);
+    else applyAppDataPatch(instance.data || (instance.data = {}), patch);
   },
   unregisterProvides(instance, keys) {
     for (const key of keys) {
@@ -193,7 +266,8 @@ const __fmpComposition = {
       providerTokens.set(token, instance);
       patch[key] = token;
     }
-    instance.setData(patch);
+    if (typeof instance.setData === 'function') instance.setData(patch);
+    else applyAppDataPatch(instance.data || (instance.data = {}), patch);
   },
   providedRef(instance, name) {
     return Object.defineProperty({ _isRef: true, _fmpProvidedRef: true }, 'value', {
@@ -282,20 +356,26 @@ const __fmpComposition = {
         value = mark ? providedFunctions.get(packet[key]) : packet[key];
       }
     } else {
-      isDefault = true;
-      let defaults = injectionDefaults.get(instance);
-      if (!defaults) injectionDefaults.set(instance, defaults = new Map());
-      if (!defaults.has(variable)) {
-        const getter = instance['_fmpDefault_' + variable];
-        const previous = refreshInjectionDefault;
-        refreshInjectionDefault = () => { if (defaults.has(variable)) refreshInjects(instance); };
-        try {
-          defaults.set(variable, typeof getter === 'function' ? getter.call(instance) : defaultValue);
-        } finally {
-          refreshInjectionDefault = previous;
+      const app = getAppProvider();
+      if (hasProvidedKey(app, key)) {
+        if (!instance.__fmpInjectDetached) subscribeProvider(instance, app);
+        value = readProvided(app, key);
+      } else {
+        isDefault = true;
+        let defaults = injectionDefaults.get(instance);
+        if (!defaults) injectionDefaults.set(instance, defaults = new Map());
+        if (!defaults.has(variable)) {
+          const getter = instance['_fmpDefault_' + variable];
+          const previous = refreshInjectionDefault;
+          refreshInjectionDefault = () => { if (defaults.has(variable)) refreshInjects(instance); };
+          try {
+            defaults.set(variable, typeof getter === 'function' ? getter.call(instance) : defaultValue);
+          } finally {
+            refreshInjectionDefault = previous;
+          }
         }
+        value = defaults.get(variable);
       }
-      value = defaults.get(variable);
     }
     if (valueAccess && (providedObjects.has(value) ||
       (isDefault && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;

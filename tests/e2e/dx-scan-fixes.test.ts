@@ -346,13 +346,13 @@ function hit() {}
     const customModelFile = join(input, 'components/CustomModel.vue')
     const namedOptionsFile = join(input, 'components/NamedOptions.vue')
 
-    expect(result.warnings).toContainEqual(expect.objectContaining({
+    expect(result.warnings).not.toContainEqual(expect.objectContaining({
       file: pageFile, line: 3, message: expect.stringContaining('v-model')
     }))
-    expect(result.warnings).toContainEqual(expect.objectContaining({
+    expect(result.warnings).not.toContainEqual(expect.objectContaining({
       file: customModelFile, line: 5, message: expect.stringContaining('defineModel 降级')
     }))
-    expect(result.warnings).toContainEqual(expect.objectContaining({
+    expect(result.warnings).not.toContainEqual(expect.objectContaining({
       file: customModelFile, line: 8, message: expect.stringContaining('defineModel 降级')
     }))
     expect(result.warnings).toContainEqual(expect.objectContaining({

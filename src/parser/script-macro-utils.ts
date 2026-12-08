@@ -50,6 +50,12 @@ export function getArrayPatternFirstIdentifier(pattern: ArrayPattern): string {
   return firstElement?.type === 'Identifier' ? firstElement.name : ''
 }
 
+export const transformedModelBindings = new WeakMap<CallExpression, string>()
+
+export function modelModifiersProperty(name: string): string {
+  return name === 'modelValue' ? 'modelModifiers' : name + 'Modifiers'
+}
+
 /**
  * 提取 withDefaults(defineProps(), defaults) 中的默认值。
  */
@@ -73,7 +79,7 @@ export function extractDefineModelInfo(
   type: string
   default: StaticValue | undefined
   required: boolean
-  unsupportedOptions?: string[]
+  transformedBinding?: string
 } {
   const firstArg = node.arguments[0]
   const secondArg = node.arguments[1]
@@ -81,12 +87,11 @@ export function extractDefineModelInfo(
   const optionsNode = hasNamedModel ? secondArg : firstArg
   const options = t.isObjectExpression(optionsNode) ? optionsNode.properties : []
   const getOption = (name: string) => options.find(option =>
-    t.isObjectProperty(option) ? getStaticPropertyKey(option) === name :
-      t.isObjectMethod(option) && !option.computed && t.isIdentifier(option.key, { name }))
+    !t.isSpreadElement(option) && getStaticPropertyKey(option) === name)
   const typeOption = getOption('type')
   const defaultOption = getOption('default')
   const requiredOption = getOption('required')
-  const unsupportedOptions = ['get', 'set'].filter(name => Boolean(getOption(name)))
+  const transformedBinding = transformedModelBindings.get(node)
   const modelDefault = readStaticDefault(t.isObjectProperty(defaultOption) ? defaultOption.value : defaultOption)
 
   return {
@@ -95,7 +100,7 @@ export function extractDefineModelInfo(
     type: inferDefineModelType(node, t.isObjectProperty(typeOption) ? typeOption.value : undefined, modelDefault),
     default: modelDefault,
     required: t.isObjectProperty(requiredOption) && t.isBooleanLiteral(requiredOption.value, { value: true }),
-    ...(unsupportedOptions.length > 0 && { unsupportedOptions })
+    ...(transformedBinding && { transformedBinding })
   }
 }
 

@@ -167,10 +167,10 @@ export class ConfigManager {
   /**
    * 从 JSON 导入配置
    */
-  static fromJSON(json: string): ConfigManager {
+  static fromJSON(json: string, defaults: Partial<CompilerOptions> = {}): ConfigManager {
     try {
       const options = JSON.parse(json)
-      return new ConfigManager(options)
+      return new ConfigManager({ ...defaults, ...options })
     } catch (error) {
       throw new Error(`配置 JSON 解析失败: ${error}`)
     }
@@ -179,38 +179,38 @@ export class ConfigManager {
   /**
    * 从文件加载配置
    */
-  static async fromFile(filePath: string): Promise<ConfigManager> {
+  static async fromFile(filePath: string, defaults: Partial<CompilerOptions> = {}): Promise<ConfigManager> {
     try {
       const { readFile } = await import('@/utils/index.js')
       const content = await readFile(filePath)
       const absolutePath = resolve(filePath)
 
       if (filePath.endsWith('.json')) {
-        return ConfigManager.fromJSON(content)
+        return ConfigManager.fromJSON(content, defaults)
       } else if (filePath.endsWith('.ts')) {
         // 动态导入 TS 配置文件
         const configModule = await import(pathToFileURL(absolutePath).href)
         const options = configModule.default || configModule
-        return new ConfigManager(options)
+        return new ConfigManager({ ...defaults, ...options })
       } else if (filePath.endsWith('.cjs')) {
         // CommonJS 配置文件
         const require = createRequire(import.meta.url)
         delete require.cache[require.resolve(absolutePath)]
         const options = require(absolutePath)
-        return new ConfigManager(options)
+        return new ConfigManager({ ...defaults, ...options })
       } else if (filePath.endsWith('.js')) {
         // .js 配置：先尝试 ESM 动态导入，失败则兼容 legacy module.exports
         try {
           const configModule = await import(pathToFileURL(absolutePath).href)
           const options = configModule.default || configModule
-          return new ConfigManager(options)
+          return new ConfigManager({ ...defaults, ...options })
         } catch {
           const module = { exports: {} as Partial<CompilerOptions> }
           const exports = module.exports
           const require = createRequire(pathToFileURL(absolutePath).href)
           const evaluator = new Function('module', 'exports', 'require', '__dirname', '__filename', content)
           evaluator(module, exports, require, dirname(absolutePath), absolutePath)
-          return new ConfigManager(module.exports)
+          return new ConfigManager({ ...defaults, ...module.exports })
         }
       } else {
         throw new Error('不支持的配置文件格式')

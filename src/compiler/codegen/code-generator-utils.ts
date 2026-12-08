@@ -1,7 +1,7 @@
 /**
  * CodeGenerator 轻量代码片段工具。
  */
-import type { TransformContext } from '@/types/index.js'
+import { NATIVE_RETURN_VALUE_PAGE_HOOKS, type TransformContext } from '@/types/index.js'
 import type { RuntimeInjectionConfig } from '../runtime-injector'
 import { posix } from 'node:path'
 
@@ -133,6 +133,8 @@ export function createLifecycleOptions(lifecycle?: Record<string, string>): Nati
 
     if (hookName === 'onLoad') {
       result[hookName] = `function(options) {\n    ${handler.trim()}\n  }`
+    } else if (NATIVE_RETURN_VALUE_PAGE_HOOKS.has(hookName)) {
+      result[hookName] = `function() {\n    let __fmpHookResult;\n    ${handler.trim()}\n    return __fmpHookResult;\n  }`
     } else if (hookName.startsWith('pageLifetimes.')) {
       const pageLifetimeName = hookName.replace('pageLifetimes.', '')
       result.pageLifetimes ??= {}

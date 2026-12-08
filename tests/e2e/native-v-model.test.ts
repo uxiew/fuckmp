@@ -157,8 +157,8 @@ const [count, countModifiers] = defineModel<number>('count', { default: 0 })
 
     expect(childJs).toContain("this.triggerEvent('update:modelValue', value)")
     expect(childJs).toContain("this.triggerEvent('update:count', value)")
-    expect(childJs).not.toContain('modelModifiers')
-    expect(childJs).not.toContain('countModifiers')
+    expect(childJs).toContain('modelModifiers: {')
+    expect(childJs).toContain('countModifiers: {')
   })
 
   it.each(['Page', 'Component'] as const)('%s 原生表单绑定写回响应式源并省略不支持的绑定', async register => {

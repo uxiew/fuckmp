@@ -31,6 +31,44 @@ function shallowRef(value, context, name) {
   return createRefProxy(value, context, name, true);
 }
 
+function initializeCustomRef(instance, name, factory) {
+  const dependency = { version: 0 };
+  const track = () => {
+    nativeWatcherRead(dependency, 'version', dependency.version);
+    if (nativeWatcherReads) nativeWatcherReads.custom.add(dependency);
+  };
+  const publish = () => {
+    const previousReads = nativeWatcherReads;
+    nativeWatcherReads = undefined;
+    let value;
+    try {
+      value = accessors.get();
+    } finally {
+      nativeWatcherReads = previousReads;
+    }
+    instance.setData?.({ [name]: toNativeSetupData(value) });
+  };
+  let accessors;
+  const trigger = () => {
+    dependency.version++;
+    if (accessors) publish();
+  };
+  accessors = factory.call(instance, track, trigger);
+  instance[name] = new Proxy({ _isRef: true, _key: name }, {
+    get(target, key) {
+      if (key !== 'value') return Reflect.get(target, key);
+      if (nativeWatcherReads) nativeWatcherReads.readCustom = true;
+      return accessors.get();
+    },
+    set(target, key, value) {
+      if (key !== 'value') return Reflect.set(target, key, value);
+      accessors.set(value);
+      return true;
+    }
+  });
+  publish();
+}
+
 function isRefProxyTarget(value) {
   if (!value || typeof value !== 'object' || rawObjects.has(value)) return false;
   if (Array.isArray(value)) return true;

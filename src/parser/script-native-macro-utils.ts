@@ -1,20 +1,56 @@
 import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
-import { getVueCallName, isInjectRefDefault, isSetupDeclaration } from './script-binding-utils.js'
+import { getVueCallName, isInjectRefDefault, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { getStaticPropertyKey, isSetupContainerLiteral, readStaticScriptValue } from './script-static-value.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
+import { createValidatedEmit } from './script-native-emit-validator.js'
+import { modelModifiersProperty, transformedModelBindings } from './script-macro-utils.js'
+import { NativeFunctionCodegenError } from './native-function-codegen.js'
 
-export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>()): CompositionApiWarning[] {
-  const emitBindings = new Set<Binding>()
+export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>(),
+  validateEmitPayloads = false): CompositionApiWarning[] {
+  const emitBindings = new Map<Binding, t.Identifier | undefined>()
+  const emitMethods = new WeakMap<t.CallExpression, t.Identifier>()
   const warnings: CompositionApiWarning[] = []
-  const modelBindings = new Map<Binding, string>()
+  const modelBindings = new Map<Binding, { name: string; transformed?: string }>()
+  const modifierBindings = new Map<Binding, string>()
   const propBindings = new Map<Binding, { property?: string }>()
   const methodBindings = new Set<Binding>()
   const reactiveBindings = new Set<Binding>()
   const refBindings = new Set<Binding>()
   const staticBindings = new Set<Binding>()
   const writableBindings = new Set<Binding>()
+
+  traverseAST(ast, {
+    Program(program) {
+      const declarations: t.Statement[] = []
+      for (const statement of program.get('body')) {
+        if (!statement.isVariableDeclaration()) continue
+        for (const path of statement.get('declarations')) {
+          const { init, id } = path.node
+          if (!t.isCallExpression(init)) continue
+          const macro = getVueCallName(init, path.scope)
+          if (macro === 'defineModel') {
+            const computed = createModelComputed(path, init, filename)
+            if (computed) declarations.push(computed)
+          } else if (validateEmitPayloads && macro === 'defineEmits' && t.isObjectExpression(init.arguments[0]) && t.isIdentifier(id)) {
+            const used = path.scope.getBinding(id.name)?.referencePaths.some(ref =>
+              (ref.parentPath?.isCallExpression() || ref.parentPath?.isOptionalCallExpression()) && ref.key === 'callee')
+            if (!used) continue
+            const method = program.scope.generateUidIdentifier('fmpValidatedEmit')
+            emitMethods.set(init, method)
+            declarations.push(createValidatedEmit(program.scope, method, init.arguments[0]))
+          }
+        }
+      }
+      if (declarations.length) {
+        program.pushContainer('body', declarations)
+        program.scope.crawl()
+      }
+      program.stop()
+    }
+  })
 
   function rewriteTarget(path: NodePath): void {
     if (!isInstanceExpression(path)) return
@@ -85,11 +121,26 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       if (!binding) return
 
       if (t.isIdentifier(id) && (macro === 'reactive' || macro === 'computed')) reactiveBindings.add(binding)
-      if (t.isIdentifier(id) && (macro === 'ref' || macro === 'useTemplateRef')) refBindings.add(binding)
-      if (macro === 'defineEmits' && t.isIdentifier(id)) emitBindings.add(binding)
+      if (t.isIdentifier(id) && (macro === 'ref' || macro === 'customRef' || macro === 'useTemplateRef')) refBindings.add(binding)
+      if (macro === 'defineEmits' && t.isIdentifier(id)) {
+        const definition = init.arguments[0]
+        emitBindings.set(binding, emitMethods.get(init))
+        if (t.isObjectExpression(definition)) {
+          init.arguments[0] = t.arrayExpression(definition.properties.flatMap(prop => {
+            if (!t.isObjectProperty(prop) && !t.isObjectMethod(prop)) return []
+            const key = getStaticPropertyKey(prop)
+            return key === undefined ? [] : [t.stringLiteral(key)]
+          }))
+        }
+      }
       if (macro === 'defineModel') {
-        const name = init.arguments[0]
-        modelBindings.set(binding, t.isStringLiteral(name) ? name.value : 'modelValue')
+        const arg = init.arguments[0]
+        const name = t.isStringLiteral(arg) ? arg.value : 'modelValue'
+        const transformed = transformedModelBindings.get(init)
+        modelBindings.set(binding, { name, ...(transformed && { transformed }) })
+        const modifiers = t.isArrayPattern(id) ? id.elements[1] : undefined
+        const modifier = t.isIdentifier(modifiers) ? path.scope.getBinding(modifiers.name) : undefined
+        if (modifier) modifierBindings.set(modifier, modelModifiersProperty(name))
       }
     }
   })
@@ -102,8 +153,11 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
     ReferencedIdentifier(path) {
       if (path.findParent(parent => parent.isTSType())) return
       const binding = path.scope.getBinding(path.node.name)
+      const modifiers = binding && modifierBindings.get(binding)
       const prop = binding ? propBindings.get(binding) : undefined
-      if (prop) {
+      if (modifiers) {
+        path.replaceWith(instanceMember('properties', modifiers))
+      } else if (prop) {
         path.replaceWith(prop.property === undefined
           ? t.memberExpression(t.thisExpression(), t.identifier('properties'))
           : modelData(prop.property))
@@ -130,7 +184,8 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
             message: '微信自定义事件只接收一个 payload；请将多个参数合并为一个数组或对象'
           })
         }
-        path.node.callee = t.memberExpression(t.thisExpression(), t.identifier('triggerEvent'))
+        const method = emitBindings.get(binding)
+        path.node.callee = t.memberExpression(t.thisExpression(), method ? t.cloneNode(method) : t.identifier('triggerEvent'))
       } else if (binding && methodBindings.has(binding) && isInstanceExpression(path)) {
         path.node.callee = t.memberExpression(t.thisExpression(), t.identifier(callee.name))
       }
@@ -143,8 +198,13 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       }
 
       const binding = path.scope.getBinding(object.name)
-      const name = binding ? modelBindings.get(binding) : undefined
-      if (name === undefined) return
+      const model = binding ? modelBindings.get(binding) : undefined
+      if (!model) return
+      const { name, transformed } = model
+      if (transformed) {
+        path.replaceWith(instanceMember(transformed, 'value'))
+        return
+      }
 
       const parent = path.parentPath
       if (parent.isAssignmentExpression() && parent.node.left === path.node) {
@@ -160,6 +220,59 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
     }
   })
   return warnings
+}
+
+function createModelComputed(path: NodePath<t.VariableDeclarator>, call: t.CallExpression, filename: string): t.Statement | undefined {
+  const fail = (node: t.Node, detail: string): never => {
+    throw new NativeFunctionCodegenError(node.loc?.start.line ?? call.loc?.start.line, 'defineModel ' + detail, filename)
+  }
+  const { id } = path.node
+  if (!t.isIdentifier(id) && !(t.isArrayPattern(id) && t.isIdentifier(id.elements[0]) &&
+    id.elements.length <= 2 && (!id.elements[1] || t.isIdentifier(id.elements[1])))) {
+    fail(id, '原生目标需要标识符或 [model, modifiers] 解构')
+  }
+  const first = call.arguments[0]
+  const named = t.isStringLiteral(first)
+  const name = named ? first.value : 'modelValue'
+  const options = named ? call.arguments[1] : first
+  if (!options) return
+  if (!t.isObjectExpression(options)) return fail(options, '原生目标需要静态选项对象')
+  const functions = new Map<string, t.ArrowFunctionExpression>()
+  for (const property of options.properties) {
+    if (t.isSpreadElement(property)) return fail(property, '原生目标不支持展开选项')
+    const key = getStaticPropertyKey(property)
+    if (!key) return fail(property, '原生目标需要静态选项键')
+    if (key !== 'get' && key !== 'set') continue
+    const fn = t.isObjectMethod(property) && property.kind === 'method' ? property :
+      t.isObjectProperty(property) ? property.value : undefined
+    if (!(t.isObjectMethod(fn) || t.isFunctionExpression(fn) || t.isArrowFunctionExpression(fn)) ||
+      fn.async || (!t.isArrowFunctionExpression(fn) && fn.generator)) {
+      return fail(property, `的 ${key} 需要内联同步函数`)
+    }
+    const arrow = t.arrowFunctionExpression(fn.params as t.ArrowFunctionExpression['params'], fn.body)
+    functions.set(key, t.cloneNode(t.inherits(arrow, fn)))
+  }
+  if (!functions.size) return
+  const key = path.scope.generateUidIdentifier('fmpModel')
+  const input = path.scope.generateUidIdentifier('modelInput')
+  const output = path.scope.generateUidIdentifier('modelOutput')
+  const get = functions.get('get')
+  const set = functions.get('set')
+  const setter = t.arrowFunctionExpression([input], t.blockStatement([
+    t.variableDeclaration('const', [t.variableDeclarator(output, set ? t.callExpression(set, [input]) : input)]),
+    t.expressionStatement(t.callExpression(instanceMember('setData'), [
+      t.objectExpression([t.objectProperty(t.stringLiteral(name), input)])
+    ])),
+    t.expressionStatement(t.callExpression(instanceMember('triggerEvent'), [t.stringLiteral(`update:${name}`), output]))
+  ]))
+  const computed = t.callExpression(t.identifier('computed'), [t.objectExpression([
+    t.objectProperty(t.identifier('get'), t.arrowFunctionExpression([], get
+      ? t.callExpression(get, [modelData(name)]) : modelData(name))),
+    t.objectProperty(t.identifier('set'), setter)
+  ])])
+  loweredComposableApis.set(computed, 'computed')
+  transformedModelBindings.set(call, key.name)
+  return t.variableDeclaration('const', [t.variableDeclarator(key, computed)])
 }
 
 function writableValue(name: string): t.MemberExpression {
@@ -188,9 +301,14 @@ function isSetupContainerReference(path: NodePath): boolean {
 }
 
 function modelData(name: string): t.MemberExpression {
-  const data = t.memberExpression(t.thisExpression(), t.identifier('data'))
-  return t.isValidIdentifier(name) ? t.memberExpression(data, t.identifier(name)) :
-    t.memberExpression(data, t.stringLiteral(name), true)
+  return instanceMember('data', name)
+}
+
+function instanceMember(root: string, field?: string): t.MemberExpression {
+  const object = field === undefined ? t.thisExpression() : instanceMember(root)
+  const key = field ?? root
+  return t.isValidIdentifier(key) ? t.memberExpression(object, t.identifier(key)) :
+    t.memberExpression(object, t.stringLiteral(key), true)
 }
 
 function modelBinaryValue(operator: t.AssignmentExpression['operator'], name: string, right: t.Expression) {

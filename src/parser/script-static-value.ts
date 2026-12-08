@@ -4,7 +4,7 @@ import type { SetupStaticValue } from '@/types/compiler.js'
 
 export type StaticValue = SetupStaticValue
 
-function unwrapSetupLiteral(node: t.Node | null | undefined) {
+export function unwrapSetupLiteral(node: t.Node | null | undefined) {
   while (t.isTSAsExpression(node) || t.isTSSatisfiesExpression(node) || t.isTSTypeAssertion(node) ||
     t.isTSNonNullExpression(node) || t.isParenthesizedExpression(node)) node = node.expression
   return node

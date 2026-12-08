@@ -114,14 +114,15 @@ async function handleBuildCommand(options: BuildOptions, command: Command): Prom
  * 构建编译器选项
  */
 async function buildCompilerOptions(options: BuildOptions, command: Command): Promise<Partial<CompilerOptions>> {
-  let compilerOptions: Partial<CompilerOptions> = {}
+  const mode = options.watch ? 'development' : 'production'
+  let compilerOptions: Partial<CompilerOptions> = { mode }
   const hasConfig = Boolean(options.config)
 
   // 从配置文件加载选项
   if (options.config) {
     try {
       const { ConfigManager } = await import('@/compiler/index.js')
-      const configManager = await ConfigManager.fromFile(options.config)
+      const configManager = await ConfigManager.fromFile(options.config, { mode })
       compilerOptions = configManager.getOptions()
       logger.info(`已加载配置文件: ${options.config}`)
     } catch (error) {

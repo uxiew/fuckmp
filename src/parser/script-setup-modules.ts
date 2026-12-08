@@ -10,7 +10,7 @@ export type SkipSetupModuleImport = (source: string, imported: string) => boolea
 export const composableImportOrigins = new WeakMap<t.ImportDeclaration, string>()
 
 export function isSetupUtilityImport(source: string): boolean {
-  return !/^(?:vue(?:$|\/)|@vue\/|vue-router$|@dcloudio\/uni-app$|fuckmp\/ui$)/.test(source) &&
+  return !/^(?:vue(?:$|\/)|@vue\/|vue-router$|@dcloudio\/uni-app$|fuckmp(?:$|\/))/.test(source) &&
     !/\.(?:vue|wxss|css|scss|sass|less|styl|stylus|wxs)$/.test(source)
 }
 

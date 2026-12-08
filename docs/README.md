@@ -15,6 +15,8 @@ FuckMP 是面向微信小程序的 Vue 3 SFC 编译器。它把页面和组件�
 | [平台基线与 Vue 能力矩阵](latest-platform-baseline.md) | 查 Vue 版本、宏支持和对应的编译回归覆盖。 |
 | [fuckmp-ui 组件包](../packages/ui/README.md) | 查可用组件与公开导入路径。 |
 
+CLI 未显式配置 `mode` 时，单次 `build` 默认是 `production`，`dev` 和 `build --watch` 默认是 `development`。
+
 ## 开发、验收与历史设计
 
 | 文档 | 内容 |

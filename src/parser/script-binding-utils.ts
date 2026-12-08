@@ -1,8 +1,9 @@
 import type { NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
-import { VUE3_MACROS } from '@/types/index.js'
+import { NATIVE_PAGE_LIFECYCLE_HOOKS, VUE3_MACROS } from '@/types/index.js'
 
 const vueNames = new Set<string>(Object.values(VUE3_MACROS))
+const pageHookImportSources = new Set(['@dcloudio/uni-app', 'vue', 'fuckmp', 'fuckmp/runtime'])
 export const loweredComposableApis = new WeakMap<t.CallExpression, string>()
 
 export function getVueCallName(call: t.CallExpression, scope: Scope): string | null {
@@ -12,10 +13,29 @@ export function getVueCallName(call: t.CallExpression, scope: Scope): string | n
   if (!t.isIdentifier(callee)) return null
 
   const binding = scope.getBinding(callee.name)
-  if (!binding) return vueNames.has(callee.name) ? callee.name : null
+  if (!binding) {
+    if (vueNames.has(callee.name)) return callee.name
+    return NATIVE_PAGE_LIFECYCLE_HOOKS.has(callee.name) ? callee.name : null
+  }
 
   const name = getVueImportName(binding.path)
-  return name !== null && vueNames.has(name) ? name : null
+  if (name !== null && (vueNames.has(name) || NATIVE_PAGE_LIFECYCLE_HOOKS.has(name))) return name
+
+  const pageHook = getPageHookImportName(binding.path)
+  return pageHook !== null && NATIVE_PAGE_LIFECYCLE_HOOKS.has(pageHook) ? pageHook : null
+}
+
+function getPageHookImportName(specifier: NodePath | undefined): string | null {
+  const declaration = specifier?.parentPath
+  if (!declaration?.isImportDeclaration() ||
+    !pageHookImportSources.has(declaration.node.source.value) ||
+    declaration.node.importKind === 'type' ||
+    !specifier?.isImportSpecifier() ||
+    specifier.node.importKind === 'type') {
+    return null
+  }
+  const { imported } = specifier.node
+  return t.isIdentifier(imported) ? imported.name : imported.value
 }
 
 export function getVueImportName(specifier: NodePath | undefined): string | null {

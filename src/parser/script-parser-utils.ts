@@ -3,7 +3,7 @@
  */
 
 import { isArrowFunctionExpression, isFunctionExpression, type CallExpression, type ExportDefaultDeclaration, type ExportNamedDeclaration, type FunctionDeclaration, type ImportDeclaration, type VariableDeclarator } from '@babel/types'
-import { VUE3_MACROS } from '@/types/index.js'
+import { NATIVE_PAGE_LIFECYCLE_HOOKS, VUE3_MACROS } from '@/types/index.js'
 import { isCallExpression, isIdentifier } from '@/utils/index.js'
 import { extractArgumentValue, generateCodeString } from './script-codegen-utils.js'
 import { readStaticScriptValue } from './script-static-value.js'
@@ -73,6 +73,7 @@ export function createVueMacroCall(
   filename?: string
 ): MacroCall | undefined {
   if (!calleeName || (!Object.values(VUE3_MACROS).some(name => name === calleeName) &&
+    !NATIVE_PAGE_LIFECYCLE_HOOKS.has(calleeName) &&
     !loweredComposableApis.has(node))) {
     return undefined
   }
@@ -127,13 +128,14 @@ export function createVariableInfoFromDeclarator(
     if (!modelVariableName) {
       return undefined
     }
+    const modifiers = declarator.id.elements[1]
 
     return {
       name: modelVariableName,
       type: kind,
       init: {
         ...extractDefineModelInfo(declarator.init, modelVariableName, result),
-        ...(declarator.id.elements.length > 1 && { hasModifiers: true })
+        ...(modifiers?.type === 'Identifier' && { modifiers: modifiers.name })
       },
       isReactive: false,
       macroType: 'defineModel',
@@ -161,6 +163,7 @@ export function createVariableInfoFromDeclarator(
     name,
     type: kind,
     init: macroInit.initValue,
+    ...(calleeName === 'customRef' && { customRef: true }),
     ...(sharedKey && { sharedKey }),
     ...((calleeName === 'computed' || calleeName === 'useTemplateRef' || calleeName === 'defineModel') && declarator.loc && { line: declarator.loc.start.line }),
     ...(nativeComputed?.setter !== undefined && { computedSetter: nativeComputed.setter }),
@@ -222,6 +225,7 @@ function createMacroVariableInit(
     }
   }
 
+  if (calleeName === 'customRef') return { initValue: undefined, isReactive: true, macroType: 'ref' }
   if (calleeName === 'ref' || calleeName === 'reactive' || calleeName === 'computed') {
     const argument = init.arguments[0]
     return {
@@ -278,7 +282,6 @@ function createMacroVariableInit(
 
   if (calleeName && [
     'shallowReadonly',
-    'customRef',
     'getCurrentScope',
     'getCurrentInstance',
     'useSlots',

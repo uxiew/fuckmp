@@ -5,6 +5,7 @@
 import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
 import type { ScriptParseResult } from '@/parser/index.js'
+import { modelModifiersProperty } from '@/parser/script-macro-utils.js'
 import { logger } from '@/utils/index.js'
 import { normalizeComputedGetter } from './computed-getter-utils.js'
 import { applyPropAccessMappingsToScript } from './prop-access-mapping.js'
@@ -203,25 +204,18 @@ export function applyDefineModelVariable(variable: VariableInfo, context: Transf
     default: modelInfo.default,
     required: Boolean(modelInfo.required)
   }
-  if (variable.name !== propName) (context.propAliases ??= new Map()).set(variable.name, propName)
+  const binding = readInitializerString(modelInfo.transformedBinding) || propName
+  if (variable.name !== binding) (context.propAliases ??= new Map()).set(variable.name, binding)
+  const modifiers = readInitializerString(modelInfo.modifiers)
+  if (modifiers) {
+    const modifiersProperty = modelModifiersProperty(propName)
+    context.props[modifiersProperty] ??= { type: Object, default: {} }
+    if (modifiers !== modifiersProperty) (context.propAliases ??= new Map()).set(modifiers, modifiersProperty)
+  }
 
   const updateEvent = `update:${propName}`
   if (!context.emits.includes(updateEvent)) {
     context.emits.push(updateEvent)
-  }
-
-  const unsupportedOptions = Array.isArray(modelInfo.unsupportedOptions)
-    ? modelInfo.unsupportedOptions.filter((item): item is string => typeof item === 'string')
-    : []
-  if (unsupportedOptions.length > 0 || modelInfo.hasModifiers) {
-    const details = [
-      ...(unsupportedOptions.length > 0 ? [`选项 ${unsupportedOptions.join('/')}`] : []),
-      ...(modelInfo.hasModifiers ? ['modifiers 解构'] : [])
-    ]
-    ;(context.scriptWarnings ??= []).push({
-      message: `defineModel 降级: 微信原生目标不支持自定义模型修饰符（${details.join('、')}）`,
-      ...(variable.line !== undefined && { line: variable.line })
-    })
   }
 }
 

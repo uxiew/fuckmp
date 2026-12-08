@@ -3,7 +3,7 @@ import * as t from '@babel/types'
 import { VUE3_MACROS } from '@/types/index.js'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName, loweredComposableApis } from './script-binding-utils.js'
-import { loadExternalComposable, nativeComposablePageHooks, toFunctionDeclaration, type ResolvedExternalComposable } from './script-composable-resolver.js'
+import { loadExternalComposable, nativeComposablePageHooks, nativePageHookSources, toFunctionDeclaration, type ResolvedExternalComposable } from './script-composable-resolver.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 import { composableImportOrigins } from './script-setup-modules.js'
@@ -216,10 +216,10 @@ function getComposableVueApi(call: t.CallExpression, scope: Scope, external?: Re
     const binding = scope.getBinding(name)?.path
     if (binding?.isImportSpecifier() && binding.node.importKind !== 'type' &&
       binding.parentPath.isImportDeclaration() && binding.parentPath.node.importKind !== 'type' &&
-      binding.parentPath.node.source.value === '@dcloudio/uni-app') {
+      nativePageHookSources.has(binding.parentPath.node.source.value)) {
       const imported = binding.node.imported
       const hook = t.isIdentifier(imported) ? imported.name : imported.value
-      return nativeComposablePageHooks.has(hook) ? hook : null
+      if (nativeComposablePageHooks.has(hook)) return hook
     }
     return getVueCallName(call, scope) ?? (nativeComposablePageHooks.has(name) && !binding ? name : null)
   }

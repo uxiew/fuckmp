@@ -197,6 +197,10 @@ function initializeSetupVariables(instance, variables) {
       continue;
     }
     const value = initialize ? initialize.call(instance) : variable.initialValue;
+    if (variable.customRef) {
+      initializeCustomRef(instance, name, value);
+      continue;
+    }
     if (type === 'writableData') {
       const setup = instance._fmpWritableSetup ||= createSetupData(instance);
       nativeDataBatches.get(instance)?.setupSources.set(name, () => proxyTargets.get(setup)[name]);
@@ -318,6 +322,7 @@ function createPage(pageConfig) {
     try {
       return originalOnUnload?.apply(this, arguments);
     } finally {
+      __fmpComposition.releaseInjects(this);
       __fmpComposition.releaseProvider(this);
       releaseSharedSetupState(this);
       disposeNativeData(this);

@@ -30,5 +30,5 @@ node dist/cli/index.js build --input tests/fixtures/dx-parity/src --output test-
 | 15 `pages/platform`：div/span/button/a/img | 对应界面、链接和本地 SVG 可用 | 验证图片出现、Home link 导航。 |
 | 16 `pages/platform`：Teleport、Transition | 内容传送、离场动画 | 点 Toggle，检查 DOM 替代效果及降级信息。 |
 | 17 `pages/router`：useRouter/push；app RouterView | 浏览器路由切页并渲染视图 | 点 Router push，核对栈、RouterView 诊断；其它导航形式独立探测。 |
-| 18 `pages/async`：顶层 await | async setup 在宿主承接后显示结果 | 查输出和含源行的诊断。 |
+| 18 `pages/async`：异步页面初始化 | 用异步 `onLoad` 更新已声明的 ref，显示 `awaited` | 顶层 await 的源码行诊断见 `tests/e2e/phase16-setup.test.ts`。 |
 | 19 `pages/browser`：localStorage/fetch | 存取成功、得到 Response | 点 Storage/Fetch，记录错误及替代 API 提示。 |
