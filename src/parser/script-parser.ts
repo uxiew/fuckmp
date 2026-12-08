@@ -71,6 +71,7 @@ export interface ImportInfo {
     type: 'default' | 'named' | 'namespace'
     imported?: string
     local: string
+    typeOnly?: true
   }>
   isVue: boolean
   isComponent: boolean
@@ -250,8 +251,9 @@ export class ScriptParser {
    * 处理导入声明
    */
   private handleImportDeclaration(node: ImportDeclaration, result: ScriptParseResult): void {
-    if (node.importKind === 'type') return
     const importInfo = createImportInfo(node)
+    const previous = result.imports.get(importInfo.source)
+    if (importInfo.isComponent && previous) importInfo.specifiers.unshift(...previous.specifiers)
     result.imports.set(importInfo.source, importInfo)
   }
 

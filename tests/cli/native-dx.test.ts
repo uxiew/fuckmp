@@ -91,8 +91,8 @@ it('does not register type-only SFC imports as native components', async () => {
   await writeSources({
     'pages/index.vue': `<template><Card /></template><script setup lang="ts">
 import type T from './missing.vue'
-import type CardType from './Card.vue'
 import Card from './Card.vue'
+import type CardType from './Card.vue'
 </script>`,
     'pages/Card.vue': '<template><view /></template>'
   })
