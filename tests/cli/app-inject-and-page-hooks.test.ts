@@ -213,6 +213,59 @@ function bump() { const alias = value; alias.n++ }
     if (locked) expect(log).toMatch(/components\/Child\.vue:5:.*不能修改只读注入值 "value"/)
   })
 
+  it.each(['App', 'Page', 'Component'] as const)('keeps %s readonly reactive injections readable and guarded', async kind => {
+    const owner = kind === 'App' ? 'app' : kind === 'Page' ? 'pages/index' : 'components/Owner'
+    const consumer = kind === 'App' ? 'pages/index' : 'components/Child'
+    const source = kind === 'App' ? "provide('locked', readonly(reactive({ n: 7 })))" :
+      kind === 'Page' ? "const source = reactive({ n: 7 }); provide('locked', readonly(source))" :
+        "const locked = readonly(reactive({ n: 7 })); provide('locked', locked)"
+    await writeSources({
+      'pages/index.vue': '<template><view /></template>',
+      [owner + '.vue']: `${kind === 'App' ? '' : '<template><Child /></template>'}
+<script setup>
+import { provide, reactive, readonly } from 'vue'
+${kind === 'App' ? '' : "import Child from '../components/Child.vue'"}
+${source}
+const writable = reactive({ n: 10 })
+provide('writable', writable)
+</script>`,
+      [consumer + '.vue']: `<template><button @tap="advance">{{ locked.n }} / {{ writable.n }}</button></template>
+<script setup>
+import { inject, isReadonly, computed } from 'vue'
+const locked = inject('locked')
+const writable = inject('writable')
+const marked = computed(() => isReadonly(locked))
+function advance() { if (!isReadonly(locked)) locked.n++; writable.n++ }
+function mutateIndirectly() { (() => locked)().n++ }
+</script>`
+    })
+    const built = runCliBuild()
+    const log = built.stdout + built.stderr
+    expect(built.status, log).toBe(0)
+    expect(log).not.toMatch(/provide\/inject 降级: provide/)
+    const output = join(root, 'dist')
+    const modules = new Map<string, { exports: unknown }>()
+    const ownerReg = await loadWeChatRegistration(output, owner, kind, modules)
+    const provider = kind === 'App' ? createNativeAppInstance(ownerReg.options) : createWeChatInstance(ownerReg.options)
+    await runWeChatLifecycle(provider, kind === 'App' ? 'onLaunch' : kind === 'Page' ? 'onLoad' : 'attached')
+    const registration = await loadWeChatRegistration(output, consumer, kind === 'App' ? 'Page' : 'Component', modules)
+    const props = kind === 'App' ? {} : { fmpInject: injectPacket(ownerReg.wxml, 'child', provider.viewData) }
+    const instance = createWeChatInstance(registration.options, props)
+    await runWeChatLifecycle(instance, kind === 'App' ? 'onLoad' : 'attached')
+    expect(instance.data).toMatchObject({ locked: { n: 7 }, marked: true, writable: { n: 10 } })
+    dispatchWeChatEvent(instance, registration.wxml, 'button', 'tap')
+    await flushWeChatWatchers()
+    expect(instance.data).toMatchObject({ locked: { n: 7 }, writable: { n: 11 } })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      instance.mutateIndirectly()
+      expect(warn).toHaveBeenCalledWith('不能写入只读属性: n')
+      expect(instance.data.locked.n).toBe(7)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it.each([
     ['if (!isReadonly(value)) value.value++', true],
     ['if (isReadonly(value)) return; else value.value++', true],
@@ -295,6 +348,60 @@ provide('value', readonly(value))
       await closed
     }
   }, 15_000)
+
+  it('passes page injections through default dev and recovers after guarding a readonly write', async () => {
+    const childSource = (body: string) => `<template><button @tap="mutate">{{ value }}</button></template>
+<script setup>
+import { inject, isReadonly, ref } from 'vue'
+const value = inject('value', ref(-1))
+function mutate() { ${body} }
+</script>`
+    await writeSources({
+      'pages/index.vue': `<template><Child /></template>
+<script setup>
+import { provide, readonly, ref } from 'vue'
+import Child from '../components/Child.vue'
+const value = ref(7)
+provide('value', readonly(value))
+</script>`,
+      'components/Child.vue': childSource('console.log(value.value)')
+    })
+    const dev = spawn(process.execPath, [cli, 'dev', '--app-id', 'touristappid'], { cwd: root })
+    const closed = once(dev, 'close')
+    let logs = ''
+    dev.stdout.on('data', chunk => { logs += chunk })
+    dev.stderr.on('data', chunk => { logs += chunk })
+    async function loadChild() {
+      const output = join(root, 'dist')
+      const modules = new Map<string, { exports: unknown }>()
+      const pageReg = await loadWeChatRegistration(output, 'pages/index', 'Page', modules)
+      const childReg = await loadWeChatRegistration(output, 'components/Child', 'Component', modules)
+      const page = createWeChatInstance(pageReg.options)
+      await runWeChatLifecycle(page, 'onLoad')
+      const fmpInject = injectPacket(pageReg.wxml, 'child', page.viewData)
+      const child = createWeChatInstance(childReg.options, { fmpInject })
+      await runWeChatLifecycle(child, 'attached')
+      expect(child.data.value).toBe(7)
+      return { child, wxml: childReg.wxml }
+    }
+    try {
+      await vi.waitFor(() => loadChild(), { timeout: 5000 })
+      await writeSources({ 'components/Child.vue': childSource('value.value++') })
+      await vi.waitFor(() => expect(logs).toMatch(/components\/Child\.vue:5:.*不能修改只读注入值 "value"/), { timeout: 5000 })
+      expect(logs).toContain('!isReadonly(value)')
+
+      const afterError = logs.length
+      await writeSources({ 'components/Child.vue': childSource('if (!isReadonly(value)) value.value++') })
+      await vi.waitFor(() => expect(logs.slice(afterError)).toMatch(/文件重新编译完成:[^\n]*components\/Child\.vue/), { timeout: 5000 })
+      const { child, wxml } = await loadChild()
+      dispatchWeChatEvent(child, wxml, 'button', 'tap')
+      await flushWeChatWatchers()
+      expect(child.data.value).toBe(7)
+    } finally {
+      dev.kill()
+      await closed
+    }
+  }, 20_000)
 
   it('explains why a mutable plain variable cannot be provided natively', async () => {
     await writeSources({

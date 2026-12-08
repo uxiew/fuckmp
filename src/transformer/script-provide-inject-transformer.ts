@@ -27,7 +27,7 @@ export function applyNativeProvideInject(
     for (const item of providers) {
       let expression = item.expression
       let packetExpression: string | undefined
-      const live = item.valueKind === 'reactive' && !item.readonlyRef
+      const live = item.valueKind === 'reactive' && (!item.readonlyRef || item.readonlyReactive)
       if (item.valueKind !== 'reactive' || live) {
         let dataKey = `fmpProvide_${item.packetKey}`
         while (Object.hasOwn(context.data, dataKey) || context.setupInitializers?.has(dataKey)) dataKey += '_'
@@ -91,9 +91,11 @@ function providedReadExpression(item: NativeProvideSpec): string {
   switch (item.valueKind) {
     case 'static': return item.staticValue && typeof item.staticValue === 'object'
       ? `this.data[${JSON.stringify(item.expression)}]` : JSON.stringify(item.staticValue ?? null)
-    case 'reactive': return item.readonlyRef
-      ? `__fmpComposition.readonly(__fmpComposition.providedRef(this, ${JSON.stringify(item.expression)}), ${item.readonlyRef === 's'})`
-      : `__fmpComposition.readReactiveProvide(this, ${JSON.stringify(item.expression)})`
+    case 'reactive': {
+      const reader = item.readonlyRef && !item.readonlyReactive ? 'providedRef' : 'readReactiveProvide'
+      const read = `__fmpComposition.${reader}(this, ${JSON.stringify(item.expression)})`
+      return item.readonlyRef ? `__fmpComposition.readonly(${read}, ${item.readonlyRef === 's'})` : read
+    }
     case 'function': return `this[${JSON.stringify(item.expression)}].bind(this)`
     case 'object': return `__fmpComposition.providedObject({ ${(item.members ?? []).map(member =>
       `${JSON.stringify(member.name)}: ${providedMemberExpression(member)}`).join(', ')} })`

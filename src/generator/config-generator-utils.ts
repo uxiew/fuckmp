@@ -42,7 +42,8 @@ export function buildAppConfig(
     appConfig.subpackages = subpackages
   }
 
-  const mainPages = pages.filter(page => !appConfig.subpackages?.some(pkg => page.startsWith(pkg.root + '/')))
+  const mainRoutes = new Set(pages.filter(page => !appConfig.subpackages?.some(pkg => page.startsWith(pkg.root + '/'))))
+  const mainPages = [...new Set([...(userAppConfig?.pages ?? []).filter(page => mainRoutes.has(page)), ...mainRoutes])]
   appConfig.pages = mainPages
   const tabBarPages = selectTabBarPages(mainPages, userAppConfig)
   const userTabBarConfig = userAppConfig?.tabBar

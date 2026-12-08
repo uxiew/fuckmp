@@ -102,6 +102,34 @@ import type CardType from './Card.vue'
   expect(config.usingComponents).toEqual({ card: './Card' })
 })
 
+it('preserves declared first routes in the main package and subpackages', async () => {
+  await writeSources({
+    'app.json': JSON.stringify({
+      pages: ['pages/home'],
+      subpackages: [{ root: 'sub', pages: ['pages/home'] }]
+    }),
+    'vue3mp.config.json': JSON.stringify({
+      app: {
+        pages: ['pages/about'],
+        subPackages: [
+          { root: 'sub', pages: ['pages/about'] },
+          { root: 'offline', pages: ['pages/home', 'pages/about'], independent: true }
+        ]
+      }
+    }),
+    ...Object.fromEntries(['pages', 'sub/pages', 'offline/pages'].flatMap(directory =>
+      ['home', 'about', 'index'].map(page => [`${directory}/${page}.vue`, '<template><view /></template>'])))
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const config = JSON.parse(await readFile(join(root, 'dist/app.json'), 'utf8'))
+  expect(config.pages).toEqual(['pages/home', 'pages/about', 'pages/index'])
+  expect(config.subpackages).toEqual([
+    { root: 'sub', pages: ['pages/home', 'pages/about', 'pages/index'] },
+    { root: 'offline', pages: ['pages/home', 'pages/about', 'pages/index'], independent: true }
+  ])
+})
+
 it.each([
   ['app.json', false], ['vue3mp.config.json', false],
   ['app.json', true], ['vue3mp.config.json', true]

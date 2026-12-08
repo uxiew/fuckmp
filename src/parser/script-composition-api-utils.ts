@@ -76,12 +76,18 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
       }
 
       if (apiName === 'readonly' || apiName === 'shallowReadonly') {
-        const arg = init.arguments[0]
+        let arg = init.arguments[0]
         if (init.arguments.length !== 1 || !t.isExpression(arg)) return
         const binding = path.scope.getBinding(id.name)
+        const inlineReactive = t.isCallExpression(arg) && getVueCallName(arg, path.scope) === 'reactive'
+        if (inlineReactive) {
+          const source = path.scope.generateUidIdentifier('fmpReadonlyReactive')
+          path.insertBefore(t.variableDeclarator(source, arg))
+          arg = source
+        }
         const source = t.isIdentifier(arg) ? path.scope.getBinding(arg.name) : undefined
         const isRef = Boolean(source && refBindings.has(source))
-        const unwrap = Boolean(source && reactiveBindings.has(source))
+        const unwrap = inlineReactive || Boolean(source && reactiveBindings.has(source))
         const shallow = apiName === 'shallowReadonly'
         loweredReadonlySources.set(path.node, { value: arg, mark: shallow ? 's' : 'r' })
         if (binding) readonlyBindings.set(binding, { shallow, unwrap })

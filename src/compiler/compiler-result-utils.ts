@@ -14,7 +14,7 @@ export class InlineSfcError extends Error {
 
 export class ReadonlyInjectWriteError extends Error {
   constructor(readonly file: string, readonly line: number, variable: string) {
-    super(`${file}:${line}: 不能修改只读注入值 "${variable}"；请通过提供方暴露的更新函数修改状态`)
+    super(`${file}:${line}: 不能修改只读注入值 "${variable}"；请调用提供方暴露的更新函数，或用同一注入绑定的 !isReadonly(${variable}) 分支保护写入（if、三元、短路条件，或 if (isReadonly(${variable})) return 提前返回）`)
   }
 }
 

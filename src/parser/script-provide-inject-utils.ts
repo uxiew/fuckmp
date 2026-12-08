@@ -15,6 +15,7 @@ export interface NativeProvideSpec {
   valueKind: 'reactive' | 'static' | 'function' | 'object'
   expression: string
   readonlyRef?: 'r' | 's'
+  readonlyReactive?: true
   diagnosticOnly?: true
   staticValue?: unknown
   members?: NativeProvideMember[]
@@ -102,12 +103,22 @@ export function extractNativeProvideInject(
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (readonlySource && t.isIdentifier(readonlySource.value) && refNames.has(readonlySource.value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.value.name, readonlyRef: readonlySource.mark })
+          } else if (readonlySource && (t.isIdentifier(readonlySource.value) && reactiveNames.has(readonlySource.value.name) ||
+            t.isCallExpression(readonlySource.value) && getVueCallName(readonlySource.value, program.scope) === 'reactive')) {
+            let source = readonlySource.value
+            if (!t.isIdentifier(source)) {
+              const id = program.scope.generateUidIdentifier('fmpReadonlyReactive')
+              stmt.insertBefore(t.variableDeclaration('const', [t.variableDeclarator(id, source)]))
+              source = id
+            }
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: source.name,
+              readonlyRef: readonlySource.mark, readonlyReactive: true })
           } else if (readonlySource) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: '', readonlyRef: readonlySource.mark, diagnosticOnly: true })
             warnings.push({
               api: 'provide',
               line: callPath.node.loc?.start.line,
-              message: '原生注入数据包无法保留 readonly(reactive(...)) 的只读代理，已省略；请用 computed(() => state.field) 提供所需字段'
+              message: '无法静态解析只读提供值，已省略；请用 readonly 包装具名 reactive 或 ref，或用 computed(() => state.field) 提供所需字段'
             })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
