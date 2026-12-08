@@ -46,6 +46,126 @@ function createNativeAppInstance(options: Record<string, any>) {
 }
 
 describe('App 级 provide/inject 与 composable 页面钩子 CLI 回归', () => {
+  it('支持 composable 钩子中的全局 console 与有独立闭包的 customRef', async () => {
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/index'] }),
+      'composables/useCustom.ts': `import { customRef as makeRef, onShow } from 'vue'
+export function useCustom(initial: number) {
+  const count = makeRef((track, trigger) => {
+    let current = initial
+    return {
+      get() { track(); return current },
+      set(value: number) { current = value },
+    }
+  })
+  const published = makeRef((track, trigger) => {
+    let value = initial
+    return {
+      get() { track(); return value },
+      set(next: number) { value = next; trigger() },
+    }
+  })
+  function advance() { count.value++; published.value++ }
+  onShow(() => { console.log('composable customRef', published.value); advance() })
+  return { count, published, advance }
+}`,
+      'pages/index.vue': `<template><view>{{ count }} · {{ published }}</view></template>
+<script setup lang="ts">
+import { useCustom } from '../composables/useCustom'
+const { count, published } = useCustom(7)
+</script>`,
+    })
+    const result = runCliBuild()
+    expect(result.status, result.stderr).toBe(0)
+    const { options } = await loadWeChatRegistration(join(root, 'dist'), 'pages/index', 'Page')
+    const first = createWeChatInstance(options)
+    const second = createWeChatInstance(options)
+    await runWeChatLifecycle(first, 'onLoad')
+    await runWeChatLifecycle(second, 'onLoad')
+    await runWeChatLifecycle(first, 'onShow')
+    await flushWeChatWatchers()
+    expect(first.data).toMatchObject({ count: 7, published: 8 })
+    expect(second.data).toMatchObject({ count: 7, published: 7 })
+  })
+
+  it('禁止直接修改 App 注入对象的成员，并通过提供方函数更新已打开页面', async () => {
+    const page = `<template><view>{{ state.count }}<button @tap="advance">更新</button></view></template>
+<script setup>
+import { inject } from 'vue'
+const state = inject('state')
+const bump = inject('bump')
+function advance() { ACTION }
+</script>`
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/index'] }),
+      'app.vue': `<script setup>
+import { provide, reactive } from 'vue'
+const state = reactive({ count: 1 })
+const bump = () => { state.count++ }
+provide('state', state)
+provide('bump', bump)
+</script>`,
+      'pages/index.vue': page.replace('ACTION', 'state.count++'),
+    })
+    const blocked = runCliBuild()
+    expect(blocked.status, blocked.stderr).toBe(1)
+    expect(blocked.stderr).toMatch(/pages\/index\.vue:6:.*不能直接修改注入对象 "state".*提供方/)
+
+    await writeSources({ 'pages/index.vue': page.replace('ACTION', 'bump()') })
+    const built = runCliBuild()
+    expect(built.status, built.stderr).toBe(0)
+    const output = join(root, 'dist')
+    const modules = new Map<string, { exports: unknown }>()
+    const appReg = await loadWeChatRegistration(output, 'app', 'App', modules)
+    const app = createNativeAppInstance(appReg.options)
+    await runWeChatLifecycle(app, 'onLaunch')
+    const registration = await loadWeChatRegistration(output, 'pages/index', 'Page', modules, { getApp: () => app })
+    const first = createWeChatInstance(registration.options)
+    const second = createWeChatInstance(registration.options)
+    await runWeChatLifecycle(first, 'onLoad')
+    await runWeChatLifecycle(second, 'onLoad')
+    expect(first.data.state.count).toBe(1)
+    expect(second.data.state.count).toBe(1)
+    dispatchWeChatEvent(first, registration.wxml, 'button', 'tap')
+    await flushWeChatWatchers()
+    expect(first.data.state.count).toBe(2)
+    expect(second.data.state.count).toBe(2)
+  })
+
+  it('只在缺少提供方时允许修改本地 reactive 注入默认值', async () => {
+    await writeSources({
+      'app.json': JSON.stringify({ pages: ['pages/index'] }),
+      'app.vue': `<script setup>
+import { provide, reactive } from 'vue'
+const shared = reactive({ count: 10 })
+provide('shared', shared)
+</script>`,
+      'pages/index.vue': `<template><view>{{ shared.count }} · {{ local.count }}<button @tap="advance">更新</button></view></template>
+<script setup>
+import { inject, reactive } from 'vue'
+const shared = inject('shared', () => reactive({ count: 1 }), true)
+const local = inject('missing', () => reactive({ count: 1 }), true)
+function advance() { shared.count++; local.count++ }
+</script>`,
+    })
+    const built = runCliBuild()
+    expect(built.status, built.stderr).toBe(0)
+    expect(built.stdout + built.stderr).toMatch(/pages\/index\.vue:6:.*仅在实际使用本地默认值时生效/)
+    const output = join(root, 'dist')
+    const modules = new Map<string, { exports: unknown }>()
+    const appReg = await loadWeChatRegistration(output, 'app', 'App', modules)
+    const app = createNativeAppInstance(appReg.options)
+    await runWeChatLifecycle(app, 'onLaunch')
+    const registration = await loadWeChatRegistration(output, 'pages/index', 'Page', modules, { getApp: () => app })
+    const page = createWeChatInstance(registration.options)
+    await runWeChatLifecycle(page, 'onLoad')
+    dispatchWeChatEvent(page, registration.wxml, 'button', 'tap')
+    await flushWeChatWatchers()
+    expect(page.data.shared.count).toBe(10)
+    expect(app.data.shared.count).toBe(10)
+    expect(page.data.local.count).toBe(2)
+  })
+
   it('app.vue 提供的静态与响应式 provide 能被页面及子组件接收并响应更新', async () => {
     await writeSources({
       'app.json': JSON.stringify({ pages: ['pages/index'] }),

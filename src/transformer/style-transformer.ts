@@ -54,6 +54,7 @@ export class StyleTransformer {
       scoped?: boolean
       minify?: boolean
       preserveVariables?: boolean
+      preserveKeyframes?: boolean
     } = {}
   ): Promise<StyleTransformResult> {
     try {
@@ -74,11 +75,11 @@ export class StyleTransformer {
       // 作用域样式处理
       if (options.scoped) {
         scopeId = generateStyleScopeId(context.filename)
-        wxss = addScopedStyles(wxss, scopeId)
+        wxss = addScopedStyles(wxss, scopeId, options.preserveKeyframes)
       }
 
       // 移除不支持的样式
-      const { css: cleanedCss, removedCount } = removeUnsupportedStyleRules(wxss)
+      const { css: cleanedCss, removedCount } = removeUnsupportedStyleRules(wxss, options.preserveKeyframes)
       wxss = cleanedCss
       removedRules = removedCount
 

@@ -128,6 +128,63 @@ defineProps<{ n: number }>()
   expect(levels).toEqual([3, 2, 1, 0])
 })
 
+it.each([
+  ['NoEnd', '', 'NoEnd'],
+  ['Alias', "import Branch from './Alias.vue'", 'Branch'],
+])('diagnoses unguarded direct recursion in %s', async (file, imports, tag) => {
+  await writeSources({
+    'pages/index.vue': '<template><view>Home</view></template>',
+    [`components/${file}.vue`]: `<script setup>${imports}</script>
+<template><view>
+  <${tag} />
+</view></template>`,
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(1)
+  expect(result.stderr).toMatch(new RegExp(`${file}\\.vue:3:.*缺少终止条件`))
+})
+
+it('accepts recursion guarded by an ancestor v-for', async () => {
+  await writeSources({
+    'pages/index.vue': '<template><view>Home</view></template>',
+    'components/Tree.vue': `<script setup>defineProps({ nodes: Array })</script>
+<template><view><block v-for="node in nodes" :key="node.id"><Tree :nodes="node.children" /></block></view></template>`,
+    'components/Branch.vue': `<script setup>defineProps({ end: Boolean })</script>
+<template><view v-if="end" /><Branch v-else :end="true" /></template>`,
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  expect(await readFile(join(root, 'dist/components/Tree.wxml'), 'utf8')).toContain('wx:for="{{nodes}}"')
+})
+
+it('preserves separately scoped CSS module animations and their native step selectors', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><view :class="[$style.a, theme.b]" /></template>
+<style module scoped>
+.a { animation: 1s linear pulse, 2s ease fade; animation-name: pulse, fade }
+@keyframes pulse { from { opacity: 0 } 50% { opacity: .5 } to { opacity: 1 } }
+</style>
+<style module>@keyframes fade { to { opacity: 0 } }</style>
+<style module="theme">
+.b { -webkit-animation: pulse 1s; animation-name: pulse }
+@-webkit-keyframes pulse { to { opacity: 0 } }
+</style>`,
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  const wxss = await readFile(join(root, 'dist/pages/index.wxss'), 'utf8')
+  const [, pulse, fade] = /animation:\s*1s linear ([\w-]+),\s*2s ease ([\w-]+)/.exec(wxss) ?? []
+  const [, namedPulse] = /-webkit-animation:\s*([\w-]+) 1s/.exec(wxss) ?? []
+  expect(pulse).toMatch(/^fmp-.*-pulse$/)
+  expect(namedPulse).toMatch(/^fmp-.*-pulse$/)
+  expect(namedPulse).not.toBe(pulse)
+  expect(wxss).toMatch(new RegExp(`animation-name:\\s*${pulse},\\s*${fade}\\b`))
+  expect(wxss).toContain(`@keyframes ${pulse}`)
+  expect(wxss).toContain(`@keyframes ${fade}`)
+  expect(wxss).toContain(`@-webkit-keyframes ${namedPulse}`)
+  expect(wxss).not.toMatch(/(?:from|50%|to)\s*\[data-v-/)
+})
+
 it('compiles default and named CSS modules in WXSS, templates and useCssModule()', async () => {
   await writeSources({
     'pages/index.vue': `<script setup lang="ts">

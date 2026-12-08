@@ -336,7 +336,7 @@ const __fmpComposition = {
     if (!consumers) return;
     for (const consumer of Array.from(consumers)) refreshInjects(consumer);
   },
-  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess) {
+  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess, writing) {
     let value;
     let isDefault = false;
     const provider = consumerLinks.get(instance)?.get(key);
@@ -380,7 +380,7 @@ const __fmpComposition = {
     if (valueAccess && (providedObjects.has(value) ||
       (isDefault && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;
     else if (valueAccess || forData) value = __fmpComposition.unref(value);
-    return forData ? toInjectData(value) : value;
+    return forData ? toInjectData(value) : writing && !isDefault ? __fmpComposition.readonly(value) : value;
   }
 };
 `

@@ -5,7 +5,7 @@ import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
-import { printNativeFunction } from './native-function-codegen.js'
+import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { readStaticScriptValue } from './script-static-value.js'
 
 export interface NativeProvideSpec {
@@ -31,7 +31,7 @@ export interface NativeInjectSpec {
 export const NATIVE_INJECT_ATTRIBUTE = 'fmp-inject'
 export const NATIVE_INJECT_PROPERTY = 'fmpInject'
 
-function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false): t.CallExpression {
+function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false, writing = false): t.CallExpression {
   return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('readInject')), [
     t.thisExpression(),
     spec.isPage || spec.fallbackOnly ? t.nullLiteral() : t.memberExpression(
@@ -42,7 +42,8 @@ function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess =
     t.stringLiteral(spec.variable),
     spec.defaultValue === undefined ? t.unaryExpression('void', t.numericLiteral(0)) : t.valueToNode(spec.defaultValue),
     t.booleanLiteral(forData),
-    ...(valueAccess ? [t.booleanLiteral(true)] : [])
+    ...(valueAccess || writing ? [t.booleanLiteral(valueAccess)] : []),
+    ...(writing ? [t.booleanLiteral(true)] : [])
   ])
 }
 
@@ -144,17 +145,34 @@ export function extractNativeProvideInject(
       }
 
       if (nativeInjects.length) {
+        const defaultWriteTargets = new WeakSet<t.Node>()
         program.scope.crawl()
         for (const spec of nativeInjects) {
           const binding = program.scope.getBinding(spec.variable)
           if (binding) injectBindings.set(binding, spec)
         }
         program.traverse({
-          'AssignmentExpression|UpdateExpression|UnaryExpression'(path) {
+          'AssignmentExpression|UpdateExpression|UnaryExpression|ForInStatement|ForOfStatement'(path) {
             const target = path.isAssignmentExpression() ? path.node.left :
-              path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
+              path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument :
+                path.isForInStatement() || path.isForOfStatement() ? path.node.left : undefined
+            const memberTargets = injectedWriteTargets(target, path.scope, injectBindings, true)
+            for (const id of memberTargets) {
+              const binding = path.scope.getBinding(id.name)
+              const spec = binding && injectBindings.get(binding)
+              const message = `不能直接修改注入对象 "${id.name}"；请由提供方通过 provide 暴露更新函数，再在注入方调用`
+              if (!spec?.defaultGetter) throw new NativeFunctionCodegenError(path.node.loc?.start.line, message, filename)
+              defaultWriteTargets.add(id)
+              if (!spec.fallbackOnly) warnings.push({
+                api: 'inject', line: path.node.loc?.start.line, message: `${message}；此操作仅在实际使用本地默认值时生效`
+              })
+            }
             const targets = injectedWriteTargets(target, path.scope, injectBindings)
             if (!targets.size) return
+            if (path.isForInStatement() || path.isForOfStatement()) {
+              throw new NativeFunctionCodegenError(path.node.loc?.start.line,
+                '不能将只读注入值作为循环赋值目标；请改用局部变量', filename)
+            }
             if ((path.isAssignmentExpression() || path.isUpdateExpression()) &&
               t.isMemberExpression(target) && isRefValue(target) && t.isIdentifier(target.object)) {
               const binding = path.scope.getBinding(target.object.name)
@@ -168,7 +186,7 @@ export function extractNativeProvideInject(
               }
             }
             for (const variable of targets) {
-              warnings.push({ api: 'inject', message: `注入值 "${variable}" 为只读，已省略写入操作`, line: path.node.loc?.start.line })
+              warnings.push({ api: 'inject', message: `注入值 "${variable.name}" 为只读，已省略写入操作`, line: path.node.loc?.start.line })
             }
             const statement = path.parentPath
             path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
@@ -180,11 +198,12 @@ export function extractNativeProvideInject(
             const spec = binding && injectBindings.get(binding)
             if (!spec || refPath.findParent(ancestor => ancestor.isTSType())) return
             const parent = refPath.parentPath
+            const writing = defaultWriteTargets.has(refPath.node)
             if ((parent?.isMemberExpression() || parent?.isOptionalMemberExpression()) &&
               parent.node.object === refPath.node && isRefValue(parent.node)) {
-              parent.replaceWith(nativeInjectRead(spec, false, true))
+              parent.replaceWith(nativeInjectRead(spec, false, true, writing))
             } else {
-              refPath.replaceWith(nativeInjectRead(spec))
+              refPath.replaceWith(nativeInjectRead(spec, false, false, writing))
             }
           }
         })
@@ -215,29 +234,41 @@ function injectedWriteTargets(
   node: t.Node | undefined,
   scope: Scope,
   injections: ReadonlyMap<Binding, NativeInjectSpec>,
-  targets = new Set<string>()
-): Set<string> {
+  memberOnly = false,
+  targets = new Set<t.Identifier>()
+): Set<t.Identifier> {
   if (t.isIdentifier(node)) {
     const binding = scope.getBinding(node.name)
-    if (binding && injections.has(binding)) targets.add(node.name)
-  } else if (t.isMemberExpression(node) && t.isIdentifier(node.object) && isRefValue(node)) {
-    injectedWriteTargets(node.object, scope, injections, targets)
+    if (!memberOnly && binding && injections.has(binding)) targets.add(node)
+  } else if (t.isMemberExpression(node)) {
+    const directValue = t.isIdentifier(node.object) && isRefValue(node)
+    if (directValue !== memberOnly) collectMemberRoot(node.object)
   } else if (t.isAssignmentPattern(node)) {
-    injectedWriteTargets(node.left, scope, injections, targets)
+    visit(node.left)
   } else if (t.isRestElement(node)) {
-    injectedWriteTargets(node.argument, scope, injections, targets)
+    visit(node.argument)
   } else if (t.isObjectPattern(node)) {
     for (const property of node.properties) {
-      injectedWriteTargets(t.isObjectProperty(property) ? property.value : property, scope, injections, targets)
+      visit(t.isObjectProperty(property) ? property.value : property)
     }
   } else if (t.isArrayPattern(node)) {
     for (const element of node.elements) {
-      if (element) injectedWriteTargets(element, scope, injections, targets)
+      if (element) visit(element)
     }
   } else if (t.isTSAsExpression(node) || t.isTSNonNullExpression(node) || t.isTSTypeAssertion(node)) {
-    injectedWriteTargets(node.expression, scope, injections, targets)
+    visit(node.expression)
   }
   return targets
+
+  function visit(child: t.Node) {
+    injectedWriteTargets(child, scope, injections, memberOnly, targets)
+  }
+
+  function collectMemberRoot(root: t.Node) {
+    if (t.isMemberExpression(root)) collectMemberRoot(root.object)
+    else if (t.isTSAsExpression(root) || t.isTSNonNullExpression(root) || t.isTSTypeAssertion(root)) collectMemberRoot(root.expression)
+    else injectedWriteTargets(root, scope, injections, false, targets)
+  }
 }
 
 /**

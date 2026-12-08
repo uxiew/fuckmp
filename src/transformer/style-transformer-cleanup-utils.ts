@@ -75,7 +75,7 @@ export function transformStyleProperties(css: string): string {
 /**
  * 移除小程序不支持的样式属性与 at-rule。
  */
-export function removeUnsupportedStyleRules(css: string): { css: string; removedCount: number } {
+export function removeUnsupportedStyleRules(css: string, preserveKeyframes = false): { css: string; removedCount: number } {
   let removedCount = 0
 
   // 不支持的属性列表
@@ -118,8 +118,9 @@ export function removeUnsupportedStyleRules(css: string): { css: string; removed
     })
   }
 
-  // 移除其他 @规则（除了 @import 和 @font-face）
-  const atRuleRegex = /@(?!import|font-face\b)[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g
+  const atRuleRegex = preserveKeyframes
+    ? /@(?!import|font-face\b|(?:-webkit-)?keyframes\b)[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi
+    : /@(?!import|font-face\b)[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g
   const atRuleMatches = cleanedCSS.match(atRuleRegex)
   if (atRuleMatches) {
     removedCount += atRuleMatches.length

@@ -67,6 +67,7 @@ export class StyleParser {
       sourcemap?: boolean
       baseDir?: string
       preserveVariables?: boolean
+      preserveKeyframes?: boolean
     } = {}
   ): Promise<StyleParseResult> {
     try {
@@ -86,7 +87,7 @@ export class StyleParser {
       }
 
       // PostCSS 处理
-      const postcssResult = await this.processPostCSS(css, filename, options.sourcemap, options.scoped)
+      const postcssResult = await this.processPostCSS(css, filename, options.sourcemap, options.scoped, options.preserveKeyframes)
       css = postcssResult.css
       if (postcssResult.map) {
         map = postcssResult.map
@@ -210,11 +211,12 @@ export class StyleParser {
     css: string,
     filename: string,
     sourcemap = false,
-    scoped = false
+    scoped = false,
+    preserveKeyframes = false
   ): Promise<{ css: string; map?: string }> {
     try {
       const plugins = [
-        autoprefixer(),
+        autoprefixer(preserveKeyframes ? { remove: false } : undefined),
         createMiniprogramStylePlugin(scoped),
         createStyleUnitPlugin(this.pxToRpx)
       ]
