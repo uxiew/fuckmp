@@ -2,7 +2,7 @@
   "name": "fuckmp-ui-showcase",
   "private": true,
   "scripts": {
-    "build": "fuckmp build --app-id touristappid --clean"
+    "build": "node ../../dist/cli/index.js build --app-id touristappid --clean"
   },
   "dependencies": {
     "fuckmp": "workspace:^",

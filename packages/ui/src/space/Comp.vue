@@ -1,7 +1,7 @@
 <template fmp-mode="inline">
   <view class="fmp-ui-space" :class="{ 'fmp-ui-space--vertical': props.vertical }"
     :style="{
-      gap: (props.size === 'small' ? 4 : props.size === 'medium' ? 8 : props.size === 'large' ? 12 : props.size) + 'px',
+      gap: props.size === 'small' ? '4px 8px' : props.size === 'medium' ? '8px 12px' : props.size === 'large' ? '12px 16px' : props.size + 'px',
       justifyContent: props.justify,
       alignItems: props.align || (props.vertical ? 'flex-start' : 'stretch'),
       flexWrap: props.wrap ? 'wrap' : 'nowrap'

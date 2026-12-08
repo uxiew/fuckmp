@@ -47,7 +47,7 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<button disabled="{{disabled || loading}}" loading="{{loading}}" bind:tap="handleClick" class="{{'fmp-ui-button' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-button--' + type)], [0, ('fmp-ui-button--' + size)], [2, [['fmp-ui-button--round', round]]]]], true))}}" data-v-SCOPE style="{{fmpAttrsStyle}}"><slot name="icon"></slot><slot></slot></button>
+<button disabled="{{disabled}}" loading="{{loading}}" bind:tap="handleClick" class="{{'fmp-ui-button' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-button--' + type)], [0, ('fmp-ui-button--' + size)], [2, [['fmp-ui-button--round', round]]]]], true))}}" data-v-SCOPE style="{{fmpAttrsStyle}}"><slot name="icon"></slot><slot></slot></button>
 
 --- WXSS ---
 .fmp-ui-button[data-v-SCOPE] {
