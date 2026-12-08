@@ -840,7 +840,7 @@ function mutate() { count.value++; seen.value = count.value }
   expect(instance.data).toMatchObject({ count: -1, seen: -1 })
 })
 
-it('runs inline ref injection defaults on attach and diagnoses unsupported readonly reactive objects', async () => {
+it('runs inline ref injection defaults on attach before a readonly reactive provider is linked', async () => {
   const { output, result } = await createTempProject({
     'pages/index.vue': `<template><Injected /></template>
 <script setup>
@@ -860,12 +860,12 @@ function read() { seen.value = count.value + fallback.value }
 </script>`
   })
   expect(result.errors).toEqual([])
-  expect(result.warnings).toContainEqual(expect.objectContaining({
+  expect(result.warnings).not.toContainEqual(expect.objectContaining({
     file: expect.stringMatching(/pages\/index\.vue$/), line: 6,
     message: expect.stringMatching(/无法保留.*只读代理.*computed/)
   }))
   const parent = await loadWeChatRegistration(output, 'pages/index', 'Page')
-  expect(parent.wxml).not.toContain('fmp-inject=')
+  expect(parent.wxml).toContain('fmp-inject=')
   const child = await loadWeChatRegistration(output, 'components/Injected', 'Component')
   const instance = createWeChatInstance(child.options)
   runWeChatLifecycle(instance, 'attached')
