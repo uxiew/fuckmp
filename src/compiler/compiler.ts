@@ -31,6 +31,7 @@ import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionErr
 import { removeFileFromCompilationState, resetCompilationState } from './compiler-state-utils.js'
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
+import { collectLocalComponents } from './compiler-local-components.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
 import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
@@ -74,6 +75,7 @@ export class Vue3MiniprogramCompiler {
   private packageResolver = new PackageSfcResolver()
   private wxs = new CompilerWxs()
   private packageCompilations = new Set<string>()
+  private localComponents = new Set<string>()
   private inlineCandidates = new Map<string, SfcCandidate>()
   private failedSetupConsumers = new Map<string, SetupDependencyConsumer>()
 
@@ -150,13 +152,11 @@ export class Vue3MiniprogramCompiler {
       // 读取文件内容
       const content = await readFile(filePath)
 
-      // 收集源文件内容用于运行时分析
       this.sourceFiles.set(outputSource, content)
 
       // 解析 SFC
       const parseResult = await this.sfcParser.parseSFC(content, filePath)
 
-      // 验证 SFC
       const validation = this.sfcParser.validateSFC(parseResult)
       if (!validation.valid) {
         throw new Error(`SFC 验证失败: ${validation.errors.join(', ')}`)
@@ -168,7 +168,7 @@ export class Vue3MiniprogramCompiler {
       const userConfig = this.userConfigManager.getLoadedConfig()
       const route = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
       const independentRoot = getIndependentRoot(route, userConfig?.app)
-      context.isPage = outputSource === filePath && (context.isPage || isConfiguredSubpackagePage(route, userConfig?.app))
+      context.isPage = outputSource === filePath && !this.localComponents.has(resolve(filePath)) && (context.isPage || isConfiguredSubpackagePage(route, userConfig?.app))
 
       const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
         this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, setupConsumer.track, independentRoot))
@@ -274,8 +274,8 @@ export class Vue3MiniprogramCompiler {
 
       this.resetCompilationState()
 
-      // 扫描 Vue 文件
       const vueFiles = await scanVueFiles(options.input)
+      this.localComponents = await collectLocalComponents(vueFiles, options.input, this.userConfigManager.getConfig(), this.pathResolver)
 
       logger.info(`发现 ${vueFiles.length} 个 Vue 文件`)
 
@@ -423,6 +423,7 @@ export class Vue3MiniprogramCompiler {
           throw new InlineSfcError(file, line, `<${binding.local.name}> cannot inline ${target}: ${reason}`)
         }
         if (!isPackage) {
+          context.components.set(binding.local.name, target)
           registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [], candidate.fallbackSlots, candidate.generic)
           continue
         }

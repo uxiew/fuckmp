@@ -32,6 +32,16 @@ async function writeSources(files: Record<string, string>) {
   }
 }
 
+function injectPacket(wxml: string, tag: string, data: Record<string, unknown>) {
+  const expr = parse(wxml).querySelector(tag)?.getAttribute('fmp-inject')
+  expect(expr).toBeTruthy()
+  const scope = { ...data }
+  for (const [, name, body] of wxml.matchAll(/<wxs module="([^"]+)">([\s\S]*?)<\/wxs>/g)) {
+    scope[name!] = runInNewContext(`(function(module) { ${body}; return module.exports })({})`)
+  }
+  return structuredClone(runInNewContext(`(${expr!.slice(2, -2)})`, scope))
+}
+
 function runCliBuild() {
   return spawnSync(
     process.execPath,
@@ -88,30 +98,37 @@ const { count, published } = useCustom(7)
     expect(second.data).toMatchObject({ count: 7, published: 7 })
   })
 
-  it('禁止直接修改 App 注入对象的成员，并通过提供方函数更新已打开页面', async () => {
-    const page = `<template><view>{{ state.count }}<button @tap="advance">更新</button></view></template>
+  it.each(['reactive', 'ref'])('App 的 %s 对象写入会同步到已打开和新开的页面', async (kind) => {
+    const value = kind === 'ref' ? 'state.value' : 'state'
+    const page = `<template><view>{{ state.count }}<button class="direct" @tap="advance">更新</button><button class="other" @tap="other">其他写入</button></view></template>
 <script setup>
-import { inject } from 'vue'
+import { inject, ref } from 'vue'
 const state = inject('state')
 const bump = inject('bump')
-function advance() { ACTION }
+const original = inject('plain')
+const plain = ref(0)
+function advance() { ${value}.count++; plain.value = original.n }
+function other() {
+  const alias = ${value}
+  alias.count++
+  ${value}.list.push(2)
+  Object.assign(${value}, { count: 9 })
+  bump(${value})
+}
 </script>`
     await writeSources({
       'app.json': JSON.stringify({ pages: ['pages/index'] }),
       'app.vue': `<script setup>
-import { provide, reactive } from 'vue'
-const state = reactive({ count: 1 })
-const bump = () => { state.count++ }
+import { provide, ${kind} } from 'vue'
+const state = ${kind}({ count: 1, list: [1] })
+const bump = value => { value.count++ }
 provide('state', state)
 provide('bump', bump)
+provide('plain', { n: 1 })
 </script>`,
-      'pages/index.vue': page.replace('ACTION', 'state.count++'),
+      'pages/index.vue': page,
+      'pages/other.vue': page
     })
-    const blocked = runCliBuild()
-    expect(blocked.status, blocked.stderr).toBe(1)
-    expect(blocked.stderr).toMatch(/pages\/index\.vue:6:.*不能直接修改注入对象 "state".*提供方/)
-
-    await writeSources({ 'pages/index.vue': page.replace('ACTION', 'bump()') })
     const built = runCliBuild()
     expect(built.status, built.stderr).toBe(0)
     const output = join(root, 'dist')
@@ -121,18 +138,25 @@ provide('bump', bump)
     await runWeChatLifecycle(app, 'onLaunch')
     const registration = await loadWeChatRegistration(output, 'pages/index', 'Page', modules, { getApp: () => app })
     const first = createWeChatInstance(registration.options)
-    const second = createWeChatInstance(registration.options)
+    const other = await loadWeChatRegistration(output, 'pages/other', 'Page', modules, { getApp: () => app })
+    const second = createWeChatInstance(other.options)
     await runWeChatLifecycle(first, 'onLoad')
     await runWeChatLifecycle(second, 'onLoad')
     expect(first.data.state.count).toBe(1)
     expect(second.data.state.count).toBe(1)
-    dispatchWeChatEvent(first, registration.wxml, 'button', 'tap')
+    dispatchWeChatEvent(first, registration.wxml, '.direct', 'tap')
     await flushWeChatWatchers()
     expect(first.data.state.count).toBe(2)
     expect(second.data.state.count).toBe(2)
+    expect(first.data.plain).toBe(1)
+    dispatchWeChatEvent(first, registration.wxml, '.other', 'tap')
+    await flushWeChatWatchers()
+    const later = createWeChatInstance(other.options)
+    await runWeChatLifecycle(later, 'onLoad')
+    for (const page of [first, second, later]) expect(page.data.state).toEqual({ count: 10, list: [1, 2] })
   })
 
-  it('只在缺少提供方时允许修改本地 reactive 注入默认值', async () => {
+  it('可同时修改提供方对象与本地 reactive 注入默认值，且不告警', async () => {
     await writeSources({
       'app.json': JSON.stringify({ pages: ['pages/index'] }),
       'app.vue': `<script setup>
@@ -150,7 +174,7 @@ function advance() { shared.count++; local.count++ }
     })
     const built = runCliBuild()
     expect(built.status, built.stderr).toBe(0)
-    expect(built.stdout + built.stderr).toMatch(/pages\/index\.vue:6:.*仅在实际使用本地默认值时生效/)
+    expect(built.stdout + built.stderr).not.toMatch(/仅在实际使用本地默认值时生效/)
     const output = join(root, 'dist')
     const modules = new Map<string, { exports: unknown }>()
     const appReg = await loadWeChatRegistration(output, 'app', 'App', modules)
@@ -161,8 +185,8 @@ function advance() { shared.count++; local.count++ }
     await runWeChatLifecycle(page, 'onLoad')
     dispatchWeChatEvent(page, registration.wxml, 'button', 'tap')
     await flushWeChatWatchers()
-    expect(page.data.shared.count).toBe(10)
-    expect(app.data.shared.count).toBe(10)
+    expect(page.data.shared.count).toBe(11)
+    expect(app.data.shared.count).toBe(11)
     expect(page.data.local.count).toBe(2)
   })
 
@@ -325,6 +349,44 @@ provide('theme', 'page-light')
     runWeChatLifecycle(child, 'attached')
     await flushWeChatWatchers()
     expect(child.data.theme).toBe('page-light')
+  })
+
+  it.each(['Page', 'Component'] as const)('%s 提供的响应式对象可由自身模板的子组件写入', async (kind) => {
+    const owner = kind === 'Page' ? 'pages/index' : 'components/Owner'
+    await writeSources({
+      'pages/index.vue': '<template><view /></template>',
+      [owner + '.vue']: `<template><view>{{ state.count }}<Child /></view></template>
+<script setup>
+import { provide, reactive } from 'vue'
+import Child from '../components/Child.vue'
+const state = reactive({ count: 1 })
+provide('state', state)
+</script>`,
+      'components/Child.vue': `<template><button @tap="bump">{{ state.count }}</button></template>
+<script setup>
+import { inject } from 'vue'
+const state = inject('state')
+function bump() { state.count++ }
+</script>`
+    })
+    const built = runCliBuild()
+    expect(built.status, built.stdout + built.stderr).toBe(0)
+    const output = join(root, 'dist')
+    const modules = new Map<string, { exports: unknown }>()
+    const ownerReg = await loadWeChatRegistration(output, owner, kind, modules)
+    const childReg = await loadWeChatRegistration(output, 'components/Child', 'Component', modules)
+    const parent = createWeChatInstance(ownerReg.options)
+    runWeChatLifecycle(parent, kind === 'Page' ? 'onLoad' : 'attached')
+    await flushWeChatWatchers()
+    const fmpInject = injectPacket(ownerReg.wxml, 'child', parent.viewData)
+    const child = createWeChatInstance(childReg.options, { fmpInject })
+    const peer = createWeChatInstance(childReg.options, { fmpInject: structuredClone(fmpInject) })
+    runWeChatLifecycle(child, 'attached')
+    runWeChatLifecycle(peer, 'attached')
+    expect(child.data.state.count).toBe(1)
+    dispatchWeChatEvent(child, childReg.wxml, 'button', 'tap')
+    await flushWeChatWatchers()
+    for (const instance of [parent, child, peer]) expect(instance.viewData.state.count).toBe(2)
   })
 
   it('页面 composable 支持生命周期钩子（vue 与 @dcloudio/uni-app 导入）且多处注册全部执行', async () => {

@@ -99,6 +99,10 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 验证测试：`tests/e2e/slots-provide-inject-boundary.test.ts`。
 
+### 递归组件
+
+原生组件可以直接引用自身。编译器仅检查同一文件中的直接自引用：若没有 `v-if`／`v-for` 等条件分支保护，会给出源码行诊断；这不证明条件一定会终止递归，也不检查跨文件的相互递归或经插槽形成的循环。
+
 ### scoped slots / dynamic slots
 
 Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynamic slots 依赖动态指令参数选择 slot 名。微信原生 slot 只提供基础和具名 slot，不能把子组件数据传回调用方，也不提供动态 slot 名。
@@ -133,7 +137,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 - 插槽内容（调用方模板放进 group 默认插槽的 item，含 `v-for`）通过微信原生 `relations` 取得最近的提供方：每个注入键对应一对 Behavior，提供方组件声明 `descendant`、注入方组件声明 `ancestor` 关系；`linked` / `unlinked` 时注入方重新计算，提供方数据或 properties 变化（`observers['**']`）时通知已链接的注入方，`detached` 时解除订阅。最近的 relation 优先于 `fmp-inject` 注入包，因此嵌套 group 的遮蔽与 Vue 一致。relations 不跨越组件自身的 shadow tree 根，组件自己模板中的子组件仍走注入包。没有提供方时返回声明的默认值（页面也适用）；第三个参数为 `true` 的函数默认值仅在需要时调用一次，其他函数默认值直接返回。
 - 只有自身注入或需要向后代透传的组件才接收注入包；同键值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容同样接收调用方作用域的注入包，再由 relations 覆盖为更近的提供方。
 - `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。
-- 注入的提供方对象只用于读取。直接给成员赋值、自增或删除成员会在构建期报源码行；请由提供方通过 `provide` 暴露更新函数，再由注入方调用。提供方持有原生响应式状态，写入该状态才能通知已经打开的页面和组件。若注入声明了本地默认值工厂，构建会告警；该写入只在实际使用本地默认值时生效。
+- App、页面和组件提供的 `reactive` 对象和 `ref` 内的对象保留原生响应式成员写入，已订阅的页面或组件会更新；传给子组件的原生注入包只携带令牌，由运行时读取提供方的状态。`readonly` 值仍拒绝写入。无提供方时，本地响应式默认值由消费实例持有。
 - 不生成 `di` runtime 模块，不引入完整 Vue 实例树。
 - 动态键和不可静态解析的默认值表达式保持**明确降级**，输出 `provide/inject 降级` 注释和编译警告。
 

@@ -2810,15 +2810,19 @@ useHooks()
     expect(result.errors).toEqual([])
     expect(result.warnings).toEqual([])
 
-    const parent = await loadWeChatRegistration(output, 'pages/host/index', 'Page')
-    const packet = readInjectionPacket(parent.wxml, createWeChatInstance(parent.options).data)
+    const modules = new Map<string, { exports: unknown }>()
+    const parent = await loadWeChatRegistration(output, 'pages/host/index', 'Page', modules)
+    const parentInstance = createWeChatInstance(parent.options)
+    runWeChatLifecycle(parentInstance, 'onLoad')
+    const packet = readInjectionPacket(parent.wxml, parentInstance.data)
     expect(packet).toEqual({
       fmpKeys: ['k_theme', 'k_theme_2d_mode', 'k_theme_5f_mode'],
-      k_theme: 'dark', k_theme_2d_mode: 'contrast', k_theme_5f_mode: 'automatic'
+      k_theme: expect.stringMatching(/^fmpProvider_/), k_theme_2d_mode: 'contrast', k_theme_5f_mode: 'automatic',
+      fmpFunctions: { k_theme: 'o', k_theme_2d_mode: false, k_theme_5f_mode: false }
     })
     expect(await readFile(join(output, 'runtime-injection.js'), 'utf8')).not.toContain('function attachNativeWatchers')
 
-    const child = await loadWeChatRegistration(output, 'components/ThemedBox', 'Component')
+    const child = await loadWeChatRegistration(output, 'components/ThemedBox', 'Component', modules)
     expect(child.options.properties.fmpInject.type.name).toBe('Object')
 
     // 传入父组件 provide 值
@@ -2831,8 +2835,8 @@ useHooks()
     expect(withParent.data.label).toBe('used:dark')
 
     // 模拟父组件更新 theme
-    withParent.properties.fmpInject = { ...packet, k_theme: 'solarized' }
-    child.options.observers.fmpInject.call(withParent)
+    parentInstance.theme.value = 'solarized'
+    await flushWeChatWatchers()
     expect(withParent.data.theme).toBe('solarized')
 
     // 未传入时回退到 inject 默认值

@@ -40,7 +40,7 @@ export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
 
 export async function parseSfcScript(
   parser: CompilerScriptParserLike, parsed: ParseResult, script: NonNullable<ParseResult['script']>,
-  filename: string, inputRoot?: string, isPage = false, skipSetupModuleImport?: SkipSetupModuleImport,
+  filename: string, inputRoot?: string, isPage?: boolean, skipSetupModuleImport?: SkipSetupModuleImport,
   templateImports?: ReadonlyMap<string, number>, trackSetupDependency?: (file: string, missing?: boolean) => void
 ): Promise<ScriptParseResult> {
   try {

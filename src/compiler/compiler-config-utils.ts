@@ -91,7 +91,7 @@ export function applyUserConfigToJson({
 
   let finalConfig = defaultConfig
 
-  if (isPageComponent(inputPath) || isConfiguredSubpackagePage(relativePath, userConfig.app)) {
+  if (defaultConfig.component !== true && (isPageComponent(inputPath) || isConfiguredSubpackagePage(relativePath, userConfig.app))) {
     const pageConfig = userConfig.pages?.[relativePath]
     const title = userConfig.pageTitles?.[relativePath] ?? userConfig.pageTitles?.[relativePath.split('/').at(-1)!.toLowerCase()]
     logger.debug(`页面配置查找: ${relativePath}`, pageConfig ? '找到' : '未找到')

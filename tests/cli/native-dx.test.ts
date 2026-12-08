@@ -25,6 +25,24 @@ function build() {
   })
 }
 
+it('registers a component imported from the same pages directory with an existing native path', async () => {
+  await writeSources({
+    'pages/index.vue': '<template><Card label="local" /></template><script setup>import Card from "./Card.vue"</script>',
+    'pages/Card.vue': '<template><view>{{ label }}</view></template><script setup>defineProps({ label: String })</script>'
+  })
+  const result = build()
+  expect(result.status, result.stderr).toBe(0)
+  const dist = join(root, 'dist')
+  const pageDir = join(dist, 'pages')
+  const config = JSON.parse(await readFile(join(pageDir, 'index.json'), 'utf8'))
+  expect(config.usingComponents.card).toBe('./Card')
+  const target = resolve(pageDir, config.usingComponents.card)
+  for (const ext of ['.js', '.json', '.wxml', '.wxss']) await access(target + ext)
+  expect(JSON.parse(await readFile(target + '.json', 'utf8')).component).toBe(true)
+  expect(JSON.parse(await readFile(join(dist, 'app.json'), 'utf8')).pages).toEqual(['pages/index'])
+  await loadWeChatRegistration(dist, 'pages/Card', 'Component')
+})
+
 it('publishes a generic component inline object as instance data', async () => {
   await writeSources({
     'pages/index.vue': `<script setup>import Child from '../components/Child.vue'</script>

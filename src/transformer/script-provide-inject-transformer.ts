@@ -25,16 +25,19 @@ export function applyNativeProvideInject(
     const reads: string[] = []
     for (const item of new Map(provides.map(spec => [spec.packetKey, spec])).values()) {
       let expression = item.expression
-      reads.push(`case ${JSON.stringify(item.packetKey)}: return ${providedReadExpression(item)};`)
-      if (item.valueKind !== 'reactive') {
+      let packetExpression: string | undefined
+      const live = item.valueKind === 'reactive' && !item.readonlyRef
+      if (item.valueKind !== 'reactive' || live) {
         let dataKey = `fmpProvide_${item.packetKey}`
         while (Object.hasOwn(context.data, dataKey) || context.setupInitializers?.has(dataKey)) dataKey += '_'
-        context.data[dataKey] = item.valueKind === 'function' || item.valueKind === 'object' ? null : item.staticValue
+        context.data[dataKey] = item.valueKind === 'static' ? item.staticValue : null
         if (item.valueKind === 'function') methods.push([dataKey, item.expression])
-        if (item.valueKind === 'object') tokens.push(dataKey)
-        expression = dataKey
+        if (item.valueKind === 'object' || live) tokens.push(dataKey)
+        if (live) packetExpression = dataKey
+        else expression = dataKey
       }
-      providedValues[item.packetKey] = { ...item, expression }
+      reads.push(`case ${JSON.stringify(item.packetKey)}: return ${providedReadExpression({ ...item, expression: item.valueKind === 'static' ? expression : item.expression })};`)
+      providedValues[item.packetKey] = { ...item, expression, ...(packetExpression && { packetExpression }) }
     }
     context.methods._fmpReadProvide = {
       params: ['key'], isAsync: false, body: `function(key) {\n  switch (key) {\n    ${reads.join('\n    ')}\n  }\n  return undefined;\n}`
@@ -85,10 +88,11 @@ export function applyNativeProvideInject(
 
 function providedReadExpression(item: NativeProvideSpec): string {
   switch (item.valueKind) {
-    case 'static': return JSON.stringify(item.staticValue ?? null)
+    case 'static': return item.staticValue && typeof item.staticValue === 'object'
+      ? `this.data[${JSON.stringify(item.expression)}]` : JSON.stringify(item.staticValue ?? null)
     case 'reactive': return item.readonlyRef
       ? `__fmpComposition.readonly(__fmpComposition.providedRef(this, ${JSON.stringify(item.expression)}), ${item.readonlyRef === 's'})`
-      : `this.data[${JSON.stringify(item.expression)}]`
+      : `__fmpComposition.readReactiveProvide(this, ${JSON.stringify(item.expression)})`
     case 'function': return `this[${JSON.stringify(item.expression)}].bind(this)`
     case 'object': return `__fmpComposition.providedObject({ ${(item.members ?? []).map(member =>
       `${JSON.stringify(member.name)}: ${providedMemberExpression(member)}`).join(', ')} })`
@@ -116,9 +120,9 @@ export function injectProvidedAttrsToWxml(
   if (!tagNames.size || !targets.size) return { wxml, skipped, forwarded }
 
   const entriesArgs = entries.map(entry => {
-    const mark = entry.valueKind === 'function' ? ', true' : entry.valueKind === 'object' ? ", 'o'" :
+    const mark = entry.valueKind === 'function' ? ', true' : entry.valueKind === 'object' || entry.packetExpression ? ", 'o'" :
       entry.readonlyRef ? `, '${entry.readonlyRef}'` : ''
-    return `['${entry.packetKey}', ${entry.expression}${mark}]`
+    return `['${entry.packetKey}', ${entry.packetExpression ?? entry.expression}${mark}]`
   })
   const expression = entries.length
     ? `fmpInjection.merge(${context.isPage ? 'null' : NATIVE_INJECT_PROPERTY}, [${entriesArgs.join(', ')}])`

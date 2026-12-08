@@ -276,6 +276,12 @@ const __fmpComposition = {
       set: () => __fmpComposition.warnReadonly('inject')
     });
   },
+  readReactiveProvide(instance, name) {
+    const data = instance.data?.[name];
+    if (!data || typeof data !== 'object') return data;
+    const value = instance[name];
+    return proxyTargets.has(value) || value?._isRef ? __fmpComposition.unref(value) : data;
+  },
   providedObject(members) {
     providedObjects.add(members);
     return Object.freeze(members);
@@ -336,7 +342,7 @@ const __fmpComposition = {
     if (!consumers) return;
     for (const consumer of Array.from(consumers)) refreshInjects(consumer);
   },
-  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess, writing) {
+  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess) {
     let value;
     let isDefault = false;
     const provider = consumerLinks.get(instance)?.get(key);
@@ -380,7 +386,7 @@ const __fmpComposition = {
     if (valueAccess && (providedObjects.has(value) ||
       (isDefault && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;
     else if (valueAccess || forData) value = __fmpComposition.unref(value);
-    return forData ? toInjectData(value) : writing && !isDefault ? __fmpComposition.readonly(value) : value;
+    return forData ? toInjectData(value) : value;
   }
 };
 `

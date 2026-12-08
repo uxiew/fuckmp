@@ -16,11 +16,11 @@ export function readAttrsMember(member: t.MemberExpression | t.OptionalMemberExp
     : t.isIdentifier(member.property) ? member.property.name : undefined
 }
 
-export function lowerStaticUseAttrs(ast: t.File, filename: string) {
+export function lowerStaticUseAttrs(ast: t.File, filename: string, isPage = isPageComponent(filename)) {
   const nativeAttrs: NativeAttrsReads = { bindings: new Set(), keys: new Set() }
   const supported = new WeakSet<t.CallExpression>()
   const warnings: CompositionApiWarning[] = []
-  if (isPageComponent(filename) || isAppComponent(filename)) return { nativeAttrs, supported, warnings }
+  if (isPage || isAppComponent(filename)) return { nativeAttrs, supported, warnings }
 
   traverseAST(ast, {
     VariableDeclarator(path) {

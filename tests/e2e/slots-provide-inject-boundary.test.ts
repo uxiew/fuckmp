@@ -118,7 +118,7 @@ provide('accent', 'emerald')
     const runtime = await readTestFile('output/runtime-injection.js')
 
     expect(() => parse(childJs, { sourceType: 'script' })).not.toThrow()
-    expect(parentWxml).toContain(`fmp-inject="{{fmpInjection.merge(null, [['k_theme', currentTheme], ['k_accent', fmpProvide_k_accent]])}}"`)
+    expect(parentWxml).toContain(`fmp-inject="{{fmpInjection.merge(null, [['k_theme', fmpProvide_k_theme, 'o'], ['k_accent', fmpProvide_k_accent]])}}"`)
 
     const runtimeModule = { exports: {} }
     let childOptions: any

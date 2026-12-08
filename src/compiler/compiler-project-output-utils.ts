@@ -3,7 +3,7 @@
  */
 
 import { generateAppStyles } from './app-styles.js'
-import { buildCompiledFileList, buildPageRoutesFromFiles } from './compiler-output-utils.js'
+import { buildPageRoutesFromFiles } from './compiler-output-utils.js'
 import { buildRuntimeInjectionEntries, type AppRuntimeRecord, type CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 import { copyStaticAssetDirectories } from './compiler-static-assets-utils.js'
 import { getRelativePath, isAppComponent, logger, writeFile } from '@/utils/index.js'
@@ -53,11 +53,9 @@ export async function refreshProjectOutputFiles(options: {
   runtimeInjector: RuntimeInjectorLike
   typescript: boolean
 }): Promise<void> {
-  const compiledFiles = buildCompiledFileList(options.compiledPages, options.compiledComponents)
-
   await generateAppConfigFromCompiledFiles(
     options.configGenerator,
-    compiledFiles,
+    [...options.compiledPages.keys()],
     options.inputRoot,
     options.outputRoot
   )

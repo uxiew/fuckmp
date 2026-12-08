@@ -21,7 +21,7 @@ export async function refreshInjectionPackets(
   const parents = new Map<string, Set<string>>()
   const needsPacket = new Set([...components].filter(([, record]) => record.context.injectedValues).map(([file]) => file))
   let needsSharedRuntime = Boolean(singleFile && records.some(([, { context }]) =>
-    Object.values(context.providedValues ?? {}).some(provide => provide.valueKind === 'function')
+    Object.values(context.providedValues ?? {}).some(provide => provide.valueKind === 'function' || provide.packetExpression)
   ))
   for (const [file, { context, renderedWxml, fallthroughWxml }] of records) {
     if (!renderedWxml) continue
