@@ -20,7 +20,7 @@ import {
   createCompileResult,
   createMissingInputMessage,
   createMissingInputResult,
-  InlineSfcError
+  InlineSfcError, ReadonlyInjectWriteError
 } from './compiler-result-utils.js'
 import { collectSfcWxs, parseAndTransformSfcSections, parseSfcScript, scriptBindingNames, type CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
 import { performRuntimeInjection, refreshProjectOutputFiles, RuntimeInjectionError } from './compiler-project-output-utils.js'
@@ -286,7 +286,7 @@ export class Vue3MiniprogramCompiler {
       try {
         await this.refreshProjectOutputs(result.warnings)
       } catch (error) {
-        if (!(error instanceof RuntimeInjectionError)) throw error
+        if (!(error instanceof RuntimeInjectionError || error instanceof ReadonlyInjectWriteError)) throw error
         result.errors.push(createCompileError(options.output, error))
         result.stats.duration = Date.now() - startTime
         logger.error('项目输出生成失败', error)
@@ -310,7 +310,7 @@ export class Vue3MiniprogramCompiler {
     const options = this.configManager.getOptions()
     await refreshDeepStyles(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings)
-    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings)
+    await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings, undefined, this.appConfig)
 
     await refreshProjectOutputFiles({
       inputRoot: options.input,

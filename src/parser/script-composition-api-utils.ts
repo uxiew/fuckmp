@@ -19,6 +19,8 @@ export interface CompositionApiWarning {
   line?: number | undefined
 }
 
+export const loweredReadonlySources = new WeakMap<t.VariableDeclarator, { value: t.Node; mark: 'r' | 's' }>()
+
 const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
   getCurrentScope: 'getCurrentScope 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   onScopeDispose: 'onScopeDispose 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
@@ -81,6 +83,7 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
         const isRef = Boolean(source && refBindings.has(source))
         const unwrap = Boolean(source && reactiveBindings.has(source))
         const shallow = apiName === 'shallowReadonly'
+        loweredReadonlySources.set(path.node, { value: arg, mark: shallow ? 's' : 'r' })
         if (binding) readonlyBindings.set(binding, { shallow, unwrap })
         if (!isRef && !unwrap) {
           if (readStaticScriptValue(arg) !== undefined) path.node.init = compositionCall('readonly', [arg, t.booleanLiteral(shallow)])

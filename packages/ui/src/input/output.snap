@@ -5,7 +5,7 @@
 .fmp-ui-input-frame[data-v-SCOPE] {
   position: relative;
   border: 2px solid transparent;
-  border-radius: var(--fmp-ui-input-focus-radius, 5px);
+  border-radius: var(--fmp-ui-input-focus-radius, 3px);
 }.fmp-ui-input-frame--focused[data-v-SCOPE] {
   border-color: var(--fmp-ui-input-focus-ring, rgba(36, 88, 198, .16));
 }.fmp-ui-input-frame--focused .fmp-ui-input[data-v-SCOPE] {

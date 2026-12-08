@@ -67,7 +67,7 @@ function onInput(event: Event | { detail: { value: string } }) {
 .fmp-ui-input-frame {
   position: relative;
   border: 2px solid transparent;
-  border-radius: var(--fmp-ui-input-focus-radius, 5px);
+  border-radius: var(--fmp-ui-input-focus-radius, 3px);
 }
 .fmp-ui-input-frame--focused {
   border-color: var(--fmp-ui-input-focus-ring, rgba(36, 88, 198, .16));

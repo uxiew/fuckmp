@@ -160,6 +160,58 @@ provide('bound', bound)
     for (const page of [first, second, later]) expect(page.data.state).toEqual({ count: 10, list: [1, 2] })
   })
 
+  it.each([
+    { initializer: 'ref({ n: 1 })', expression: 'readonly(source)', target: 'value.value' },
+    { initializer: 'reactive({ n: 1 })', expression: 'readonly(source)', target: 'value.n' },
+    { initializer: 'reactive({ n: 1 })', expression: 'locked', target: 'value.n' },
+    { initializer: 'ref({ n: 1 })', expression: 'readonly(ref(1))', target: 'value.value' },
+    { initializer: 'reactive({ n: 1 })', expression: 'readonly(reactive({ n: 1 }))', target: 'value.n' }
+  ])('rejects an injected write to $expression at the consumer line', async ({ initializer, expression, target }) => {
+    await writeSources({
+      'app.vue': `<script setup>
+import { provide, ref, reactive, readonly } from 'vue'
+const source = ${initializer}
+const locked = readonly(source)
+provide('value', ${expression})
+</script>`,
+      'pages/index.vue': `<template><button @tap="bump">写入</button></template>
+<script setup>
+import { inject } from 'vue'
+const value = inject('value')
+function bump() { ${target}++ }
+</script>`
+    })
+    const result = runCliBuild()
+    expect(result.status).toBe(1)
+    expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:5:.*不能修改只读注入值 "value"/)
+  })
+
+  it.each([true, false])('checks template descendants without overriding a mutable shadow (readonly=%s)', async locked => {
+    await writeSources({
+      'app.vue': `<script setup>
+import { provide, reactive, readonly } from 'vue'
+const value = reactive({ n: 1 })
+provide('value', readonly(value))
+</script>`,
+      'pages/index.vue': `<template><Child /></template><script setup>
+import { provide, reactive, readonly } from 'vue'
+import Child from '../components/Child.vue'
+const value = reactive({ n: 2 })
+provide('value', ${locked ? 'readonly(value)' : 'value'})
+</script>`,
+      'components/Child.vue': `<template><button @tap="bump">写入</button></template>
+<script setup>
+import { inject } from 'vue'
+const value = inject('value')
+function bump() { const alias = value; alias.n++ }
+</script>`
+    })
+    const result = runCliBuild()
+    const log = result.stdout + result.stderr
+    expect(result.status, log).toBe(locked ? 1 : 0)
+    if (locked) expect(log).toMatch(/components\/Child\.vue:5:.*不能修改只读注入值 "value"/)
+  })
+
   it('uses inject defaults for expired provider tokens without overriding provided null', async () => {
     await writeSources({
       'pages/index.vue': `<template><Child /></template><script setup>

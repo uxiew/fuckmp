@@ -774,11 +774,12 @@ import { countKey } from '../count-key'
 const count = inject(countKey, ref(-1))
 const readOnly = isReadonly(count)
 const seen = ref(false)
+function tryIncrement(target) { target.value++ }
 function mutate() {
   seen.value = readOnly && isReadonly(count)
-  count.value++
+  tryIncrement(count)
   const target = count
-  target.value++
+  tryIncrement(target)
 }
 </script>`
   })

@@ -3,7 +3,7 @@ import * as t from '@babel/types'
 import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
-import type { CompositionApiWarning } from './script-composition-api-utils.js'
+import { loweredReadonlySources, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
 import { printNativeFunction } from './native-function-codegen.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
@@ -14,6 +14,7 @@ export interface NativeProvideSpec {
   valueKind: 'reactive' | 'static' | 'function' | 'object'
   expression: string
   readonlyRef?: 'r' | 's'
+  diagnosticOnly?: true
   staticValue?: unknown
   members?: NativeProvideMember[]
 }
@@ -26,6 +27,7 @@ export interface NativeInjectSpec {
   fallbackOnly?: true
   defaultValue?: SetupStaticValue
   defaultGetter?: string
+  writes?: Array<{ line: number; depth: number }>
 }
 
 export const NATIVE_INJECT_ATTRIBUTE = 'fmp-inject'
@@ -89,23 +91,25 @@ export function extractNativeProvideInject(
           const [keyNode, value] = callPath.node.arguments
           const key = resolveInjectionKey(keyNode, program.scope, filename, inputRoot)
           if (!key) continue
-          const readonlySource = readReadonlySource(value)
           const binding = t.isIdentifier(value) ? program.scope.getBinding(value.name) : undefined
+          const readonlySource = readReadonlySource(value) ??
+            (binding?.constant && binding.path.isVariableDeclarator() ? loweredReadonlySources.get(binding.path.node) : undefined)
           const initializer = binding?.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()
             ? unwrapSetupLiteral(binding.path.node.init) : undefined
           const staticValue = readStaticScriptValue(t.isObjectExpression(initializer) ? initializer : value)
           if (staticValue !== undefined) {
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
-          } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
-            nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
           } else if (readonlySource && t.isIdentifier(readonlySource.value) && refNames.has(readonlySource.value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: readonlySource.value.name, readonlyRef: readonlySource.mark })
-          } else if (readonlySource && t.isIdentifier(readonlySource.value) && reactiveNames.has(readonlySource.value.name)) {
+          } else if (readonlySource) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: '', readonlyRef: readonlySource.mark, diagnosticOnly: true })
             warnings.push({
               api: 'provide',
               line: callPath.node.loc?.start.line,
               message: '原生注入数据包无法保留 readonly(reactive(...)) 的只读代理，已省略；请用 computed(() => state.field) 提供所需字段'
             })
+          } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
           } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
           } else if (t.isObjectExpression(value)) {
@@ -159,6 +163,8 @@ export function extractNativeProvideInject(
           'AssignmentExpression|UpdateExpression|UnaryExpression'(path) {
             const target = path.isAssignmentExpression() ? path.node.left :
               path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
+            const line = path.node.loc?.start.line
+            if (line !== undefined) recordInjectedMemberWrite(target, path.scope, injectBindings, line)
             const targets = injectedWriteTargets(target, path.scope, injectBindings)
             if (!targets.size) return
             if ((path.isAssignmentExpression() || path.isUpdateExpression()) &&
@@ -180,7 +186,9 @@ export function extractNativeProvideInject(
             path.replaceWith(t.unaryExpression('void', t.numericLiteral(0)))
             path.skip()
             if (statement?.isExpressionStatement()) statement.remove()
-          },
+          }
+        })
+        program.traverse({
           ReferencedIdentifier(refPath) {
             const binding = refPath.scope.getBinding(refPath.node.name)
             const spec = binding && injectBindings.get(binding)
@@ -203,6 +211,36 @@ export function extractNativeProvideInject(
   })
 
   return { nativeProvides, nativeInjects }
+}
+
+function recordInjectedMemberWrite(
+  node: t.Node | undefined,
+  scope: Scope,
+  injections: ReadonlyMap<Binding, NativeInjectSpec>,
+  line: number,
+  depth = 0,
+  seen = new Set<Binding>()
+): void {
+  node = unwrapSetupLiteral(node) ?? undefined
+  if (t.isMemberExpression(node)) {
+    recordInjectedMemberWrite(node.object, scope, injections, line, depth + 1, seen)
+  } else if (t.isIdentifier(node) && depth > 0) {
+    const binding = scope.getBinding(node.name)
+    if (!binding || seen.has(binding)) return
+    seen.add(binding)
+    const spec = injections.get(binding)
+    if (spec) (spec.writes ??= []).push({ line, depth })
+    else if (binding.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()) {
+      recordInjectedMemberWrite(binding.path.node.init ?? undefined, binding.path.scope, injections, line, depth, seen)
+    }
+  } else if (t.isObjectPattern(node) || t.isArrayPattern(node)) {
+    const entries = t.isObjectPattern(node) ? node.properties : node.elements
+    for (const entry of entries) {
+      recordInjectedMemberWrite(t.isObjectProperty(entry) ? entry.value : entry ?? undefined, scope, injections, line)
+    }
+  } else if (t.isRestElement(node) || t.isAssignmentPattern(node)) {
+    recordInjectedMemberWrite(t.isRestElement(node) ? node.argument : node.left, scope, injections, line)
+  }
 }
 
 function readReadonlySource(node: t.Node | undefined): { value: t.Node | undefined; mark: 'r' | 's' } | undefined {

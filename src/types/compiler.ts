@@ -184,6 +184,8 @@ export interface TransformContext {
   useIds?: Record<string, unknown>
   /** 原生目标下降级的 provide/inject 调用 */
   provideInject?: Record<string, unknown>
+  readonlyProvideKeys?: ReadonlyMap<string, 'r' | 's' | undefined>
+  injectedMemberWrites?: Array<{ packetKey: string; variable: string; line: number; depth: number }>
   /** 静态父子组件范围映射的 provide 声明 */
   providedValues?: Record<string, {
     key: string

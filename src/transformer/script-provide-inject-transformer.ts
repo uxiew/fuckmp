@@ -18,12 +18,13 @@ export function applyNativeProvideInject(
   injects: NativeInjectSpec[] | undefined,
   context: TransformContext
 ): void {
-  if (provides?.length) {
+  const providers = [...new Map(provides?.map(spec => [spec.packetKey, spec])).values()].filter(spec => !spec.diagnosticOnly)
+  if (providers.length) {
     const providedValues = context.providedValues ??= Object.create(null) as NonNullable<TransformContext['providedValues']>
     const methods: [string, string][] = []
     const tokens: string[] = []
     const reads: string[] = []
-    for (const item of new Map(provides.map(spec => [spec.packetKey, spec])).values()) {
+    for (const item of providers) {
       let expression = item.expression
       let packetExpression: string | undefined
       const live = item.valueKind === 'reactive' && !item.readonlyRef
