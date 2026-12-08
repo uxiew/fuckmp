@@ -1,7 +1,3 @@
-/**
- * 主编译器类
- */
-
 import { SFCParser, ScriptParser, TemplateParser, StyleParser } from '@/parser/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
@@ -152,11 +148,13 @@ export class Vue3MiniprogramCompiler {
       // 读取文件内容
       const content = await readFile(filePath)
 
+      // 收集源文件内容用于运行时分析
       this.sourceFiles.set(outputSource, content)
 
       // 解析 SFC
       const parseResult = await this.sfcParser.parseSFC(content, filePath)
 
+      // 验证 SFC
       const validation = this.sfcParser.validateSFC(parseResult)
       if (!validation.valid) {
         throw new Error(`SFC 验证失败: ${validation.errors.join(', ')}`)
@@ -541,6 +539,7 @@ export class Vue3MiniprogramCompiler {
   async watch(): Promise<FSWatcher> {
     const { input, output } = this.configManager.getOptions()
     configuredSubpackages(this.userConfigManager.getAppConfig())
+    this.localComponents = await collectLocalComponents(await scanVueFiles(input), input, this.userConfigManager.getConfig(), this.pathResolver)
     return watchCompiler(input, output, this.wxs, {
       compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),

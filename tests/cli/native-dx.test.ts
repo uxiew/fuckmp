@@ -25,14 +25,33 @@ function build() {
   })
 }
 
-it('registers a component imported from the same pages directory with an existing native path', async () => {
+it.each(['build', 'dev'])('%s registers a component imported from the same pages directory with an existing native path', async command => {
   await writeSources({
     'pages/index.vue': '<template><Card label="local" /></template><script setup>import Card from "./Card.vue"</script>',
     'pages/Card.vue': '<template><view>{{ label }}</view></template><script setup>defineProps({ label: String })</script>'
   })
-  const result = build()
-  expect(result.status, result.stderr).toBe(0)
   const dist = join(root, 'dist')
+  if (command === 'build') {
+    const result = build()
+    expect(result.status, result.stderr).toBe(0)
+    await expectLocalComponent(dist)
+    return
+  }
+  const dev = spawn(process.execPath, [cli, 'dev', '--app-id', 'touristappid'], { cwd: root })
+  const closed = once(dev, 'close')
+  let logs = ''
+  dev.stdout.on('data', data => { logs += data })
+  dev.stderr.on('data', data => { logs += data })
+  try {
+    await vi.waitFor(() => expect(logs).toMatch(/新文件编译完成:[^\n]*pages\/Card\.vue/))
+    await vi.waitFor(() => expectLocalComponent(dist))
+  } finally {
+    dev.kill()
+    await closed
+  }
+})
+
+async function expectLocalComponent(dist: string) {
   const pageDir = join(dist, 'pages')
   const config = JSON.parse(await readFile(join(pageDir, 'index.json'), 'utf8'))
   expect(config.usingComponents.card).toBe('./Card')
@@ -41,7 +60,7 @@ it('registers a component imported from the same pages directory with an existin
   expect(JSON.parse(await readFile(target + '.json', 'utf8')).component).toBe(true)
   expect(JSON.parse(await readFile(join(dist, 'app.json'), 'utf8')).pages).toEqual(['pages/index'])
   await loadWeChatRegistration(dist, 'pages/Card', 'Component')
-})
+}
 
 it('publishes a generic component inline object as instance data', async () => {
   await writeSources({
