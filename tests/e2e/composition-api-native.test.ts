@@ -9,7 +9,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { runInNewContext } from 'node:vm'
@@ -19,6 +19,7 @@ import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import { logger } from '@/utils/index.js'
 import { parse } from '@babel/parser'
 import { VISITOR_KEYS, type Node } from '@babel/types'
+import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import {
   createWeChatInstance,
   dispatchWeChatEvent,
@@ -32,7 +33,7 @@ import {
 const dirs: string[] = []
 
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+  await Promise.all(dirs.splice(0).map(dir => checkAndRemoveCliProject(dir, ['dist', 'cli-dist'])))
 })
 
 it('keeps setup let writes in the instance when a watcher calls a helper', async () => {

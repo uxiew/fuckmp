@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -22,7 +23,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true })
+  await checkAndRemoveCliProject(root)
 })
 
 async function writeSources(files: Record<string, string>) {
@@ -213,27 +214,32 @@ function bump() { const alias = value; alias.n++ }
     if (locked) expect(log).toMatch(/components\/Child\.vue:5:.*不能修改只读注入值 "value"/)
   })
 
-  it.each(['App', 'Page', 'Component'] as const)('keeps %s readonly reactive injections readable and guarded', async kind => {
+  it.each([
+    ['App', "provide('locked', readonly(reactive({ n: 7 })))", false],
+    ['Page', "const source = reactive({ n: 7 }); provide('locked', readonly(source))", false],
+    ['App', "const locked = readonly(reactive({ n: 7 })); provide('locked', locked)", true],
+    ['Page', "const locked = readonly(reactive({ n: 7 })); provide('locked', locked)", true],
+    ['Component', "const locked = readonly(reactive({ n: 7 })); provide('locked', locked)", true]
+  ] as const)('keeps %s readonly reactive injections readable and guarded (%s)', async (kind, source, named) => {
     const owner = kind === 'App' ? 'app' : kind === 'Page' ? 'pages/index' : 'components/Owner'
     const consumer = kind === 'App' ? 'pages/index' : 'components/Child'
-    const source = kind === 'App' ? "provide('locked', readonly(reactive({ n: 7 })))" :
-      kind === 'Page' ? "const source = reactive({ n: 7 }); provide('locked', readonly(source))" :
-        "const locked = readonly(reactive({ n: 7 })); provide('locked', locked)"
     await writeSources({
       'pages/index.vue': '<template><view /></template>',
-      [owner + '.vue']: `${kind === 'App' ? '' : '<template><Child /></template>'}
+      [owner + '.vue']: `${kind === 'App' ? '' : `<template><view>${named ? '{{ locked.n }}' : ''}<Child /></view></template>`}
 <script setup>
-import { provide, reactive, readonly } from 'vue'
+import { computed, provide, reactive, readonly, ref } from 'vue'
 ${kind === 'App' ? '' : "import Child from '../components/Child.vue'"}
 ${source}
 const writable = reactive({ n: 10 })
 provide('writable', writable)
+${kind === 'App' ? "const b = ref(4); const c = computed(() => ({ n: b.value })); provide('c', c)" : ''}
 </script>`,
       [consumer + '.vue']: `<template><button @tap="advance">{{ locked.n }} / {{ writable.n }}</button></template>
 <script setup>
 import { inject, isReadonly, computed } from 'vue'
 const locked = inject('locked')
 const writable = inject('writable')
+${kind === 'App' ? "const c = inject('c')" : ''}
 const marked = computed(() => isReadonly(locked))
 function advance() { if (!isReadonly(locked)) locked.n++; writable.n++ }
 function mutateIndirectly() { (() => locked)().n++ }
@@ -248,11 +254,22 @@ function mutateIndirectly() { (() => locked)().n++ }
     const ownerReg = await loadWeChatRegistration(output, owner, kind, modules)
     const provider = kind === 'App' ? createNativeAppInstance(ownerReg.options) : createWeChatInstance(ownerReg.options)
     await runWeChatLifecycle(provider, kind === 'App' ? 'onLaunch' : kind === 'Page' ? 'onLoad' : 'attached')
+    if (named) {
+      if (kind === 'App') expect(provider.getLocked().n).toBe(7)
+      else {
+        expect(ownerReg.wxml).toContain('{{locked.n}}')
+        expect(provider.viewData.locked.n).toBe(7)
+      }
+    }
     const registration = await loadWeChatRegistration(output, consumer, kind === 'App' ? 'Page' : 'Component', modules)
     const props = kind === 'App' ? {} : { fmpInject: injectPacket(ownerReg.wxml, 'child', provider.viewData) }
     const instance = createWeChatInstance(registration.options, props)
     await runWeChatLifecycle(instance, kind === 'App' ? 'onLoad' : 'attached')
     expect(instance.data).toMatchObject({ locked: { n: 7 }, marked: true, writable: { n: 10 } })
+    if (kind === 'App') {
+      expect(provider.getC()).toEqual({ n: 4 })
+      expect(instance.data.c).toEqual({ n: 4 })
+    }
     dispatchWeChatEvent(instance, registration.wxml, 'button', 'tap')
     await flushWeChatWatchers()
     expect(instance.data).toMatchObject({ locked: { n: 7 }, writable: { n: 11 } })

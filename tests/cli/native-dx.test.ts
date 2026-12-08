@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -9,7 +10,7 @@ import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration, runW
 const cli = resolve('dist/cli/index.js')
 let root: string
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'fuckmp-native-dx-')) })
-afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+afterEach(() => checkAndRemoveCliProject(root, ['dist', 'configured-dist', 'dev-dist']))
 
 async function writeSources(files: Record<string, string>) {
   for (const [name, contents] of Object.entries(files)) {

@@ -82,7 +82,9 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
         const inlineReactive = t.isCallExpression(arg) && getVueCallName(arg, path.scope) === 'reactive'
         if (inlineReactive) {
           const source = path.scope.generateUidIdentifier('fmpReadonlyReactive')
-          path.insertBefore(t.variableDeclarator(source, arg))
+          for (const declaration of path.insertBefore(t.variableDeclarator(source, arg))) {
+            path.scope.registerBinding('const', declaration)
+          }
           arg = source
         }
         const source = t.isIdentifier(arg) ? path.scope.getBinding(arg.name) : undefined

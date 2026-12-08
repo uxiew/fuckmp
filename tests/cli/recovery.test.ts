@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -11,7 +12,7 @@ const cli = resolve('dist/cli/index.js')
 let root: string
 
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'fuckmp-cli-recovery-')) })
-afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+afterEach(() => checkAndRemoveCliProject(root))
 
 async function writeSources(files: Record<string, string>) {
   for (const [name, content] of Object.entries(files)) {

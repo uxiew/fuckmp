@@ -4,6 +4,7 @@
 import { NATIVE_RETURN_VALUE_PAGE_HOOKS, type TransformContext } from '@/types/index.js'
 import type { RuntimeInjectionConfig } from '../runtime-injector'
 import { posix } from 'node:path'
+import { parseExpression } from '@babel/parser'
 
 /**
  * 代码文件头生成所需选项。
@@ -90,10 +91,20 @@ export function createComputedOptions(computed?: Record<string, { getter?: strin
   const result: Record<string, string> = {}
   Object.entries(computed).forEach(([name, comp]) => {
     if (comp && comp.getter) {
-      result[`get${name.charAt(0).toUpperCase() + name.slice(1)}`] = comp.getter
+      result[`get${name.charAt(0).toUpperCase() + name.slice(1)}`] = asComputedMethod(comp.getter)
     }
   })
   return result
+}
+
+function asComputedMethod(getter: string): string {
+  try {
+    const expression = parseExpression(getter)
+    if (expression.type === 'FunctionExpression' || expression.type === 'ArrowFunctionExpression') return getter
+  } catch {
+    // 编译上下文中的 getter 也可以是方法体。
+  }
+  return `function() {\n${getter}\n}`
 }
 
 /**

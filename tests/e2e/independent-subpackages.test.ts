@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -10,7 +11,7 @@ import type { UserConfig } from '@/config/user-config.js'
 
 let root: string
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'fuckmp-independent-')) })
-afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+afterEach(() => checkAndRemoveCliProject(root))
 
 const independent = { root: 'feature/offline', name: 'offline', pages: ['pages/entry'], independent: true }
 
