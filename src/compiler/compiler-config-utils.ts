@@ -12,7 +12,7 @@ import type { TransformContext } from '@/types/index.js'
 import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { getRelativePath, isPageComponent, logger, type PathResolver } from '@/utils/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
-import { isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
+import { isDeclaredPage } from '@/generator/config-generator-utils.js'
 
 export function validateIndependentComponents(
   config: Record<string, unknown>, route: string, { root, file, template, line }: { root: string; file: string; template: string; line: number },
@@ -68,6 +68,7 @@ export interface ApplyUserConfigToJsonOptions {
   userConfig?: UserConfig
   /** 组件路径解析器。 */
   pathResolver: PathResolver
+  isPage?: boolean
 }
 
 /**
@@ -79,6 +80,7 @@ export function applyUserConfigToJson({
   inputRoot,
   userConfig,
   pathResolver,
+  isPage,
 }: ApplyUserConfigToJsonOptions): Record<string, unknown> {
   const relativePath = getRelativePath(inputRoot, inputPath).replace(/\.vue$/, '')
 
@@ -91,7 +93,7 @@ export function applyUserConfigToJson({
 
   let finalConfig = defaultConfig
 
-  if (defaultConfig.component !== true && (isPageComponent(inputPath) || isConfiguredSubpackagePage(relativePath, userConfig.app))) {
+  if (isPage ?? (defaultConfig.component !== true && (isPageComponent(inputPath) || isDeclaredPage(relativePath, userConfig.app)))) {
     const pageConfig = userConfig.pages?.[relativePath]
     const title = userConfig.pageTitles?.[relativePath] ?? userConfig.pageTitles?.[relativePath.split('/').at(-1)!.toLowerCase()]
     logger.debug(`页面配置查找: ${relativePath}`, pageConfig ? '找到' : '未找到')

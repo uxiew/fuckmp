@@ -3,16 +3,16 @@ import { dirname, relative, resolve } from 'node:path'
 import { parse } from '@vue/compiler-sfc'
 import { parseScript, readFile, type PathResolver } from '@/utils/index.js'
 import type { UserConfig } from '@/config/user-config.js'
-import { isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
+import { isDeclaredPage } from '@/generator/config-generator-utils.js'
 
 export async function collectLocalComponents(
-  files: string[], input: string, config: UserConfig, resolver: PathResolver
+  files: string[], input: string, config: UserConfig, resolver: PathResolver, app: UserConfig['app']
 ): Promise<Set<string>> {
   const components = new Set<string>()
   const candidates = new Set(files.filter(file => {
     const route = relative(input, file).replace(/\\/g, '/').replace(/\.vue$/, '')
     return `/${route}`.includes('/pages/') &&
-      !config.pages?.[route] && !isConfiguredSubpackagePage(route, config.app)
+      !config.pages?.[route] && !isDeclaredPage(route, app)
   }).map(file => resolve(file)))
   if (!candidates.size) return components
   await Promise.all(files.map(async filename => {

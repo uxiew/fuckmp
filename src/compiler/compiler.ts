@@ -29,7 +29,7 @@ import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
 import { collectLocalComponents } from './compiler-local-components.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
-import { configuredSubpackages, getIndependentRoot, isConfiguredSubpackagePage } from '@/generator/config-generator-utils.js'
+import { configuredSubpackages, getIndependentRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
 import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
 import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
@@ -116,16 +116,13 @@ export class Vue3MiniprogramCompiler {
     this.configGenerator = new ConfigGenerator(this.configManager.getOptions(), this.userConfigManager)
   }
 
-  /**
-   * 编译单个文件
-   */
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     const previousPackages = this.packageCompilations.size
     await this.compileSourceFile(filePath, warnings, filePath, true)
     const { input, output } = this.configManager.getOptions()
     await refreshDeepStyles(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     const changedAttrs = refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings, filePath)
-    const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath)
+    const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath, this.appConfig)
     await performRuntimeInjection({
       inputRoot: input,
       outputRoot: output,
@@ -165,8 +162,8 @@ export class Vue3MiniprogramCompiler {
       const { input, output } = this.configManager.getOptions()
       const userConfig = this.userConfigManager.getLoadedConfig()
       const route = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
-      const independentRoot = getIndependentRoot(route, userConfig?.app)
-      context.isPage = outputSource === filePath && !this.localComponents.has(resolve(filePath)) && (context.isPage || isConfiguredSubpackagePage(route, userConfig?.app))
+      const independentRoot = getIndependentRoot(route, this.configGenerator.projectApp)
+      context.isPage = outputSource === filePath && !this.localComponents.has(resolve(filePath)) && (context.isPage || isDeclaredPage(route, this.configGenerator.projectApp))
 
       const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
         this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, setupConsumer.track, independentRoot))
@@ -213,7 +210,7 @@ export class Vue3MiniprogramCompiler {
         await assets.write()
         await writeGeneratedOutputFiles({
           inputPath: outputSource, inputRoot: input, outputRoot: output, generateResult,
-          ...(userConfig && { userConfig }), pathResolver: this.pathResolver,
+          ...(userConfig && { userConfig }), pathResolver: this.pathResolver, isPage: context.isPage,
           independent: independentRoot ? { root: independentRoot, file: filePath, template: parseResult.template?.content ?? '', line: templateStart } : undefined
         })
       }
@@ -257,7 +254,7 @@ export class Vue3MiniprogramCompiler {
   async compile(): Promise<CompileResult> {
     const startTime = Date.now()
     const options = this.configManager.getOptions()
-    configuredSubpackages(this.userConfigManager.getAppConfig())
+    configuredSubpackages(this.configGenerator.projectApp)
     logger.info('开始编译项目')
     logger.info(this.configManager.getSummary())
 
@@ -273,7 +270,7 @@ export class Vue3MiniprogramCompiler {
       this.resetCompilationState()
 
       const vueFiles = await scanVueFiles(options.input)
-      this.localComponents = await collectLocalComponents(vueFiles, options.input, this.userConfigManager.getConfig(), this.pathResolver)
+      this.localComponents = await collectLocalComponents(vueFiles, options.input, this.userConfigManager.getConfig(), this.pathResolver, this.configGenerator.projectApp)
 
       logger.info(`发现 ${vueFiles.length} 个 Vue 文件`)
 
@@ -402,6 +399,8 @@ export class Vue3MiniprogramCompiler {
         const { target, isPackage } = resolved
         const importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1
         if (target === importer && context.isPage) throw new InlineSfcError(importer, importLine, '页面不能作为原生组件引用自身；请提取为组件')
+        const route = relative(this.configManager.getOptions().input, target).replace(/\\/g, '/').replace(/\.vue$/, '')
+        if (!isPackage && isDeclaredPage(route, this.configGenerator.projectApp)) throw new InlineSfcError(importer, importLine, `已声明的页面 "${route}" 不能用作组件；请提取为独立组件`)
         if (target === importer) { registerSelfComponent(context, binding.local.name, outputSource, isGenericSfc(caller)); continue }
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
         const inlineIssue = candidate.definition ? inlineCallerIssue(caller, binding.local.name, candidate.definition, importLine,
@@ -538,8 +537,8 @@ export class Vue3MiniprogramCompiler {
 
   async watch(): Promise<FSWatcher> {
     const { input, output } = this.configManager.getOptions()
-    configuredSubpackages(this.userConfigManager.getAppConfig())
-    this.localComponents = await collectLocalComponents(await scanVueFiles(input), input, this.userConfigManager.getConfig(), this.pathResolver)
+    configuredSubpackages(this.configGenerator.projectApp)
+    this.localComponents = await collectLocalComponents(await scanVueFiles(input), input, this.userConfigManager.getConfig(), this.pathResolver, this.configGenerator.projectApp)
     return watchCompiler(input, output, this.wxs, {
       compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),

@@ -1,10 +1,11 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { parse } from 'node-html-parser'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createWeChatInstance,
   dispatchWeChatEvent,
@@ -210,6 +211,103 @@ function bump() { const alias = value; alias.n++ }
     const log = result.stdout + result.stderr
     expect(result.status, log).toBe(locked ? 1 : 0)
     if (locked) expect(log).toMatch(/components\/Child\.vue:5:.*不能修改只读注入值 "value"/)
+  })
+
+  it.each([
+    ['if (!isReadonly(value)) value.value++', true],
+    ['if (isReadonly(value)) return; else value.value++', true],
+    ['if (isReadonly(value)) return; value.value++', true],
+    ['!isReadonly(value) && value.value++', true],
+    ['if (!isReadonly(other)) value.value++', false],
+    ['if (isReadonly(value)) value.value++', false]
+  ])('tracks readonly guards by binding and branch: %s', async (body, allowed) => {
+    await writeSources({
+      'pages/index.vue': `<template><Child /></template><script setup>
+import { provide, ref, readonly } from 'vue'
+import Child from '../components/Child.vue'
+const count = ref(1)
+provide('value', readonly(count))
+</script>`,
+      'components/Child.vue': `<template><button @tap="bump">{{ value }}</button></template>
+<script setup>
+import { inject, ref, isReadonly } from 'vue'
+const value = inject('value', ref(-1))
+const other = inject('other', ref(0))
+function bump() { ${body} }
+</script>`
+    })
+    const result = runCliBuild()
+    const logs = result.stdout + result.stderr
+    expect(result.status, logs).toBe(allowed ? 0 : 1)
+    if (!allowed) expect(logs).toMatch(/components\/Child\.vue:6:.*不能修改只读注入值 "value"/)
+  })
+
+  it.each(['value.list.push(2)', 'Object.assign(value, { n: 2 })', 'increment(value)'])(
+    'rejects a statically visible readonly mutation via %s', async mutation => {
+      await writeSources({
+        'app.vue': `<script setup>
+import { provide, reactive, readonly } from 'vue'
+const value = reactive({ n: 1, list: [1] })
+provide('value', readonly(value))
+</script>`,
+        'pages/index.vue': `<template><button @tap="bump" /></template>
+<script setup>
+import { inject } from 'vue'
+const value = inject('value')
+function increment(target) { target.n++ }
+function bump() { ${mutation} }
+</script>`
+      })
+      const result = runCliBuild()
+      const logs = result.stdout + result.stderr
+      expect(result.status, logs).toBe(1)
+      expect(logs).toMatch(/pages\/index\.vue:6:.*不能修改只读注入值 "value"/)
+    }
+  )
+
+  it('reports a readonly injection write after a single-file dev edit', async () => {
+    const page = (body: string) => `<template><button @tap="bump">{{ value }}</button></template>
+<script setup>
+import { inject } from 'vue'
+const value = inject('value')
+function bump() { ${body} }
+</script>`
+    await writeSources({
+      'app.vue': `<script setup>
+import { provide, ref, readonly } from 'vue'
+const value = ref(1)
+provide('value', readonly(value))
+</script>`,
+      'pages/index.vue': page('console.log(value.value)')
+    })
+    const dev = spawn(process.execPath, [cli, 'dev', '--app-id', 'touristappid'], { cwd: root })
+    const closed = once(dev, 'close')
+    let logs = ''
+    dev.stdout.on('data', chunk => { logs += chunk })
+    dev.stderr.on('data', chunk => { logs += chunk })
+    try {
+      await vi.waitFor(() => expect(logs).toMatch(/新文件编译完成:[^\n]*pages\/index\.vue/), { timeout: 5000 })
+      await writeSources({ 'pages/index.vue': page('value.value++') })
+      await vi.waitFor(() => expect(logs).toMatch(/pages\/index\.vue:5:.*不能修改只读注入值 "value"/), { timeout: 5000 })
+      expect(dev.exitCode).toBeNull()
+    } finally {
+      dev.kill()
+      await closed
+    }
+  }, 15_000)
+
+  it('explains why a mutable plain variable cannot be provided natively', async () => {
+    await writeSources({
+      'app.vue': `<script setup>
+import { provide } from 'vue'
+let value = { n: 1 }
+provide('value', value)
+</script>`,
+      'pages/index.vue': '<template><view /></template>'
+    })
+    const result = runCliBuild()
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(result.stdout + result.stderr).toMatch(/app\.vue:4:.*无法静态解析.*静态 const 字面量、具名 reactive 或 ref/)
   })
 
   it('uses inject defaults for expired provider tokens without overriding provided null', async () => {

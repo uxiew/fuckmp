@@ -102,6 +102,35 @@ import type CardType from './Card.vue'
   expect(config.usingComponents).toEqual({ card: './Card' })
 })
 
+it.each([
+  ['app.json', false], ['vue3mp.config.json', false],
+  ['app.json', true], ['vue3mp.config.json', true]
+])('rejects component imports of declared pages from %s (subpackage=%s)', async (manifest, subpackage) => {
+  const directory = subpackage ? 'sub/pages' : 'pages'
+  const target = directory + '/other'
+  const app = subpackage
+    ? { pages: ['pages/home'], subPackages: [{ root: 'sub', pages: ['pages/index', 'pages/other'], independent: true }] }
+    : { pages: [directory + '/index', target] }
+  await writeSources({
+    [manifest]: JSON.stringify(manifest === 'app.json' ? app : { app }),
+    'pages/home.vue': '<template><view /></template>',
+    [directory + '/index.vue']: `<template><Other /></template>
+<script setup>
+import Other from './other.vue'
+</script>`,
+    [target + '.vue']: '<template><view /></template>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toContain(directory + '/index.vue:3: 已声明的页面 "' + target + '"')
+  const dist = join(root, 'dist')
+  const generated = JSON.parse(await readFile(join(dist, 'app.json'), 'utf8'))
+  const routes = subpackage ? generated.subpackages[0].pages : generated.pages
+  expect(routes).toContain(subpackage ? 'pages/other' : target)
+  expect(JSON.parse(await readFile(join(dist, target + '.json'), 'utf8')).component).not.toBe(true)
+  await loadWeChatRegistration(dist, target, 'Page')
+})
+
 it('publishes a generic component inline object as instance data', async () => {
   await writeSources({
     'pages/index.vue': `<script setup>import Child from '../components/Child.vue'</script>

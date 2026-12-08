@@ -15,6 +15,7 @@ export interface UserConfig {
 
   /** 应用配置 */
   app?: {
+    pages?: string[]
     /** 应用 ID */
     appid?: string
     /** 应用名称 */

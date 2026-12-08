@@ -90,7 +90,7 @@ async function generateAppConfigFromCompiledFiles(
 ): Promise<void> {
   logger.debug(`生成应用配置，成功文件: ${compiledFiles.length} 个`)
 
-  const pages = buildPageRoutesFromFiles(compiledFiles, inputRoot)
+  const pages = buildPageRoutesFromFiles(compiledFiles, inputRoot, true)
   logger.debug(`页面文件: ${pages.length} 个`, pages)
   logger.debug(`最终页面路径:`, pages)
 

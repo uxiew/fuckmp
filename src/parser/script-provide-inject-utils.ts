@@ -7,6 +7,7 @@ import { loweredReadonlySources, type CompositionApiWarning } from './script-com
 import { resolveInjectionKey } from './script-injection-key.js'
 import { printNativeFunction } from './native-function-codegen.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
+import { injectedAssignmentTarget, injectedCallWriteTargets, isGuardedInjectWrite } from './script-injected-write-utils.js'
 
 export interface NativeProvideSpec {
   key: string
@@ -96,7 +97,7 @@ export function extractNativeProvideInject(
             (binding?.constant && binding.path.isVariableDeclarator() ? loweredReadonlySources.get(binding.path.node) : undefined)
           const initializer = binding?.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()
             ? unwrapSetupLiteral(binding.path.node.init) : undefined
-          const staticValue = readStaticScriptValue(t.isObjectExpression(initializer) ? initializer : value)
+          const staticValue = readStaticScriptValue(t.isObjectExpression(initializer) || t.isArrayExpression(initializer) ? initializer : value)
           if (staticValue !== undefined) {
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (readonlySource && t.isIdentifier(readonlySource.value) && refNames.has(readonlySource.value.name)) {
@@ -125,9 +126,9 @@ export function extractNativeProvideInject(
           } else if (t.isCallExpression(value) && /^(?:ref|shallowRef|computed|customRef|reactive)$/.test(getVueCallName(value, program.scope) ?? '')) {
             warnings.push({ api: 'provide', line: callPath.node.loc?.start.line,
               message: '原生注入需要具名响应式绑定；请先声明变量，再将该变量传给 provide' })
-          } else if (t.isObjectExpression(initializer)) {
+          } else if (binding?.path.isVariableDeclarator() || t.isArrayExpression(value)) {
             warnings.push({ api: 'provide', line: callPath.node.loc?.start.line,
-              message: '普通对象绑定的成员无法静态解析，已省略；请改用静态对象字面量或具名 reactive 对象' })
+              message: '无法静态解析提供值的变量或成员，已省略；请使用静态 const 字面量、具名 reactive 或 ref' })
           } else {
             continue
           }
@@ -160,19 +161,22 @@ export function extractNativeProvideInject(
           if (binding) injectBindings.set(binding, spec)
         }
         program.traverse({
+          CallExpression(path) {
+            if (path.node.loc) for (const { node, scope, depth } of injectedCallWriteTargets(path)) {
+              recordInjectedMemberWrite(node, scope, injectBindings, path, depth)
+            }
+          },
           'AssignmentExpression|UpdateExpression|UnaryExpression'(path) {
-            const target = path.isAssignmentExpression() ? path.node.left :
-              path.isUpdateExpression() || path.isUnaryExpression({ operator: 'delete' }) ? path.node.argument : undefined
-            const line = path.node.loc?.start.line
-            if (line !== undefined) recordInjectedMemberWrite(target, path.scope, injectBindings, line)
+            const target = injectedAssignmentTarget(path)
+            recordInjectedMemberWrite(target, path.scope, injectBindings, path)
             const targets = injectedWriteTargets(target, path.scope, injectBindings)
             if (!targets.size) return
             if ((path.isAssignmentExpression() || path.isUpdateExpression()) &&
               t.isMemberExpression(target) && isRefValue(target) && t.isIdentifier(target.object)) {
               const binding = path.scope.getBinding(target.object.name)
               const spec = binding && injectBindings.get(binding)
-              if (spec) {
-                warnings.push({ api: 'inject', message: `注入值 "${spec.variable}" 为只读，原生实例将拒绝写入`, line: path.node.loc?.start.line })
+              if (spec && binding) {
+                if (!isGuardedInjectWrite(path, binding)) warnings.push({ api: 'inject', message: `注入值 "${spec.variable}" 为只读，原生实例将拒绝写入`, line: path.node.loc?.start.line })
                 target.object = t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('protectInjectWrite')), [
                   nativeInjectRead(spec)
                 ])
@@ -217,29 +221,32 @@ function recordInjectedMemberWrite(
   node: t.Node | undefined,
   scope: Scope,
   injections: ReadonlyMap<Binding, NativeInjectSpec>,
-  line: number,
+  path: NodePath,
   depth = 0,
   seen = new Set<Binding>()
 ): void {
   node = unwrapSetupLiteral(node) ?? undefined
   if (t.isMemberExpression(node)) {
-    recordInjectedMemberWrite(node.object, scope, injections, line, depth + 1, seen)
+    recordInjectedMemberWrite(node.object, scope, injections, path, depth + 1, seen)
   } else if (t.isIdentifier(node) && depth > 0) {
     const binding = scope.getBinding(node.name)
     if (!binding || seen.has(binding)) return
     seen.add(binding)
     const spec = injections.get(binding)
-    if (spec) (spec.writes ??= []).push({ line, depth })
+    if (spec) {
+      const line = path.node.loc?.start.line
+      if (line !== undefined && !isGuardedInjectWrite(path, binding)) (spec.writes ??= []).push({ line, depth })
+    }
     else if (binding.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()) {
-      recordInjectedMemberWrite(binding.path.node.init ?? undefined, binding.path.scope, injections, line, depth, seen)
+      recordInjectedMemberWrite(binding.path.node.init ?? undefined, binding.path.scope, injections, path, depth, seen)
     }
   } else if (t.isObjectPattern(node) || t.isArrayPattern(node)) {
     const entries = t.isObjectPattern(node) ? node.properties : node.elements
     for (const entry of entries) {
-      recordInjectedMemberWrite(t.isObjectProperty(entry) ? entry.value : entry ?? undefined, scope, injections, line)
+      recordInjectedMemberWrite(t.isObjectProperty(entry) ? entry.value : entry ?? undefined, scope, injections, path)
     }
   } else if (t.isRestElement(node) || t.isAssignmentPattern(node)) {
-    recordInjectedMemberWrite(t.isRestElement(node) ? node.argument : node.left, scope, injections, line)
+    recordInjectedMemberWrite(t.isRestElement(node) ? node.argument : node.left, scope, injections, path)
   }
 }
 

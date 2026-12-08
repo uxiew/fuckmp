@@ -36,6 +36,7 @@ export interface WriteGeneratedOutputFilesOptions {
   userConfig?: UserConfig
   /** 组件路径解析器。 */
   pathResolver: PathResolver
+  isPage?: boolean
   independent?: { root: string; file: string; template: string; line: number } | undefined
 }
 
@@ -85,9 +86,9 @@ export function buildCompiledFileList(
  * 从编译成功文件列表中构造 app.json 需要的页面路由。
  * 包含 "index" 的页面优先排列（微信小程序 pages 首项为首页）。
  */
-export function buildPageRoutesFromFiles(successFiles: string[], inputRoot: string): string[] {
+export function buildPageRoutesFromFiles(successFiles: string[], inputRoot: string, alreadyClassified = false): string[] {
   return successFiles
-    .filter(file => isPageComponent(file))
+    .filter(file => alreadyClassified || isPageComponent(file))
     .map(file => normalizePath(getRelativePath(inputRoot, file)).replace(/\.vue$/, ''))
     .sort((a, b) => {
       const aIsIndex = a.endsWith('/index') || a === 'index'
@@ -108,6 +109,7 @@ export async function writeGeneratedOutputFiles({
   generateResult,
   userConfig,
   pathResolver,
+  isPage,
   independent
 }: WriteGeneratedOutputFilesOptions): Promise<void> {
   const outputPath = getOutputPath(inputPath, inputRoot, outputRoot).replace(/\.vue$/, '')
@@ -116,7 +118,8 @@ export async function writeGeneratedOutputFiles({
     defaultConfig: generateResult.json,
     inputRoot,
     ...(userConfig && { userConfig }),
-    pathResolver
+    pathResolver,
+    ...(isPage !== undefined && { isPage })
   })
 
   if (independent) {

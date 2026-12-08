@@ -45,7 +45,7 @@ export async function refreshInjectionPackets(
   for (const dependent of needsPacket) {
     for (const parent of parents.get(dependent) ?? []) needsPacket.add(parent)
   }
-  if (!singleFile) rejectReadonlyInjectWrites(records, components, children, app)
+  rejectReadonlyInjectWrites(records, components, children, app)
   const privateNeeds = collectPrivateInjectionNeeds(components, children, needsPacket)
   await Promise.all(records.map(async ([file, record]) => {
     const { context, renderedWxml } = record

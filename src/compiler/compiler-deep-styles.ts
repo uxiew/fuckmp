@@ -49,7 +49,7 @@ export async function refreshDeepStyles(
   const configFor = (file: string, record: CompiledRuntimeRecord) => {
     let config = configs.get(file)
     if (!config) {
-      config = applyUserConfigToJson({ inputPath: file, defaultConfig: record.config, inputRoot, pathResolver, ...(userConfig && { userConfig }) })
+      config = applyUserConfigToJson({ inputPath: file, defaultConfig: record.config, inputRoot, pathResolver, isPage: record.context.isPage, ...(userConfig && { userConfig }) })
       configs.set(file, config)
     }
     return config

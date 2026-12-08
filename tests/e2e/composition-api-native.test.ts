@@ -775,11 +775,12 @@ const count = inject(countKey, ref(-1))
 const readOnly = isReadonly(count)
 const seen = ref(false)
 function tryIncrement(target) { target.value++ }
+function getTarget(target) { return target }
 function mutate() {
   seen.value = readOnly && isReadonly(count)
-  tryIncrement(count)
+  tryIncrement(getTarget(count))
   const target = count
-  tryIncrement(target)
+  tryIncrement(getTarget(target))
 }
 </script>`
   })

@@ -30,7 +30,8 @@ import {
   buildPageConfig,
   buildProjectConfig,
   buildSitemapConfig,
-  buildTSConfig
+  buildTSConfig,
+  readProjectAppConfig
 } from './config-generator-utils.js'
 
 /**
@@ -39,11 +40,13 @@ import {
 export class ConfigGenerator {
   private options: CompilerOptions
   private userConfigManager: UserConfigManager
+  readonly projectApp: ReturnType<typeof readProjectAppConfig>
 
   constructor(options: CompilerOptions, userConfigManager?: UserConfigManager) {
     this.options = options
     this.userConfigManager = userConfigManager ?? new UserConfigManager()
     if (!userConfigManager) this.userConfigManager.loadConfig(options.input)
+    this.projectApp = readProjectAppConfig(options.input, this.userConfigManager.getAppConfig() ?? {})
   }
 
   /**
@@ -57,7 +60,7 @@ export class ConfigGenerator {
       logger.debug('生成应用配置文件')
 
       // 获取用户自定义的应用配置
-      const userAppConfig = this.userConfigManager.getAppConfig()
+      const userAppConfig = this.projectApp
 
       // 获取默认窗口配置
       const defaultWindowConfig = this.userConfigManager.getDefaultConfigValues().app?.window || {
