@@ -6,7 +6,7 @@ import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './scri
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { resolveInjectionKey } from './script-injection-key.js'
 import { printNativeFunction } from './native-function-codegen.js'
-import { readStaticScriptValue } from './script-static-value.js'
+import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
 
 export interface NativeProvideSpec {
   key: string
@@ -90,7 +90,10 @@ export function extractNativeProvideInject(
           const key = resolveInjectionKey(keyNode, program.scope, filename, inputRoot)
           if (!key) continue
           const readonlySource = readReadonlySource(value)
-          const staticValue = readStaticScriptValue(value)
+          const binding = t.isIdentifier(value) ? program.scope.getBinding(value.name) : undefined
+          const initializer = binding?.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()
+            ? unwrapSetupLiteral(binding.path.node.init) : undefined
+          const staticValue = readStaticScriptValue(t.isObjectExpression(initializer) ? initializer : value)
           if (staticValue !== undefined) {
             nativeProvides.push({ ...key, valueKind: 'static', expression: '', staticValue })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
@@ -118,6 +121,9 @@ export function extractNativeProvideInject(
           } else if (t.isCallExpression(value) && /^(?:ref|shallowRef|computed|customRef|reactive)$/.test(getVueCallName(value, program.scope) ?? '')) {
             warnings.push({ api: 'provide', line: callPath.node.loc?.start.line,
               message: '原生注入需要具名响应式绑定；请先声明变量，再将该变量传给 provide' })
+          } else if (t.isObjectExpression(initializer)) {
+            warnings.push({ api: 'provide', line: callPath.node.loc?.start.line,
+              message: '普通对象绑定的成员无法静态解析，已省略；请改用静态对象字面量或具名 reactive 对象' })
           } else {
             continue
           }

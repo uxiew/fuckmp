@@ -48,7 +48,7 @@ export function createImportInfo(node: ImportDeclaration): ImportInfo {
         type: 'default',
         local: spec.local.name
       })
-    } else if (spec.type === 'ImportSpecifier') {
+    } else if (spec.type === 'ImportSpecifier' && spec.importKind !== 'type') {
       importInfo.specifiers.push({
         type: 'named',
         imported: isIdentifier(spec.imported) ? spec.imported.name : spec.imported.value,

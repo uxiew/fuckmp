@@ -62,6 +62,46 @@ async function expectLocalComponent(dist: string) {
   await loadWeChatRegistration(dist, 'pages/Card', 'Component')
 }
 
+it.each([
+  { independent: false, page: 'pages/a/index', component: './components/Card' },
+  { independent: true, page: 'pages/a', component: './Card' }
+])('registers local native components in subpackages (independent=$independent)', async ({ independent, page, component }) => {
+  const app = { pages: ['pages/index'], subpackages: [{ root: 'sub', pages: [page], ...(independent && { independent }) }] }
+  const source = 'sub/' + page
+  const target = join(dirname(source), component).replace(/\\/g, '/')
+  await writeSources({
+    [independent ? 'vue3mp.config.json' : 'app.json']: JSON.stringify(independent ? { app } : app),
+    'pages/index.vue': '<template><view>home</view></template>',
+    [source + '.vue']: `<template><Card /></template><script setup>import Card from '${component}.vue'</script>`,
+    [target + '.vue']: '<template><view>{{ title }}</view></template><script setup>defineProps({ title: String })</script>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const dist = join(root, 'dist')
+  const readConfig = async (name: string) => JSON.parse(await readFile(join(dist, name + '.json'), 'utf8'))
+  expect(await readConfig(source)).toMatchObject({ usingComponents: { card: component } })
+  expect(await readConfig(target)).toMatchObject({ component: true })
+  for (const ext of ['.js', '.json', '.wxml', '.wxss']) await access(join(dist, target + ext))
+  expect((await readConfig('app')).subpackages).toEqual(app.subpackages)
+  const compiled = await loadWeChatRegistration(dist, target, 'Component')
+  if (independent) expect(compiled.js).toContain("require('../runtime-injection.js')")
+})
+
+it('does not register type-only SFC imports as native components', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card /></template><script setup lang="ts">
+import type T from './missing.vue'
+import type CardType from './Card.vue'
+import Card from './Card.vue'
+</script>`,
+    'pages/Card.vue': '<template><view /></template>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const config = JSON.parse(await readFile(join(root, 'dist/pages/index.json'), 'utf8'))
+  expect(config.usingComponents).toEqual({ card: './Card' })
+})
+
 it('publishes a generic component inline object as instance data', async () => {
   await writeSources({
     'pages/index.vue': `<script setup>import Child from '../components/Child.vue'</script>

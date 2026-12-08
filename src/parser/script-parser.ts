@@ -250,6 +250,7 @@ export class ScriptParser {
    * 处理导入声明
    */
   private handleImportDeclaration(node: ImportDeclaration, result: ScriptParseResult): void {
+    if (node.importKind === 'type') return
     const importInfo = createImportInfo(node)
     result.imports.set(importInfo.source, importInfo)
   }

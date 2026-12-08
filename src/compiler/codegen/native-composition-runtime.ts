@@ -344,18 +344,17 @@ const __fmpComposition = {
   },
   readInject(instance, packet, key, variable, defaultValue, forData, valueAccess) {
     let value;
-    let isDefault = false;
-    const provider = consumerLinks.get(instance)?.get(key);
+    let provider = consumerLinks.get(instance)?.get(key);
     const mark = packet?.fmpFunctions?.[key];
+    const inPacket = packet && Object.prototype.hasOwnProperty.call(packet, key);
+    if (!provider && inPacket && mark === 'o') {
+      provider = providerTokens.get(packet[key]);
+      if (provider && !instance.__fmpInjectDetached) subscribeProvider(instance, provider);
+    }
+    let found = true;
     if (provider) {
       value = readProvided(provider, key);
-    } else if (packet && Object.prototype.hasOwnProperty.call(packet, key) && mark === 'o') {
-      const owner = providerTokens.get(packet[key]);
-      if (owner) {
-        if (!instance.__fmpInjectDetached) subscribeProvider(instance, owner);
-        value = readProvided(owner, key);
-      }
-    } else if (packet && Object.prototype.hasOwnProperty.call(packet, key)) {
+    } else if (inPacket && mark !== 'o' && (!mark || mark === 'r' || mark === 's' || providedFunctions.has(packet[key]))) {
       if (mark === 'r' || mark === 's') {
         value = __fmpComposition.readonly({ _isRef: true, value: packet[key] }, mark === 's');
       } else {
@@ -367,24 +366,26 @@ const __fmpComposition = {
         if (!instance.__fmpInjectDetached) subscribeProvider(instance, app);
         value = readProvided(app, key);
       } else {
-        isDefault = true;
-        let defaults = injectionDefaults.get(instance);
-        if (!defaults) injectionDefaults.set(instance, defaults = new Map());
-        if (!defaults.has(variable)) {
-          const getter = instance['_fmpDefault_' + variable];
-          const previous = refreshInjectionDefault;
-          refreshInjectionDefault = () => { if (defaults.has(variable)) refreshInjects(instance); };
-          try {
-            defaults.set(variable, typeof getter === 'function' ? getter.call(instance) : defaultValue);
-          } finally {
-            refreshInjectionDefault = previous;
-          }
-        }
-        value = defaults.get(variable);
+        found = false;
       }
     }
+    if (!found) {
+      let defaults = injectionDefaults.get(instance);
+      if (!defaults) injectionDefaults.set(instance, defaults = new Map());
+      if (!defaults.has(variable)) {
+        const getter = instance['_fmpDefault_' + variable];
+        const previous = refreshInjectionDefault;
+        refreshInjectionDefault = () => { if (defaults.has(variable)) refreshInjects(instance); };
+        try {
+          defaults.set(variable, typeof getter === 'function' ? getter.call(instance) : defaultValue);
+        } finally {
+          refreshInjectionDefault = previous;
+        }
+      }
+      value = defaults.get(variable);
+    }
     if (valueAccess && (providedObjects.has(value) ||
-      (isDefault && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;
+      (!found && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;
     else if (valueAccess || forData) value = __fmpComposition.unref(value);
     return forData ? toInjectData(value) : value;
   }

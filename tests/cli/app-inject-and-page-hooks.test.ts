@@ -106,6 +106,7 @@ import { inject, ref } from 'vue'
 const state = inject('state')
 const bump = inject('bump')
 const original = inject('plain')
+const bound = inject('bound', { n: -1 })
 const plain = ref(0)
 function advance() { ${value}.count++; plain.value = original.n }
 function other() {
@@ -122,9 +123,11 @@ function other() {
 import { provide, ${kind} } from 'vue'
 const state = ${kind}({ count: 1, list: [1] })
 const bump = value => { value.count++ }
+const bound = { n: 3 }
 provide('state', state)
 provide('bump', bump)
 provide('plain', { n: 1 })
+provide('bound', bound)
 </script>`,
       'pages/index.vue': page,
       'pages/other.vue': page
@@ -149,11 +152,51 @@ provide('plain', { n: 1 })
     expect(first.data.state.count).toBe(2)
     expect(second.data.state.count).toBe(2)
     expect(first.data.plain).toBe(1)
+    expect(first.data.bound).toEqual({ n: 3 })
     dispatchWeChatEvent(first, registration.wxml, '.other', 'tap')
     await flushWeChatWatchers()
     const later = createWeChatInstance(other.options)
     await runWeChatLifecycle(later, 'onLoad')
     for (const page of [first, second, later]) expect(page.data.state).toEqual({ count: 10, list: [1, 2] })
+  })
+
+  it('uses inject defaults for expired provider tokens without overriding provided null', async () => {
+    await writeSources({
+      'pages/index.vue': `<template><Child /></template><script setup>
+import { provide, reactive } from 'vue'
+import Child from '../components/Child.vue'
+const state = reactive({ n: 1 })
+provide('state', state)
+provide('callback', () => 'provided')
+provide('nullable', null)
+</script>`,
+      'components/Child.vue': `<template><view>{{ state.n }} {{ result }} {{ nullable }}</view></template>
+<script setup>
+import { inject, computed } from 'vue'
+const state = inject('state', () => ({ n: 7 }), true)
+const callback = inject('callback', () => 'fallback')
+const nullable = inject('nullable', 'not null')
+const result = computed(() => callback())
+</script>`
+    })
+    const built = runCliBuild()
+    expect(built.status, built.stdout + built.stderr).toBe(0)
+    const output = join(root, 'dist')
+    const modules = new Map<string, { exports: unknown }>()
+    const pageReg = await loadWeChatRegistration(output, 'pages/index', 'Page', modules)
+    const childReg = await loadWeChatRegistration(output, 'components/Child', 'Component', modules)
+    const page = createWeChatInstance(pageReg.options)
+    runWeChatLifecycle(page, 'onLoad')
+    await flushWeChatWatchers()
+    const fmpInject = injectPacket(pageReg.wxml, 'child', page.viewData)
+    const mountChild = () => {
+      const child = createWeChatInstance(childReg.options, { fmpInject })
+      runWeChatLifecycle(child, 'attached')
+      return child
+    }
+    expect(mountChild().data).toMatchObject({ state: { n: 1 }, result: 'provided', nullable: null })
+    runWeChatLifecycle(page, 'onUnload')
+    expect(mountChild().data).toMatchObject({ state: { n: 7 }, result: 'fallback', nullable: null })
   })
 
   it('可同时修改提供方对象与本地 reactive 注入默认值，且不告警', async () => {

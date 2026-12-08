@@ -11,7 +11,8 @@ export async function collectLocalComponents(
   const components = new Set<string>()
   const candidates = new Set(files.filter(file => {
     const route = relative(input, file).replace(/\\/g, '/').replace(/\.vue$/, '')
-    return route.startsWith('pages/') && !config.pages?.[route] && !isConfiguredSubpackagePage(route, config.app)
+    return `/${route}`.includes('/pages/') &&
+      !config.pages?.[route] && !isConfiguredSubpackagePage(route, config.app)
   }).map(file => resolve(file)))
   if (!candidates.size) return components
   await Promise.all(files.map(async filename => {
