@@ -28,7 +28,7 @@ import { removeFileFromCompilationState, resetCompilationState } from './compile
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
 import { collectLocalComponents } from './compiler-local-components.js'
-import { registerAsyncComponent } from './compiler-async-components.js'
+import { registerCrossPackageComponent } from './compiler-async-components.js'
 import { nativeAsyncLoaders } from '@/parser/script-native-async-component.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
@@ -396,7 +396,7 @@ export class Vue3MiniprogramCompiler {
           : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
         const resolved = this.resolveSfcImport(source, imported, importer, outputSource !== context.filename)
         const loader = nativeAsyncLoaders.get(statement), importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (loader ?? statement.loc?.start.line ?? 1) - 1
-        const crossPackage = loader !== undefined && await registerAsyncComponent(context, this.configManager.getOptions().input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents)
+        const crossPackage = await registerCrossPackageComponent(context, this.configManager.getOptions().input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents, loader !== undefined)
         if (!resolved) continue
         const { target, isPackage } = resolved
         if (target === importer && context.isPage) throw new InlineSfcError(importer, importLine, '页面不能作为原生组件引用自身；请提取为组件')
@@ -417,7 +417,7 @@ export class Vue3MiniprogramCompiler {
           continue
         }
         if (candidate.mode === 'inline') {
-          const { file, line, reason } = crossPackage ? { file: importer, line: importLine, reason: '跨分包 defineAsyncComponent 需要原生组件；请移除 fmp-mode="inline"' } :
+          const { file, line, reason } = crossPackage ? { file: importer, line: importLine, reason: '跨分包引用需要原生组件；请移除 fmp-mode="inline"' } :
             inlineIssue ?? { file: target, line: 1, reason: 'requires a native Component' }
           throw new InlineSfcError(file, line, `<${binding.local.name}> cannot inline ${target}: ${reason}`)
         }

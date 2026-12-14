@@ -390,6 +390,7 @@ function computed(getter, context, name) {
         return _value;
       }
       if (prop === '_isComputed' || prop === '_key') return target[prop];
+      if (prop === '_fmpReadonly') return typeof setter !== 'function';
       return target[prop];
     },
     set(target, prop, newValue) {

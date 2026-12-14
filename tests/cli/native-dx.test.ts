@@ -176,11 +176,11 @@ const Card = Vue.defineAsyncComponent({ loader: () => import('./Card.vue'), dela
   expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:4:.*原生 defineAsyncComponent 仅能静态注册/)
 })
 
-it.each([false, true])('generates native async component placeholders from main and sibling packages (declared: %s)', async declared => {
+it.each([[false, true], [true, true], [true, false]])('generates native component placeholders (declared: %s, async: %s)', async (declared, asyncLoader) => {
   const page = (source: string) => `<template><AsyncCard /></template>
 <script setup>
-import { defineAsyncComponent } from 'vue'
-const AsyncCard = defineAsyncComponent(() => import('${source}'))
+${asyncLoader ? `import { defineAsyncComponent } from 'vue'
+const AsyncCard = defineAsyncComponent(() => import('${source}'))` : `import AsyncCard from '${source}'`}
 </script>`
   const packages = { subpackages: [{ root: 'sub', pages: ['pages/index'] }, { root: 'other', pages: ['pages/index'] }] }
   await writeSources({
@@ -201,6 +201,21 @@ const AsyncCard = defineAsyncComponent(() => import('${source}'))
   }
   expect(JSON.parse(await readFile(join(output, 'other/pages/index.json'), 'utf8')).componentPlaceholder).toBeUndefined()
   expect(JSON.parse(await readFile(join(output, 'other/components/Card.json'), 'utf8')).component).toBe(true)
+})
+
+it('reports a static import into an independent subpackage at the import line', async () => {
+  await writeSources({
+    'app.json': JSON.stringify({ pages: ['pages/index'], subpackages: [{ root: 'other', independent: true, pages: ['pages/index'] }] }),
+    'pages/index.vue': `<template><Card /></template>
+<script setup>
+import Card from '../other/components/Card.vue'
+</script>`,
+    'other/pages/index.vue': '<template><view /></template>',
+    'other/components/Card.vue': '<template><view /></template>'
+  })
+  const result = build()
+  expect(result.status).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:3:.*静态组件导入.*独立分包/)
 })
 
 it.each(['independent', 'missing'])('rejects an unmappable %s async component at the loader source line', async mode => {
@@ -350,8 +365,8 @@ defineExpose({ n, amount })
   try {
     expect(() => page.update()).not.toThrow()
     expect([exposed.n, exposed.amount]).toEqual([1, 2])
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/计算属性 n .*只读/))
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/计算属性 amount .*只读/))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^components\/Child\.vue:.*父组件.*defineExpose.*只读属性 n；.*更新/))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^components\/Child\.vue:.*父组件.*defineExpose.*只读属性 amount；.*更新/))
   } finally {
     warn.mockRestore()
   }
@@ -499,7 +514,9 @@ it.each([
   ["defineModel<boolean>('checked')", 'checked', 'checked'],
   ["defineModel('checked', { type: Boolean })", 'checked', 'checked'],
   ['defineModel<boolean>()', 'model-value', 'modelValue'],
-  ["defineModel<boolean>('checked', { default: false })", 'checked', 'checked']
+  ["defineModel<boolean>('checked', { default: false })", 'checked', 'checked'],
+  ["defineModel<boolean | string>('checked')", 'checked', 'checked'],
+  ["defineModel('checked', { type: [Boolean, String] })", 'checked', 'checked']
 ])('compiles shorthand Boolean model attributes: %s', async (model, attribute, property) => {
   await writeSources({
     'pages/index.vue': `<template><Child ${attribute} /><Child disabled /></template>
@@ -518,6 +535,67 @@ defineProps<{ disabled?: boolean }>()
   expect(parse(page.wxml).querySelectorAll('child').map(node =>
     node.getAttribute(attribute) ?? node.getAttribute('disabled'))).toEqual(['{{true}}', '{{true}}'])
   expect(child.options.properties[property]).toEqual({ type: null, value: false })
+})
+
+it.each([
+  ["defineModel<string | boolean>('checked')", false],
+  ["defineModel('checked', { type: [String, Boolean] })", false],
+  ["defineModel('checked', { default: false })", false]
+])('preserves empty-string shorthand without Boolean casting: %s', async (declaration, expectedDefault) => {
+  await writeSources({
+    'pages/index.vue': `<template><Child checked /></template>
+<script setup>import Child from '../components/Child.vue'</script>`,
+    'components/Child.vue': `<template><view>{{ model }}</view></template>
+<script setup lang="ts">const model = ${declaration}</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const out = join(root, 'dist')
+  const page = await loadWeChatRegistration(out, 'pages/index', 'Page')
+  const child = await loadWeChatRegistration(out, 'components/Child', 'Component')
+  expect(parse(page.wxml).querySelector('child')?.getAttribute('checked')).toBe('')
+  expect(child.options.properties.checked).toEqual({ type: null, value: expectedDefault })
+})
+
+it('runs static const watcher options, asserted sources, imported callbacks, setup effects and whole props', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'utils/watch.ts': 'export function relay(next: number, prev: number, onCleanup: Function) { if (next <= (prev ?? -1)) throw Error("bad values"); onCleanup(() => {}); globalThis.__fmpTestSeen.push([next, prev]); }',
+    'components/Card.vue': `<template><view>{{ effect }} {{ propChange }}</view></template>
+<script setup lang="ts">
+import { ref, watch, watchEffect } from 'vue'
+import { relay } from '../utils/watch'
+const props = defineProps<{ amount: number }>()
+const n = ref(1)
+const effect = ref(0)
+const propChange = ref('')
+const opts = { immediate: true, flush: 'sync' } as const
+watch(n as any, relay, opts)
+watch(props, (next, prev) => { propChange.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+function show() { effect.value = n.value * 2 + props.amount }
+watchEffect(() => show(), { flush: 'sync' })
+function increment() { n.value++ }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const card = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(card.options, { amount: 1 })
+  const seen: unknown[] = []
+  vi.stubGlobal('__fmpTestSeen', seen)
+  try {
+    runWeChatLifecycle(child, 'attached')
+    expect(child.data.effect).toBe(3)
+    child.increment()
+    expect(child.data.effect).toBe(5)
+    expect(seen).toEqual([[1, undefined], [2, 1]])
+    setWeChatProperties(child, { amount: 4 })
+    expect(child.data.effect).toBe(8)
+    expect(child.data.propChange).toBe('1→4')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
@@ -625,7 +703,10 @@ it.each([
   ['<script setup lang="ts">\ninterface Props { __fmpSelfInstance?: string }\nwithDefaults(defineProps<Props>(), {})\n</script>', 3],
   ["<script setup>\nconst model = defineModel('__fmpSelfInstance')\n</script>", 3],
   ['<script>\nexport default { data() { return { __fmpSelfInstance: 0 } } }\n</script>', 3],
-  ['<script>\nimport { defineComponent } from "vue"\nexport default defineComponent({ data: () => ({ __fmpSelfInstance: 0 }) })\n</script>\n<script setup>const ready = true</script>', 4]
+  ['<script>\nimport { defineComponent } from "vue"\nexport default defineComponent({ data: () => ({ __fmpSelfInstance: 0 }) })\n</script>\n<script setup>const ready = true</script>', 4],
+  ['<script>\nexport default { computed: { __fmpSelfInstance() { return 0 } } }\n</script>', 3],
+  ['<script>\nexport default { methods: { __fmpSelfInstance() {} } }\n</script>', 3],
+  ['<script>\nexport default { setup() { return { __fmpSelfInstance: 0 } } }\n</script>', 3]
 ])('rejects reserved .self prop, model and Options API data fields at their source line: %s', async (script, line) => {
   await writeSources({
     'pages/index.vue': `<template><Child /></template>
@@ -635,6 +716,70 @@ it.each([
   const result = build()
   expect(result.status).toBe(1)
   expect(result.stdout + result.stderr).toMatch(new RegExp(`components/Child\\.vue:${line}:.*__fmpSelfInstance.*保留`))
+})
+
+it.each([
+  ['props.amount', 'amount'],
+  ["toRef(props, 'amount')", 'amount.value'],
+  ['computed(() => props.amount)', 'amount.value']
+])('provides a live readonly prop value: %s', async (source, access) => {
+  const consumer = (write: boolean) => `<template><view>{{ amount }}</view></template>
+<script setup>
+import { inject } from 'vue'
+const amount = inject('amount')
+function read() { return ${access} }
+${write ? 'function mutate() { amount.value++ }' : ''}
+</script>`
+  await writeSources({
+    'pages/index.vue': `<template><Provider :amount="1" /></template>
+<script setup>import Provider from '../components/Provider.vue'</script>`,
+    'components/Provider.vue': `<template><Consumer /></template>
+<script setup lang="ts">
+import { provide, toRef, computed } from 'vue'
+import Consumer from './Consumer.vue'
+const props = defineProps<{ amount: number }>()
+provide('amount', ${source})
+</script>`,
+    'components/Consumer.vue': consumer(false)
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const runtime = new Map<string, { exports: unknown }>()
+  const provider = await loadWeChatRegistration(output, 'components/Provider', 'Component', runtime)
+  const leaf = await loadWeChatRegistration(output, 'components/Consumer', 'Component', runtime)
+  const parent = createWeChatInstance(provider.options, { amount: 1 })
+  runWeChatLifecycle(parent, 'attached')
+  const entry = /\['([^']+)',\s*(fmpProvide_\w+),\s*'o'\]/.exec(provider.wxml)!
+  expect(entry).not.toBeNull()
+  const child = createWeChatInstance(leaf.options, { fmpInject: { [entry[1]]: parent.data[entry[2]], fmpFunctions: { [entry[1]]: 'o' } } })
+  runWeChatLifecycle(child, 'attached')
+  expect(child.read()).toBe(1)
+  setWeChatProperties(parent, { amount: 2 })
+  expect(child.read()).toBe(2)
+  expect(child.data.amount).toBe(2)
+  await writeSources({ 'components/Consumer.vue': consumer(true) })
+  const rejected = build()
+  expect(rejected.status).toBe(1)
+  expect(rejected.stdout + rejected.stderr).toMatch(/components\/Consumer\.vue:6:.*只读/)
+})
+
+it.each([
+  ["provide('amount', props[key])", 'props 提供值必须使用静态属性'],
+  ["function nested() { provide('amount', props.a) }", 'props 提供值须在 setup 顶层注册']
+])('rejects unsupported prop provides at their source line: %s', async (statement, message) => {
+  await writeSources({
+    'pages/index.vue': `<template><view /></template>
+<script setup>
+import { provide } from 'vue'
+const props = defineProps(['a', 'b'])
+const key = Math.random() ? 'a' : 'b'
+${statement}
+</script>`
+  })
+  const result = build()
+  expect(result.status).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(new RegExp(`pages/index\\.vue:6:.*${message}`))
 })
 
 it.each(['provide("amount", 1)', ''])('reports writing an injected non-live ref value: %s', async provider => {

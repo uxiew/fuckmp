@@ -27,7 +27,7 @@ export function applyNativeProvideInject(
     for (const item of providers) {
       let expression = item.expression
       let packetExpression: string | undefined
-      const live = item.valueKind === 'reactive' && (!item.readonlyRef || item.readonlyReactive)
+      const live = item.valueKind === 'reactive' && (!item.readonlyRef || item.readonlyReactive || item.propInput)
       if (item.valueKind !== 'reactive' || live) {
         let dataKey = `fmpProvide_${item.packetKey}`
         while (Object.hasOwn(context.data, dataKey) || context.setupInitializers?.has(dataKey)) dataKey += '_'
@@ -94,6 +94,7 @@ function providedReadExpression(item: NativeProvideSpec): string {
     case 'static': return item.staticValue && typeof item.staticValue === 'object'
       ? `this.data[${JSON.stringify(item.expression)}]` : JSON.stringify(item.staticValue ?? null)
     case 'reactive': {
+      if (item.propInput === 'value') return `__fmpComposition.readonly(this.data[${JSON.stringify(item.expression)}], false)`
       const reader = item.readonlyRef && !item.readonlyReactive ? 'providedRef' : 'readReactiveProvide'
       const read = `__fmpComposition.${reader}(this, ${JSON.stringify(item.expression)}${item.readonlyRef ? '' : ', forWrite'})`
       return item.readonlyRef ? `__fmpComposition.readonly(${read}, ${item.readonlyRef === 's'})` : read

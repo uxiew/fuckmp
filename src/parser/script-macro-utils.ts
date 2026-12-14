@@ -78,6 +78,7 @@ export function extractDefineModelInfo(
   variable: string
   type: string
   hasDeclaredType?: true
+  modelBooleanCast?: boolean
   default: StaticValue | undefined
   required: boolean
   transformedBinding?: string
@@ -94,11 +95,22 @@ export function extractDefineModelInfo(
   const requiredOption = getOption('required')
   const transformedBinding = transformedModelBindings.get(node)
   const modelDefault = readStaticDefault(t.isObjectProperty(defaultOption) ? defaultOption.value : defaultOption)
+  const runtimeType = t.isObjectProperty(typeOption) ? typeOption.value : undefined
+  const typeParam = t.isTSTypeParameterInstantiation(node.typeParameters) ? node.typeParameters.params[0] : undefined
+  const typeOrder = t.isArrayExpression(runtimeType)
+    ? runtimeType.elements.map(element => t.isIdentifier(element) ? element.name : undefined)
+    : !typeOption && t.isTSUnionType(typeParam)
+      ? typeParam.types.map(type => t.isTSBooleanKeyword(type) || t.isTSLiteralType(type) && t.isBooleanLiteral(type.literal)
+        ? 'Boolean' : t.isTSStringKeyword(type) || t.isTSLiteralType(type) && t.isStringLiteral(type.literal) ? 'String' : undefined)
+      : undefined
+  const booleanIndex = typeOrder?.indexOf('Boolean') ?? -1
+  const stringIndex = typeOrder?.indexOf('String') ?? -1
 
   return {
     property: hasNamedModel ? firstArg.value : 'modelValue',
     variable: variableName,
-    type: inferDefineModelType(node, t.isObjectProperty(typeOption) ? typeOption.value : undefined, modelDefault),
+    type: booleanIndex >= 0 ? 'Boolean' : inferDefineModelType(node, runtimeType, modelDefault),
+    ...(typeOrder && { modelBooleanCast: booleanIndex >= 0 && (stringIndex < 0 || booleanIndex < stringIndex) }),
     ...((node.typeParameters?.params.length || typeOption) && { hasDeclaredType: true as const }),
     default: modelDefault,
     required: t.isObjectProperty(requiredOption) && t.isBooleanLiteral(requiredOption.value, { value: true }),

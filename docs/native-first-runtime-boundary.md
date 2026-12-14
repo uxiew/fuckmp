@@ -66,17 +66,15 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
 
-未声明类型的 `defineModel()` 不会把父子传输值强制转换为字符串。原生 model 属性使用 `type: null`；即使声明了类型，也不会隐式转换传输值（例如静态 `count="5"` 传入字符串，传数字请用 `:count="5"`）。编译器仍根据 model 的声明类型处理 Boolean 简写：`<Child checked />` 向 Boolean model 传入 `true`。非 Boolean model 未传值且无显式默认值时，不依赖微信按类型补出的 `0`、空字符串或空数组。
+未声明类型的 `defineModel()` 不会把父子传输值强制转换为字符串。原生 model 属性使用 `type: null`；即使声明了类型，也不会隐式转换传输值（例如静态 `count="5"` 传入字符串，传数字请用 `:count="5"`）。简写 `<Child checked />` 根据声明类型处理：`Boolean`、`boolean | string` 和 `[Boolean, String]` 传 `true`；如果 String 排在 Boolean 前，或只写了 `default: false` 而未声明类型，简写传空字符串。非 Boolean model 未传值且无显式默认值时，不依赖微信按类型补出的 `0`、空字符串或空数组。
 
 页面和组件的表单 `v-model` 生成原生事件方法，写回普通 ref、静态响应式路径、可写 computed 或 `defineModel`。文本输入默认监听 `input`，`.lazy` 改为在 `blur` 提交；`.trim` 和 `.number` 可组合，无法转换成数字的字符串保持原值。原生选择控件监听 `change`。遍历可写响应式数组时，`row.title` 和 `rows[i].title` 通过事件 dataset 下标写回；嵌套循环携带各层下标。常量下标（`rows[0].txt`、`byId[7].name`）直接写回，非循环的动态键（`rows[idx].txt`、`byId[state.key].name`）在渲染时经 `data-fmp-model-iN` 捕获当前键。写回时按运行期容器判定：数组只接受范围内整数并产生 `rows[1].txt` 括号路径，对象接受字符串/数字键并产生 `byId.7.name` 点路径，`__proto__` 等危险键被忽略。过滤结果或被遮蔽的索引无法可靠写回时，报告文件和行号；能渲染的值仍保留单向绑定。
 
 ### `defineExpose`
 
-`defineExpose` 在 Vue 中用于控制 `<script setup>` 组件通过 template ref 暴露给父组件的 public instance。微信原生小程序目标没有可靠等价语义，因此当前处理为**明确降级**：
+原生组件通过 `wx://component-export` 将支持的 `defineExpose` 绑定公开给父组件模板 ref。父组件写入只读项不会改变子组件的值；告警包含子组件源码相对路径、公开项名称，并建议更新父级 prop 或调用公开的更新方法。页面和 App 不生成原生组件导出，仅在声明行告警。
 
-- 编译产物输出 `defineExpose 降级` 注释和 exposed keys。
-- 不生成 `__expose`、template-ref 桥接或额外 runtime 模块。
-- 不把该能力加入 thin runtime 白名单。
+项目内静态组件导入和静态可解析的 `defineAsyncComponent` 使用同一套分包注册：主包到普通分包、普通分包到另一普通分包生成原生 `componentPlaceholder`；不能原生注册的独立分包跨包引用在导入、loader 或组件标签所在行报错。
 
 验证测试：`tests/e2e/define-expose-degrade.test.ts`。
 
@@ -136,6 +134,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 静态字符串或本地 `const KEY = Symbol(...)`（可通过相对路径导入）作为键时，`provide` / `inject` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
 - 支持响应式值、静态字面量、setup 函数，以及由这些成员组成的对象字面量（如 `provide('n-checkbox-group', { value, disabled, toggle })`）；对象中的 ref / computed / `defineModel` 成员以只读 ref 形式注入，函数成员绑定到提供方实例。函数不会写入视图数据，而是由随实例释放的令牌在脚本层解析。
+- `provide('k', props.x)` 在原生目标上随 prop 更新，注入方直接读取值；`toRef(props, 'x')` 和 `computed(() => props.x)` 则提供实时只读 ref。对可静态确定的只读提供值写入会在注入方写入行报错；动态 prop 来源无法映射时在 provide 行报错。
 - 插槽内容（调用方模板放进 group 默认插槽的 item，含 `v-for`）通过微信原生 `relations` 取得最近的提供方：每个注入键对应一对 Behavior，提供方组件声明 `descendant`、注入方组件声明 `ancestor` 关系；`linked` / `unlinked` 时注入方重新计算，提供方数据或 properties 变化（`observers['**']`）时通知已链接的注入方，`detached` 时解除订阅。最近的 relation 优先于 `fmp-inject` 注入包，因此嵌套 group 的遮蔽与 Vue 一致。relations 不跨越组件自身的 shadow tree 根，组件自己模板中的子组件仍走注入包。没有提供方时返回声明的默认值（页面也适用）；第三个参数为 `true` 的函数默认值仅在需要时调用一次，其他函数默认值直接返回。
 - 只有自身注入或需要向后代透传的组件才接收注入包；同键值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容同样接收调用方作用域的注入包，再由 relations 覆盖为更近的提供方。
 - `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。
@@ -153,7 +152,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 - 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
 - 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。getter 返回的数组及普通对象浅比较。达到 16 轮更新上限会发出运行时警告。
 - computed 的引用身份、视图发布与回调通知分别判定，详见 [原生 computed / watch 的变更判定](native-computed-watch-semantics.md)。
-- `watch` 支持内联回调，也支持引用 setup 顶层的具名函数或绑定到 `const` 的函数。子组件可用 `watch(model, cb)` 监听 `defineModel()` 返回的 ref；父组件更新 model 或子组件写入 model 时都可收到新旧值。
+- `watch` 支持内联函数、setup 顶层函数及从可打包的工具模块导入的函数。可直接监听 `defineProps` 返回的整体 props；支持静态类型断言后的监听源和仅供该监听器使用的顶层 `const` 字面量选项。子组件可用 `watch(model, cb)` 监听 `defineModel()` 返回的 ref；父组件更新 model 或子组件写入 model 时都可收到新旧值。可静态追踪的 `watchEffect` 支持通过同步 setup 函数读取依赖。
 - 嵌套注册、无法静态分析的监听源或选项（含 `onTrack`/`onTrigger`）、无法追踪响应式依赖的非空 `watchEffect`、顶层独立 `onWatcherCleanup` 等不支持的形态，在调用处报告源码文件和行号，构建退出 `1`；不再生成降级注释或仅告警后省略监听器。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts`。

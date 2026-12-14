@@ -23,7 +23,7 @@ export function applyNativeWatchers(
       immediate: ${spec.immediate},
       deep: ${spec.deep},
       sourceDepths: ${JSON.stringify(spec.sourceDepths)},
-      observedProps: ${JSON.stringify(spec.observedProps)},
+      observedProps: ${JSON.stringify(spec.allProps ? [...new Set([...Object.keys(context.props), ...spec.observedProps.filter(prop => prop !== '*')])] : spec.observedProps)},
       once: ${spec.once},
       isMultiSource: ${spec.isMultiSource},
       shallowResult: ${spec.shallowResult},
@@ -63,7 +63,7 @@ export function applyNativeWatchers(
   if (!context.isPage) {
     const allObservedProps = new Set<string>()
     for (const spec of specs) {
-      for (const prop of spec.observedProps) {
+      for (const prop of spec.allProps ? [...Object.keys(context.props), ...spec.observedProps.filter(prop => prop !== '*')] : spec.observedProps) {
         allObservedProps.add(prop)
       }
     }

@@ -22,7 +22,7 @@ import {
 
 type SetupContext = Partial<Pick<TransformContext,
   'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' |
-  'nativeFallthrough' | 'providedValues' | 'injectedValues' | 'nativeTemplateRefBindings' | 'expose'
+  'nativeFallthrough' | 'providedValues' | 'injectedValues' | 'nativeTemplateRefBindings' | 'expose' | 'sourcePath'
 >>
 
 /**
@@ -174,7 +174,7 @@ export class MiniProgramOptionsGenerator {
     if (Array.isArray(context.expose?.native)) {
       options.behaviors = ['wx://component-export']
       options.export = new ExecutableOptionValue(
-        `function() { return __fmpComposition.exportComponent(this, ${JSON.stringify(context.expose.native)}); }`)
+        `function() { return __fmpComposition.exportComponent(this, ${JSON.stringify(context.expose.native)}, ${JSON.stringify(context.sourcePath ?? '<component>')}); }`)
     }
 
     return this.serializer.stringifyWithFunctions(options)
