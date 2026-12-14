@@ -74,7 +74,7 @@ export class StyleTransformer {
 
       // 作用域样式处理
       if (options.scoped) {
-        scopeId = generateStyleScopeId(context.filename)
+        scopeId = generateStyleScopeId(context.sourcePath ?? context.filename)
         wxss = addScopedStyles(wxss, scopeId, options.preserveKeyframes)
       }
 

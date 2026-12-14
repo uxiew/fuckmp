@@ -476,7 +476,7 @@ export class Vue3MiniprogramCompiler {
     const considerInline = mode === 'inline' || packaged && mode !== 'native'
     let issue = considerInline ? inlineScriptIssue(parsed) : nativeInlineDependencyIssue(parsed, mode)
     if (considerInline && !issue) {
-      const ctx = createInitialTransformContext(target, false)
+      const ctx = Object.assign(createInitialTransformContext(target, false), { sourcePath: relative(this.configManager.getOptions().input, target).replace(/\\/g, '/') })
       const children = new Map<string, InlineSfc>()
       let script: ScriptParseResult | undefined
       if (parsed.script?.setup && !parsed.descriptor.script) {

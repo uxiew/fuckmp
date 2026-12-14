@@ -21,22 +21,49 @@ async function writeSources(files: Record<string, string>) {
   }
 }
 
-function build(cwd = root) {
-  return spawnSync(process.execPath, [cli, 'build', '--app-id', 'touristappid'], {
+function build(cwd = root, args: string[] = []) {
+  return spawnSync(process.execPath, [cli, 'build', '--app-id', 'touristappid', ...args], {
     cwd, encoding: 'utf8', timeout: 10_000
   })
 }
 
+it('reports the existing setup dependency file from both the project and its parent', async () => {
+  await writeSources({
+    'app.json': '{"pages":["pages/i"]}',
+    'pages/i.vue': `<template><view>{{ a }}</view></template>
+<script setup>
+import { ref } from 'vue'
+import { make } from '../utils/usesVue'
+const a = ref(make().value)
+</script>`,
+    'utils/usesVue.ts': `import { ref } from 'vue'
+export const make = () => ref(1)`
+  })
+  const parent = dirname(root)
+  for (const result of [
+    build(),
+    build(parent, ['-i', relative(parent, join(root, 'src')), '-o', relative(parent, join(root, 'dist'))])
+  ]) {
+    const log = result.stdout + result.stderr
+    expect(result.status, log).toBe(1)
+    expect(log).toMatch(/pages[/\\]i\.vue:4:.*工具模块不能依赖 Vue/)
+    const origin = log.match(/\(([^()\n]*usesVue\.ts):1\)/)?.[1]
+    expect(origin).toBe(join(root, 'src/utils/usesVue.ts'))
+    await expect(access(origin!)).resolves.toBeUndefined()
+  }
+})
+
 it('emits identical dist files when the source root moves', async () => {
   await writeSources({
     'app.vue': `<script setup>import { provide } from 'vue'; provide('amount', 1)</script>`,
-    'pages/index.vue': `<template><view @tap.self="hit">{{ amount }} {{ label }}</view></template>
+    'pages/index.vue': `<template><view class="example" @tap.self="hit">{{ amount }} {{ label }}</view></template>
 <script setup>
 import { inject } from 'vue'
 import { label } from '../label'
 const amount = inject('amount')
 function hit() { amount.value++ }
-</script>`,
+</script>
+<style scoped>.example { color: red; }</style>`,
     'label.ts': 'export const label = "ready"'
   })
   const other = join(root, 'relocated')
@@ -51,6 +78,10 @@ function hit() { amount.value++ }
     const files = async (output: string) => (await readdir(output, { recursive: true, withFileTypes: true }))
       .filter(entry => entry.isFile()).map(entry => relative(output, join(entry.parentPath, entry.name))).sort()
     const original = await files(dist)
+    const wxml = await readFile(join(dist, 'pages/index.wxml'), 'utf8')
+    const scope = wxml.match(/\bdata-v-[a-z0-9]+\b/)?.[0]
+    expect(scope).toBeDefined()
+    expect(await readFile(join(dist, 'pages/index.wxss'), 'utf8')).toContain(`.example[${scope}]`)
     expect(await files(moved)).toEqual(original)
     for (const name of original) {
       const bytes = await readFile(join(dist, name))
@@ -276,6 +307,54 @@ defineExpose({ count: n, model, custom, step })
   exposed.custom = 7
   expect(exposed.custom).toBe(8)
   expect(instance.triggerEvent).toHaveBeenCalledWith('update:custom', 14)
+})
+
+it('warns without throwing when a parent writes exposed props and injection toRefs', async () => {
+  await writeSources({
+    'app.vue': `<script setup>import { provide } from 'vue'; provide('shared', { amount: 2 })</script>`,
+    'pages/index.vue': `<template><Child ref="child" :n="1" /></template>
+<script setup>
+import { useTemplateRef } from 'vue'
+import Child from '../components/Child.vue'
+const child = useTemplateRef('child')
+function update() { child.value.n++; child.value.amount++ }
+</script>`,
+    'components/Child.vue': `<template><view>{{ n }} {{ amount }}</view></template>
+<script setup>
+import { inject, toRefs } from 'vue'
+const props = defineProps({ n: Number })
+const shared = inject('shared')
+const { n } = toRefs(props)
+const { amount } = toRefs(shared)
+defineExpose({ n, amount })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const runtime = new Map<string, { exports: unknown }>()
+  let app: ReturnType<typeof createWeChatInstance>
+  const registration = await loadWeChatRegistration(output, 'app', 'App', runtime, { getApp: () => app })
+  app = createWeChatInstance(registration.options)
+  runWeChatLifecycle(app, 'onLaunch')
+  const { options } = await loadWeChatRegistration(output, 'components/Child', 'Component', runtime)
+  const child = createWeChatInstance(options, { n: 1 })
+  runWeChatLifecycle(child, 'attached')
+  const exposed = options.export.call(child)
+  const page = createWeChatInstance((await loadWeChatRegistration(output, 'pages/index', 'Page', runtime)).options)
+  Object.assign(page, { selectComponent: () => exposed })
+  runWeChatLifecycle(page, 'onLoad')
+  await runWeChatLifecycle(page, 'onReady')
+  expect([exposed.n, exposed.amount]).toEqual([1, 2])
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    expect(() => page.update()).not.toThrow()
+    expect([exposed.n, exposed.amount]).toEqual([1, 2])
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/计算属性 n .*只读/))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/计算属性 amount .*只读/))
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 it.each([

@@ -6,7 +6,7 @@ const bindings = new WeakMap<TransformContext, Map<string, string>>()
 
 export function registerSfcCssBindings(context: TransformContext, expressions: readonly string[]): void {
   if (expressions.length) {
-    const scope = generateStyleScopeId(context.filename)
+    const scope = generateStyleScopeId(context.sourcePath ?? context.filename)
     bindings.set(context, new Map(expressions.map((expression, index) => [expression, `--fmp-css-${scope}-${index}`])))
   }
 }

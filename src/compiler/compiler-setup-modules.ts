@@ -138,7 +138,7 @@ export async function emitSetupModules(
     }
     if (diagnostic?.location?.file === '<stdin>') line = bindings[diagnostic.location.line - 1]?.line ?? line
     const location = diagnostic?.location
-    const origin = location?.file && location.file !== '<stdin>' ? ` (${resolve(location.file)}:${location.line})` : ''
+    const origin = location?.file && location.file !== '<stdin>' ? ` (${resolve(sourceRoot, location.file)}:${location.line})` : ''
     const alternative = typeof diagnostic?.detail === 'string' ? diagnostic.detail : '请改用可在小程序运行的 JavaScript/TypeScript 模块'
     throw new NativeFunctionCodegenError(scriptStart + line - 1,
       `setup 导入不能生成原生模块：${diagnostic?.text ?? String(error)}${origin}；${alternative}`, importer, error)

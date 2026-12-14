@@ -128,7 +128,7 @@ const __fmpComposition = {
             return;
           }
           const value = instance[name];
-          if (__fmpComposition.isRef(value)) value.value = next;
+          if (__fmpComposition.isRef(value)) Reflect.set(value, 'value', next);
         }
       });
     }

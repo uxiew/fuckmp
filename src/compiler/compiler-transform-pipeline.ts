@@ -144,6 +144,7 @@ export async function parseAndTransformSfcSections(
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
+  context.sourcePath = relative(options.inputRoot ?? process.cwd(), options.setupModuleTarget?.outputSource ?? context.filename).replace(/\\/g, '/')
   const templateImports = collectTemplateSetupImports(parseResult, options.setupModuleTarget?.skipImport)
   const dynamic = analyzeDynamicComponents(parseResult)
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
@@ -230,7 +231,6 @@ export async function parseAndTransformSfcSections(
   const wxs = validateWxs(declarations, context, bindings)
   if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
   if (parseResult.template) {
-    context.sourcePath = relative(options.inputRoot ?? process.cwd(), options.setupModuleTarget?.outputSource ?? context.filename).replace(/\\/g, '/')
     const edits = [...cssModuleTemplateEdits(parseResult, cssModules.modules, bindings), ...globalProperties.templateEdits]
     const template = prepareNativeTemplate(parseResult, context, options.setupModuleTarget?.outputSource ?? context.filename,
       options.configuredComponentTags, options.globalComponentTags, edits)
