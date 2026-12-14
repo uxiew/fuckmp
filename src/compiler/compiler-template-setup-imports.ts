@@ -85,7 +85,7 @@ export function collectTemplateSetupImports(parsed: ParseResult, skip?: SkipSetu
       const native = event
         ? t.isCallExpression(expression) && t.isIdentifier(expression.callee) &&
           expression.arguments.every(arg => isWxmlExpression(arg) && !/\$event\b/.test(source.slice(arg.start ?? 0, arg.end ?? 0))) &&
-          modifiers.every(modifier => ['stop', 'capture', 'prevent'].includes(modifier) || modifier === 'once' && !inLoop)
+          modifiers.every(modifier => ['stop', 'capture', 'prevent', 'self'].includes(modifier) || modifier === 'once' && !inLoop)
         : (directive === undefined || ['if', 'else-if', 'show', 'bind', 'html'].includes(directive)) &&
           isWxmlExpression(expression, wxsModules)
       for (const [name, read] of reads) {

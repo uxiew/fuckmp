@@ -31,15 +31,14 @@ describe('script-native-boundary-utils', () => {
     })
   })
 
-  it('合并 watcher 与 provide/inject 降级记录', () => {
+  it('拒绝未映射的 watcher，保留 provide/inject 降级记录', () => {
     const context = createScriptTransformContext('pages/home.vue', true)
 
-    applyWatcherMacro({ name: 'watch' }, context)
-    applyWatcherMacro({ name: 'onWatcherCleanup' }, context)
+    expect(() => applyWatcherMacro({ name: 'watch', location: '3:1' }, context)).toThrow(/pages\/home\.vue:3: watch 无法等价映射/)
+    expect(() => applyWatcherMacro({ name: 'onWatcherCleanup' }, context)).toThrow('onWatcherCleanup 无法等价映射')
     applyProvideInjectMacro({ name: 'provide', arguments: ['theme'] }, context)
     applyInjectVariable({ name: 'themeValue', init: { key: 'theme', variable: 'themeValue' } }, context)
 
-    expect(context.watcherEffects?.apis).toEqual(['watch', 'onWatcherCleanup'])
     expect(context.provideInject?.apis).toEqual(['provide', 'inject'])
     expect(context.provideInject?.keys).toEqual(['theme'])
     expect(context.provideInject?.variables).toEqual(['themeValue'])

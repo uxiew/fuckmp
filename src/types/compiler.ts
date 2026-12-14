@@ -137,7 +137,7 @@ export interface ReactiveVariableInfo {
   initialValue: unknown
 }
 
-export type TransformProp = { type?: unknown; default?: unknown; required?: boolean; stringLiterals?: string[] } | Function
+export type TransformProp = { type?: unknown; declaredModelType?: Function; default?: unknown; required?: boolean; stringLiterals?: string[] } | Function
 
 /**
  * 转换上下文
@@ -166,6 +166,7 @@ export interface TransformContext {
   emits: string[]
   /** 暴露的方法 */
   expose: Record<string, unknown>
+  sourcePath?: string
   /** 原生目标下降级的 defineOptions 选项 */
   defineOptions?: Record<string, unknown>
   nativeFallthrough?: { props: Record<string, TransformProp>; methods: Record<string, string>; externalClasses: string[] }
@@ -186,11 +187,13 @@ export interface TransformContext {
   provideInject?: Record<string, unknown>
   readonlyProvideKeys?: ReadonlyMap<string, 'r' | 's' | undefined>
   injectedMemberWrites?: Array<{ packetKey: string; variable: string; line: number; depth: number }>
+  injectedValueWrites?: Array<{ key: string; packetKey: string; line: number }>
   /** 静态父子组件范围映射的 provide 声明 */
   providedValues?: Record<string, {
     key: string
     packetKey: string
     valueKind: 'reactive' | 'static' | 'function' | 'object'
+    nonRef?: true
     readonlyRef?: 'r' | 's'
     packetExpression?: string
     expression: string

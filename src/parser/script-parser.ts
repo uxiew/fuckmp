@@ -11,6 +11,9 @@ import { isCallExpression } from '@babel/types'
 import type { ScriptArgumentValue } from './script-codegen-node-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { lowerNativeCompositionBoundaries } from './script-native-composition-boundaries.js'
+import { lowerNativeAsyncComponents } from './script-native-async-component.js'
+import { validateNativeExpose } from './script-native-expose.js'
+import { validateReservedScriptFields } from './script-reserved-fields.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
@@ -23,7 +26,7 @@ import { lowerSetupModuleImports, type SetupModuleImports, type SkipSetupModuleI
 import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
 import { extractNativeProvideInject, hoistInlineProvides, unsupportedInlineProvide, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
-import { omitInjectedWatchSources, omitNestedWatchers } from './script-watcher-utils.js'
+import { validateWatcherCalls } from './script-watcher-utils.js'
 import {
   createExportInfo,
   createFunctionInfo,
@@ -147,6 +150,9 @@ export class ScriptParser {
 
       // 解析为 AST
       const ast = parseScript(content)
+      validateReservedScriptFields(ast, filename)
+      lowerNativeAsyncComponents(ast, filename)
+      validateNativeExpose(ast, filename, isPage)
       const rejectTopLevelAwait = (path: NodePath) => {
         if (!path.getFunctionParent()) {
           throw new NativeFunctionCodegenError(path.node.loc?.start.line,
@@ -165,10 +171,9 @@ export class ScriptParser {
       const attrs = lowerStaticUseAttrs(ast, filename, isPage)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
         ...lowerCompositionApiHelpers(ast, shallowRefs, filename, attrs.supported)]
-      compositionWarnings.push(...omitNestedWatchers(ast))
+      validateWatcherCalls(ast, filename)
       const writableSetup = new Set<string>()
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup, this.validateEmitPayloads))
-      compositionWarnings.push(...omitInjectedWatchSources(ast))
       const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings, isPage, inlineProvides)
       const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)

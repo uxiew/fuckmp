@@ -14,6 +14,7 @@ const providerConsumers = new WeakMap();
 const consumerLinks = new WeakMap();
 const consumerProviders = new WeakMap();
 const providedObjects = new WeakSet();
+const componentExports = new WeakMap();
 let appProvider;
 let nextProviderId = 0;
 
@@ -85,8 +86,8 @@ function refreshInjects(consumer) {
   if (typeof consumer._queueWatchers === 'function') consumer._queueWatchers();
 }
 
-function readProvided(provider, key) {
-  return typeof provider._fmpReadProvide === 'function' ? provider._fmpReadProvide(key) : undefined;
+function readProvided(provider, key, forWrite) {
+  return typeof provider._fmpReadProvide === 'function' ? provider._fmpReadProvide(key, forWrite) : undefined;
 }
 
 function toInjectData(value) {
@@ -102,6 +103,38 @@ function toInjectData(value) {
 }
 
 const __fmpComposition = {
+  exportComponent(instance, bindings) {
+    if (componentExports.has(instance)) return componentExports.get(instance);
+    const exposed = {};
+    const methods = new Map();
+    for (const [key, name, model] of bindings) {
+      Object.defineProperty(exposed, key, {
+        configurable: true,
+        enumerable: true,
+        get() {
+          if (model) return instance.data?.[name];
+          const value = instance[name];
+          if (typeof value === 'function') {
+            if (!methods.has(name)) methods.set(name, value.bind(instance));
+            return methods.get(name);
+          }
+          return value === undefined ? instance.data?.[name] : __fmpComposition.unref(value);
+        },
+        set(next) {
+          if (model) {
+            instance.setData({ [name]: next });
+            instance._updateComputed();
+            instance.triggerEvent('update:' + name, next);
+            return;
+          }
+          const value = instance[name];
+          if (__fmpComposition.isRef(value)) Reflect.set(value, 'value', next);
+        }
+      });
+    }
+    componentExports.set(instance, exposed);
+    return exposed;
+  },
   ref(value) {
     return __fmpComposition.isRef(value) ? value : ref(value);
   },
@@ -194,10 +227,6 @@ const __fmpComposition = {
     readonlyValues.add(proxy);
     return proxy;
   },
-  protectInjectWrite(value) {
-    return __fmpComposition.isReadonly(value) ? value :
-      __fmpComposition.readonly({ _isRef: true, value: __fmpComposition.unref(value) }, true);
-  },
   warnReadonly(name) {
     console.warn('不能写入只读绑定: ' + name);
   },
@@ -276,10 +305,11 @@ const __fmpComposition = {
       set: () => __fmpComposition.warnReadonly('inject')
     });
   },
-  readReactiveProvide(instance, name) {
+  readReactiveProvide(instance, name, forWrite) {
+    const value = instance[name];
+    if (forWrite && __fmpComposition.isRef(value)) return value;
     const data = instance.data?.[name];
     if (!data || typeof data !== 'object') return data;
-    const value = instance[name];
     return proxyTargets.has(value) || value?._isRef ? __fmpComposition.unref(value) : data;
   },
   providedObject(members) {
@@ -342,7 +372,7 @@ const __fmpComposition = {
     if (!consumers) return;
     for (const consumer of Array.from(consumers)) refreshInjects(consumer);
   },
-  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess) {
+  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess, forWrite, writeSite) {
     let value;
     let provider = consumerLinks.get(instance)?.get(key);
     const mark = packet?.fmpFunctions?.[key];
@@ -352,8 +382,10 @@ const __fmpComposition = {
       if (provider && !instance.__fmpInjectDetached) subscribeProvider(instance, provider);
     }
     let found = true;
+    let live = false;
     if (provider) {
-      value = readProvided(provider, key);
+      live = true;
+      value = readProvided(provider, key, forWrite);
     } else if (inPacket && mark !== 'o' && (!mark || mark === 'r' || mark === 's' || providedFunctions.has(packet[key]))) {
       if (mark === 'r' || mark === 's') {
         value = __fmpComposition.readonly({ _isRef: true, value: packet[key] }, mark === 's');
@@ -363,8 +395,9 @@ const __fmpComposition = {
     } else {
       const app = getAppProvider();
       if (hasProvidedKey(app, key)) {
+        live = true;
         if (!instance.__fmpInjectDetached) subscribeProvider(instance, app);
-        value = readProvided(app, key);
+        value = readProvided(app, key, forWrite);
       } else {
         found = false;
       }
@@ -383,6 +416,15 @@ const __fmpComposition = {
         }
       }
       value = defaults.get(variable);
+    }
+    if (forWrite) {
+      if (live && __fmpComposition.isRef(value)) return value;
+      return new Proxy({ value: __fmpComposition.unref(value) }, {
+        set() {
+          console.warn(writeSite + ': 仅提供方的实时 ref 支持写入 .value；请改用提供方的更新函数');
+          return true;
+        }
+      });
     }
     if (valueAccess && (providedObjects.has(value) ||
       (!found && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;

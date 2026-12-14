@@ -5,7 +5,7 @@ import { unwrapSetupLiteral, readStaticScriptValue } from '@/parser/script-stati
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 import { getInlineSfc } from '@/transformer/sfc-inline.js'
 import { isGenericNativeSfc, nativeSfcSource, registerNativeSfc } from '@/transformer/sfc-native-events.js'
-import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
+import { isCustomComponentTag, toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { resolveUiTag } from '@/transformer/ui/registry.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
 import { applySourceEdits, type SourceEdit } from './compiler-source-edits.js'
@@ -23,6 +23,27 @@ export function prepareNativeTemplate(parsed: ParseResult, context: TransformCon
   return applySourceEdits(template.content, edits)
 
   function visit(node: VueTemplateNode, guarded = false): void {
+    if (node.type === 1) {
+      const reservedMarker = (name: string) => /^(?:data-fmp-self|mark:fmpself)$/i.test(name)
+      const reserved = node.props.find(prop => prop.type === 6 && reservedMarker(prop.name) ||
+        prop.type === 7 && prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.isStatic &&
+        reservedMarker(prop.arg.content))
+      if (reserved) throw new NativeFunctionCodegenError(reserved.loc.start.line,
+        'data-fmp-self 和 mark:fmpSelf 是 .self 的保留属性，请改用其他名称', parsed.filename)
+      const tag = node.tag.toLowerCase()
+      if (node.tagType === 1 || isCustomComponentTag(node.tag)) {
+        const self = node.props.find(prop => prop.type === 7 && prop.name === 'on' &&
+          prop.modifiers.some(modifier => modifier.content === 'self'))
+        if (self) throw new NativeFunctionCodegenError(self.loc.start.line,
+          `<${node.tag}> 的组件事件没有可比较的原生目标；请把 .self 监听器移到组件内的原生元素`, parsed.filename)
+      }
+      if (tag === 'navigator' || tag === 'a') {
+        const prevent = node.props.find(prop => prop.type === 7 && prop.name === 'on' &&
+          prop.modifiers.some(modifier => modifier.content === 'prevent'))
+        if (prevent) throw new NativeFunctionCodegenError(prevent.loc.start.line,
+          `<${node.tag}> 的原生导航不能用 .prevent 取消；请改用 <view> 并在事件处理函数中按条件调用 wx.navigateTo`, parsed.filename)
+      }
+    }
     if (node.type === 1) guarded ||= node.props.some(prop => prop.type === 7 && prop.exp &&
       (prop.name === 'if' || prop.name === 'else-if' || prop.name === 'for'))
     if (node.type === 1 && node.tagType === 1 && !getInlineSfc(context, node) && resolveUiTag(node.tag, context) === undefined) {

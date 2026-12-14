@@ -66,6 +66,8 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 `defineModel` 的脚本写回支持函数体内独立的 `.value` 赋值、自增和自减语句。逻辑赋值或依赖写入表达式返回值的用法会报错；不依赖 Vue model runtime。
 
+未声明类型的 `defineModel()` 不会把父子传输值强制转换为字符串。原生 model 属性使用 `type: null`；即使声明了类型，也不会隐式转换传输值（例如静态 `count="5"` 传入字符串，传数字请用 `:count="5"`）。编译器仍根据 model 的声明类型处理 Boolean 简写：`<Child checked />` 向 Boolean model 传入 `true`。非 Boolean model 未传值且无显式默认值时，不依赖微信按类型补出的 `0`、空字符串或空数组。
+
 页面和组件的表单 `v-model` 生成原生事件方法，写回普通 ref、静态响应式路径、可写 computed 或 `defineModel`。文本输入默认监听 `input`，`.lazy` 改为在 `blur` 提交；`.trim` 和 `.number` 可组合，无法转换成数字的字符串保持原值。原生选择控件监听 `change`。遍历可写响应式数组时，`row.title` 和 `rows[i].title` 通过事件 dataset 下标写回；嵌套循环携带各层下标。常量下标（`rows[0].txt`、`byId[7].name`）直接写回，非循环的动态键（`rows[idx].txt`、`byId[state.key].name`）在渲染时经 `data-fmp-model-iN` 捕获当前键。写回时按运行期容器判定：数组只接受范围内整数并产生 `rows[1].txt` 括号路径，对象接受字符串/数字键并产生 `byId.7.name` 点路径，`__proto__` 等危险键被忽略。过滤结果或被遮蔽的索引无法可靠写回时，报告文件和行号；能渲染的值仍保留单向绑定。
 
 ### `defineExpose`
@@ -151,8 +153,8 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 - 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
 - 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。getter 返回的数组及普通对象浅比较。达到 16 轮更新上限会发出运行时警告。
 - computed 的引用身份、视图发布与回调通知分别判定，详见 [原生 computed / watch 的变更判定](native-computed-watch-semantics.md)。
-- 嵌套 watcher 不会注册，并会报告文件和行号。
-- 无法静态追踪的形态（动态 source 表达式、含 `onTrack`/`onTrigger` 的动态 options、无静态响应式依赖的 `watchEffect`、顶层独立 `onWatcherCleanup`）保持**明确降级**，输出 `watch/watchEffect 降级` 注释与编译 warning。
+- `watch` 支持内联回调，也支持引用 setup 顶层的具名函数或绑定到 `const` 的函数。子组件可用 `watch(model, cb)` 监听 `defineModel()` 返回的 ref；父组件更新 model 或子组件写入 model 时都可收到新旧值。
+- 嵌套注册、无法静态分析的监听源或选项（含 `onTrack`/`onTrigger`）、无法追踪响应式依赖的非空 `watchEffect`、顶层独立 `onWatcherCleanup` 等不支持的形态，在调用处报告源码文件和行号，构建退出 `1`；不再生成降级注释或仅告警后省略监听器。
 
 验证测试：`tests/e2e/composition-api-native.test.ts`、`tests/e2e/watcher-degrade.test.ts`。
 

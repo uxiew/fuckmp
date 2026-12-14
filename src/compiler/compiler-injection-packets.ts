@@ -45,7 +45,7 @@ export async function refreshInjectionPackets(
   for (const dependent of needsPacket) {
     for (const parent of parents.get(dependent) ?? []) needsPacket.add(parent)
   }
-  rejectReadonlyInjectWrites(records, components, children, app)
+  checkInjectWrites(records, components, children, app, warnings, singleFile)
   const privateNeeds = collectPrivateInjectionNeeds(components, children, needsPacket)
   await Promise.all(records.map(async ([file, record]) => {
     const { context, renderedWxml } = record
@@ -92,13 +92,15 @@ export async function refreshInjectionPackets(
   return needsSharedRuntime
 }
 
-function rejectReadonlyInjectWrites(
+function checkInjectWrites(
   records: Array<[string, CompiledRuntimeRecord]>,
   components: ReadonlyMap<string, CompiledRuntimeRecord>,
   children: ReadonlyMap<string, Map<string, string>>,
-  app?: AppRuntimeRecord
+  app?: AppRuntimeRecord,
+  warnings?: CompileResult['warnings'],
+  singleFile?: string
 ) {
-  if (!records.some(([, { context }]) => context.injectedMemberWrites?.length)) return
+  if (!records.some(([, { context }]) => context.injectedMemberWrites?.length || context.injectedValueWrites?.length)) return
   const incoming = new Map<string, Array<{ file: string; record: CompiledRuntimeRecord; enclosing: ReadonlySet<string> }>>()
   for (const [file, record] of records) {
     const rendered = record.renderedWxml
@@ -121,11 +123,30 @@ function rejectReadonlyInjectWrites(
       return own?.has(key) ? blocks(own.get(key)) : readonlyAt(parent.file, parent.record, key, depth, seen)
     })
   }
+  function nonLiveAt(file: string, record: CompiledRuntimeRecord, key: string, ancestors: Set<string>): boolean {
+    if (record.context.isPage) {
+      const provided = app?.context?.providedValues?.[key]
+      return !!record.independentRoot || provided?.valueKind !== 'reactive' || provided.nonRef === true
+    }
+    if (ancestors.has(file)) return false
+    const seen = new Set(ancestors).add(file)
+    return !!incoming.get(file)?.every(parent => {
+      if (parent.enclosing.has(key)) return false
+      const own = parent.record.context.providedValues?.[key]
+      return own ? own.valueKind !== 'reactive' || own.nonRef === true : nonLiveAt(parent.file, parent.record, key, seen)
+    })
+  }
   for (const [file, record] of records) {
     for (const write of record.context.injectedMemberWrites ?? []) {
       if (readonlyAt(file, record, write.packetKey, write.depth, new Set())) {
         throw new ReadonlyInjectWriteError(record.context.filename, write.line, write.variable)
       }
+    }
+    if (!singleFile || singleFile === file) for (const { key, packetKey, line } of record.context.injectedValueWrites ?? []) {
+      if (!nonLiveAt(file, record, packetKey, new Set())) continue
+      const message = `注入键 ${JSON.stringify(key)} 没有实时 ref 提供方；.value 写入无效，请改用提供方的更新函数`
+      warnings?.push({ file, line, message })
+      logger.warn(`${file}:${line}: ${message}`)
     }
   }
 }

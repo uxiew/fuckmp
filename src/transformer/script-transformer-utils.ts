@@ -43,7 +43,6 @@ export function createScriptTransformContext(filename: string, isPage: boolean):
     expose: {},
     defineOptions: {},
     defineSlots: {},
-    watcherEffects: {},
     templateRefs: {},
     useIds: {},
     provideInject: {},
@@ -201,8 +200,9 @@ export function applyDefineModelVariable(variable: VariableInfo, context: Transf
   const propType = getConstructorFromTypeName(readInitializerString(modelInfo.type))
 
   context.props[propName] = {
-    type: propType,
-    default: modelInfo.default,
+    type: null,
+    ...(modelInfo.hasDeclaredType === true && { declaredModelType: propType }),
+    default: modelInfo.default === undefined && propType === Boolean ? false : modelInfo.default,
     required: Boolean(modelInfo.required)
   }
   const binding = readInitializerString(modelInfo.transformedBinding) || propName

@@ -5,6 +5,7 @@
  * 便于独立测试上下文合并、模板降级信息回填与样式选项透传。
  */
 
+import { relative } from 'node:path'
 import { mergeScriptTransformContext } from './compiler-context-utils.js'
 import { collectTemplateSetupImports, templateImportSnapshot } from './compiler-template-setup-imports.js'
 import {
@@ -17,6 +18,7 @@ import {
 import type { ScriptParser, ScriptParseResult, TemplateParser } from '@/parser/index.js'
 import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
+import { validateEmittedExpose } from '@/parser/script-native-expose.js'
 import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
 import { collectUiBindings } from '@/transformer/ui/registry.js'
@@ -34,6 +36,7 @@ import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { prepareNativeTemplate } from './compiler-native-template.js'
 import { cssModuleTemplateEdits, lowerCssModuleScript, prepareCssModules } from './compiler-css-modules.js'
 import { remapSourceOffset } from './compiler-source-edits.js'
+import { prepareGlobalProperties } from './compiler-global-properties.js'
 
 /** 编译器脚本解析器所需的最小接口。 */
 export type CompilerScriptParserLike = Pick<ScriptParser, 'parseScript'>
@@ -141,25 +144,33 @@ export async function parseAndTransformSfcSections(
   options: CompilerTransformPipelineOptions
 ): Promise<CompilerTransformPipelineResult> {
   const results: CompilerTransformPipelineResult = { styles: [] }
+  context.sourcePath = relative(options.inputRoot ?? process.cwd(), options.setupModuleTarget?.outputSource ?? context.filename).replace(/\\/g, '/')
   const templateImports = collectTemplateSetupImports(parseResult, options.setupModuleTarget?.skipImport)
   const dynamic = analyzeDynamicComponents(parseResult)
   registerSfcCssBindings(context, parseResult.descriptor.cssVars ?? [])
   const cssModules = await prepareCssModules(parseResult, context, dependencies, options.sourcemap, options.inputRoot)
   let declarations = collectSfcWxs(parseResult)
   let bindings = new Set<string>()
+  const globalProperties = await prepareGlobalProperties(parseResult, options.inputRoot ?? process.cwd(),
+    dynamic.script ?? parseResult.script?.content ?? '', file => {
+      options.trackSetupDependency?.(file)
+      results.composableSources = [file]
+    })
 
   if (parseResult.script) {
     const script = { ...parseResult.script, content: lowerCssModuleScript(parseResult,
-      dynamic.script ?? parseResult.script.content, cssModules.modules) }
+      globalProperties.script, cssModules.modules) }
     const scriptParseResult = await parseSfcScript(dependencies.scriptParser, parseResult, script, context.filename,
       options.inputRoot, context.isPage, options.setupModuleTarget?.skipImport,
       new Map(Array.from(templateImports, ([name, read]) => [name, read.line])), options.trackSetupDependency)
-    if (scriptParseResult.composableSources) results.composableSources = scriptParseResult.composableSources
+    if (scriptParseResult.composableSources) {
+      results.composableSources = [...(results.composableSources ?? []), ...scriptParseResult.composableSources]
+    }
     if (scriptParseResult.setupModuleImports && options.setupModuleTarget) {
       const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start,
-        independentRoot, options.trackSetupDependency)
+        independentRoot, options.trackSetupDependency, options.inputRoot)
     }
     if (templateImports.size) {
       const linked = new Set(scriptParseResult.setupModuleImports?.bindings.filter(binding =>
@@ -191,6 +202,16 @@ export async function parseAndTransformSfcSections(
       context.readonlyProvideKeys = new Map(scriptParseResult.nativeProvides.map(spec => [spec.packetKey, spec.readonlyRef]))
     }
     const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+    const expose = scriptParseResult.macros?.get('defineExpose')?.[0]
+    if (expose) validateEmittedExpose(context, start + Number.parseInt(expose.location, 10) - 1)
+    for (const spec of scriptParseResult.nativeInjects ?? []) {
+      for (const line of spec.valueWrites ?? []) {
+        if (spec.fallbackOnly) (context.scriptWarnings ??= []).push({
+          line, message: `注入键 ${JSON.stringify(spec.key)} 没有实时提供方；.value 写入无效`
+        })
+        else (context.injectedValueWrites ??= []).push({ key: spec.key, packetKey: spec.packetKey, line: start + line - 1 })
+      }
+    }
     const writes = scriptParseResult.nativeInjects?.flatMap(spec => (spec.fallbackOnly ? [] : spec.writes ?? []).map(write => ({
       ...write, line: start + write.line - 1, packetKey: spec.packetKey, variable: spec.variable
     })))
@@ -206,10 +227,11 @@ export async function parseAndTransformSfcSections(
     }
   }
 
+  Object.assign(context.data, globalProperties.data)
   const wxs = validateWxs(declarations, context, bindings)
   if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
   if (parseResult.template) {
-    const edits = cssModuleTemplateEdits(parseResult, cssModules.modules, bindings)
+    const edits = [...cssModuleTemplateEdits(parseResult, cssModules.modules, bindings), ...globalProperties.templateEdits]
     const template = prepareNativeTemplate(parseResult, context, options.setupModuleTarget?.outputSource ?? context.filename,
       options.configuredComponentTags, options.globalComponentTags, edits)
     const remap = (offset: number) => remapSourceOffset(parseResult.template!.content, edits, offset)

@@ -231,13 +231,11 @@ describe('阶段一：脚本原生输出契约', () => {
       watchEffect(() => {})
     `)
     expect(result.errors).toEqual([])
-    expect(result.warnings).toContainEqual({
-      file: join(root, 'src', path + '.vue'),
-      message: 'watch/watchEffect 降级: watchEffect',
-      line: expect.any(Number)
-    })
+    expect(result.warnings).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: expect.stringContaining('watch/watchEffect 降级') })
+    ]))
     const { options, wxml, js } = await readRegistration(output, path, 'Page')
-    expect(js).toContain('watch/watchEffect 降级')
+    expect(js).not.toContain('watch/watchEffect 降级')
     expect(js).not.toContain('watch(n')
     const instance = createInstance(options)
     runWeChatLifecycle(instance, 'onLoad')
@@ -324,7 +322,7 @@ describe('阶段一：脚本原生输出契约', () => {
     expect(options.properties.step.value).toBe(0)
     expect(options.properties.ready.type.name).toBe('Boolean')
     expect(options.properties.offsets.value).toEqual([-2, 1])
-    expect(options.properties.quantity.type.name).toBe('Number')
+    expect(options.properties.quantity.type).toBeNull()
     expect(options.properties.quantity.value).toBe(2)
     expect(wxml).toContain('bind:tap="add"')
     expect(wxml).toMatch(/{{\s*quantity\s*}}/)

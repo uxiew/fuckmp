@@ -3,6 +3,11 @@
  */
 
 import type { MacroCall, VariableInfo } from '@/parser/script-parser.js'
+import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
+import * as t from '@babel/types'
+import { getStaticPropertyKey } from '@/parser/script-static-value.js'
+import { nativeExposedModelCalls } from '@/parser/script-native-expose.js'
+import { transformedModelBindings } from '@/parser/script-macro-utils.js'
 import { readInitializerRecord, readInitializerString } from './script-value-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import {
@@ -11,7 +16,6 @@ import {
   createDefineSlotsDegradeRecord,
   createProvideInjectDegradeRecord,
   createUseIdNativeRecord,
-  createWatcherDegradeRecord,
   generateUseIdComponentInitCode,
   getUseIdEntries,
   logger
@@ -22,6 +26,19 @@ import { appendLifecycleCode } from './script-transformer-utils.js'
  * 将 defineExpose 标记为原生小程序目标降级记录。
  */
 export function applyDefineExposeMacro(macroCall: MacroCall, context: TransformContext): void {
+  if (!context.isPage && !/(?:^|[/\\])app\.vue$/i.test(context.filename) && t.isObjectExpression(macroCall.runtimeArgument)) {
+    context.expose.native = macroCall.runtimeArgument.properties.flatMap(property => {
+      if (!t.isObjectProperty(property) || !t.isIdentifier(property.value)) return []
+      const key = getStaticPropertyKey(property)
+      const model = nativeExposedModelCalls.get(property)
+      if (!model) return [[key, property.value.name]]
+      const transformed = transformedModelBindings.get(model)
+      if (transformed) return [[key, transformed]]
+      const arg = model.arguments[0]
+      return [[key, t.isStringLiteral(arg) ? arg.value : 'modelValue', true]]
+    })
+    return
+  }
   const previousKeys = Array.isArray(context.expose?.keys) ? context.expose.keys : []
   context.expose = createDefineExposeDegradeRecord(macroCall.arguments?.[0], previousKeys)
 
@@ -49,13 +66,10 @@ export function applyDefineOptionsMacro(macroCall: MacroCall, context: Transform
   }
 }
 
-/**
- * 将 watch/watchEffect/onWatcherCleanup 标记为原生小程序目标降级记录。
- */
 export function applyWatcherMacro(macroCall: MacroCall, context: TransformContext): void {
-  const previousApis = Array.isArray(context.watcherEffects?.apis) ? context.watcherEffects.apis : []
-  context.watcherEffects = createWatcherDegradeRecord(macroCall.name, previousApis)
-  recordMacroWarning(context, macroCall, 'watch/watchEffect 降级')
+  const line = Number.parseInt(macroCall.location, 10)
+  throw new NativeFunctionCodegenError(Number.isFinite(line) ? line : undefined,
+    `${macroCall.name} 无法等价映射到原生微信小程序；请使用可静态分析的顶层监听器`, context.filename)
 }
 
 /**

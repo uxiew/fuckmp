@@ -1201,7 +1201,7 @@ const { count: second, increment: incrementSecond } = useCounter(5)
 
 it('为注入值不能直接作为 watch 源报告原因、文件和行号', async () => {
   const path = 'pages/injected-watch/index'
-  const { result, output } = await createTempProject({
+  const { result } = await createTempProject({
     [path + '.vue']: `<template><view>{{ injected }}</view></template>
 <script setup>
 import { inject, watch as observe } from 'vue'
@@ -1209,14 +1209,10 @@ const injected = inject('theme', 'light')
 observe(injected, () => console.log('unsupported injected watch'))
 </script>`
   })
-  expect(result.errors).toEqual([])
-  expect(result.warnings).toEqual([expect.objectContaining({
+  expect(result.errors).toEqual([expect.objectContaining({
     file: expect.stringMatching(/pages\/injected-watch\/index\.vue$/),
-    line: 5,
-    message: expect.stringContaining('原生 inject 读取的是透传值，不是可订阅的 ref 或 reactive 对象')
+    message: expect.stringContaining('pages/injected-watch/index.vue:5: watch 无法映射直接注入监听源 "injected"')
   })])
-  const { js } = await loadWeChatRegistration(output, path, 'Page')
-  expect(js).not.toContain('unsupported injected watch')
 })
 
 it('deep watcher 观察同一 flush 内的加键再删键，不影响浅监听或其他对象', async () => {
@@ -2875,7 +2871,7 @@ useHooks()
     expect(leaf.data).toMatchObject({ color: 'none', doubled: 'nonenone', optional: 'none' })
   })
 
-  it('reports source lines for injected writes and runs the remaining handler', async () => {
+  it('rejects writes to non-live injected values and runs the remaining handler', async () => {
     const { result, output } = await createTempProject({
       'components/ReadOnlyLeaf.vue': `<template><view @tap="bump">{{ count }}</view></template>
 <script setup lang="ts">
@@ -2891,10 +2887,7 @@ function bump() {
 </script>`
     })
     expect(result.errors).toEqual([])
-    expect(result.warnings).toEqual([
-      expect.objectContaining({ line: 8, message: expect.stringContaining('注入值 "a" 为只读') }),
-      expect.objectContaining({ line: 9, message: expect.stringContaining('注入值 "b" 为只读') })
-    ])
+    expect(result.warnings).toEqual([])
     const { options, wxml } = await loadWeChatRegistration(output, 'components/ReadOnlyLeaf', 'Component')
     const leaf = createWeChatInstance(options)
     setWeChatProperties(leaf, { fmpInject: { k_b: 2 } })
@@ -3054,7 +3047,7 @@ const other = inject('other')
     const { result, output } = await createTempProject({
       'pages/batch/index.vue': `<template><button id="two" @click="two" /></template>
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 const n = ref(1)
 const m = ref(2)
 const other = ref(0)
@@ -3067,15 +3060,11 @@ watch(() => [n.value, m.value], (next, prev) => record(prev[0] + '->' + next[0])
 watch(() => ({ n: n.value }), next => record('obj:' + next.n), { flush: 'post' })
 watch(n, next => { sync.value = [...sync.value, next] }, { flush: 'sync' })
 const stopLoop = watch(loop, value => { if (value < 100) loop.value++ })
-onMounted(() => { watch(m, () => record('nested')) })
 const postLoop = ref(0)
 watch(postLoop, value => { if (value < 100) postLoop.value++ }, { flush: 'post' })
 </script>`
     })
     expect(result.errors).toEqual([])
-    expect(result.warnings).toContainEqual(expect.objectContaining({
-      file: expect.stringContaining('pages/batch/index.vue'), line: 16, message: expect.stringContaining('嵌套 watcher')
-    }))
     const { options, js, wxml } = await loadWeChatRegistration(output, 'pages/batch/index', 'Page')
     expect(js).not.toContain('watch(m')
     const instance = createWeChatInstance(options)

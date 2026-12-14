@@ -174,6 +174,18 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
     },
     'CallExpression|OptionalCallExpression'(path) {
       if (!path.isCallExpression() && !path.isOptionalCallExpression()) return
+      if (path.isCallExpression() && getVueCallName(path.node, path.scope) === 'watch') {
+        const source = path.node.arguments[0]
+        const sources = t.isArrayExpression(source) ? source.elements : path.node.arguments
+        const count = t.isArrayExpression(source) ? sources.length : Math.min(1, sources.length)
+        for (let index = 0; index < count; index++) {
+          const element = sources[index]
+          const binding = t.isIdentifier(element) && path.scope.getBinding(element.name)
+          const model = binding && modelBindings.get(binding)
+          if (model) sources[index] = t.arrowFunctionExpression([], model.transformed
+            ? instanceMember(model.transformed, 'value') : modelData(model.name))
+        }
+      }
       const callee = path.node.callee
       if (!t.isIdentifier(callee)) return
 

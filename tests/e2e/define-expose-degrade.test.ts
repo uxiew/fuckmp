@@ -1,5 +1,5 @@
 /**
- * defineExpose 在原生微信小程序目标下的明确降级测试。
+ * defineExpose 在原生微信小程序目标下的组件公开接口测试。
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import { createTestFile, getTestDir, readTestFile, removeTestFile } from '../setup.js'
 import type { Vue3FeatureUsage } from '@/compiler/runtime-injector.js'
 
-describe('defineExpose 原生目标降级', () => {
+describe('defineExpose 原生组件公开接口', () => {
   let compiler: Vue3MiniprogramCompiler
   let testFiles: string[] = []
 
@@ -39,7 +39,7 @@ describe('defineExpose 原生目标降级', () => {
     testFiles = []
   })
 
-  it('应该为 defineExpose 输出可解释的降级记录而不是静默误支持', async () => {
+  it('通过微信组件 export behavior 公开静态绑定', async () => {
     const source = `<template>
   <view class="expose-card">
     <button @tap="focus">Focus</button>
@@ -66,15 +66,12 @@ defineExpose({
 
     const warnings: Array<{ file: string; line?: number; message: string }> = []
     await compiler.compileFile(filePath, warnings)
-    expect(warnings).toContainEqual(expect.objectContaining({
-      file: filePath, line: 16, message: expect.stringContaining('defineExpose 降级')
-    }))
+    expect(warnings).toEqual([])
 
     const jsContent = await readTestFile('output/components/ExposeCard.js')
     expect(() => parse(jsContent, { sourceType: 'script' })).not.toThrow()
 
-    expect(jsContent).toContain('defineExpose 降级')
-    expect(jsContent).toContain('exposed keys: focus, count')
+    expect(jsContent).toContain('wx://component-export')
     expect(jsContent).not.toContain('__expose')
     expect(jsContent).not.toContain('defineExpose(')
   })

@@ -67,6 +67,9 @@ export class VueTemplateTransformer {
       if (compiledTemplate.ast) {
         context.templateWxsModules = collectWxsModules(compiledTemplate.ast, new Set(context.templateWxsModules))
         result.wxml = transformVueTemplateASTNode(compiledTemplate.ast, result, context)
+        if (result.inlineUiEventHandlers?.size && context.data.__fmpSelfInstance === '') {
+          result.wxml = result.wxml.replace(/<slot(?=[\s/>])/g, '<slot mark:fmpSelf="slot"')
+        }
         if (context.hasNativeSlotPresence) result.hasNativeSlotFallback = true
         if (result.uiSlotTemplates?.length) result.wxml = result.uiSlotTemplates.join('\n') + '\n' + result.wxml
         if (result.uiCheckboxModule) result.wxml = renderCheckboxSelectionWxs(result.uiCheckboxModule) + result.wxml

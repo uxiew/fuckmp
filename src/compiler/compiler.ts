@@ -28,6 +28,8 @@ import { removeFileFromCompilationState, resetCompilationState } from './compile
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
 import { collectLocalComponents } from './compiler-local-components.js'
+import { registerAsyncComponent } from './compiler-async-components.js'
+import { nativeAsyncLoaders } from '@/parser/script-native-async-component.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
 import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
@@ -48,7 +50,6 @@ import type { ScriptParseResult } from '@/parser/index.js'
 import { composableImportOrigins } from '@/parser/script-setup-modules.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
 import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory } from '@/utils/index.js'
-
 /**
  * 主编译器类
  */
@@ -382,7 +383,6 @@ export class Vue3MiniprogramCompiler {
       }
     )
   }
-
   private async prepareComponents(script: ScriptParseResult, context: TransformContext, caller: ParseResult, outputSource: string,
     dynamicCalls: (name: string) => VueTemplateElement[], warnings?: CompileResult['warnings']): Promise<void> {
     const importer = resolve(context.filename)
@@ -395,9 +395,10 @@ export class Vue3MiniprogramCompiler {
         const imported = binding.type === 'ImportDefaultSpecifier' ? 'default'
           : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
         const resolved = this.resolveSfcImport(source, imported, importer, outputSource !== context.filename)
+        const loader = nativeAsyncLoaders.get(statement), importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (loader ?? statement.loc?.start.line ?? 1) - 1
+        const crossPackage = loader !== undefined && await registerAsyncComponent(context, this.configManager.getOptions().input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents)
         if (!resolved) continue
         const { target, isPackage } = resolved
-        const importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (statement.loc?.start.line ?? 1) - 1
         if (target === importer && context.isPage) throw new InlineSfcError(importer, importLine, '页面不能作为原生组件引用自身；请提取为组件')
         const route = relative(this.configManager.getOptions().input, target).replace(/\\/g, '/').replace(/\.vue$/, '')
         if (!isPackage && isDeclaredPage(route, this.configGenerator.projectApp)) throw new InlineSfcError(importer, importLine, `已声明的页面 "${route}" 不能用作组件；请提取为独立组件`)
@@ -409,14 +410,15 @@ export class Vue3MiniprogramCompiler {
           warnings?.push({ file: importer, message, line })
           logger.warn(`${importer}:${line}: ${message}`)
         }
-        if (candidate.definition && !inlineIssue) {
+        if (candidate.definition && !inlineIssue && !crossPackage) {
           checkComponentStringProps(caller, binding.local.name, candidate.definition.props, reportProp)
           registerInlineSfc(context, binding.local.name, candidate.definition)
           context.components.delete(binding.local.name)
           continue
         }
         if (candidate.mode === 'inline') {
-          const { file, line, reason } = inlineIssue ?? { file: target, line: 1, reason: 'requires a native Component' }
+          const { file, line, reason } = crossPackage ? { file: importer, line: importLine, reason: '跨分包 defineAsyncComponent 需要原生组件；请移除 fmp-mode="inline"' } :
+            inlineIssue ?? { file: target, line: 1, reason: 'requires a native Component' }
           throw new InlineSfcError(file, line, `<${binding.local.name}> cannot inline ${target}: ${reason}`)
         }
         if (!isPackage) {
@@ -445,7 +447,6 @@ export class Vue3MiniprogramCompiler {
       }
     }
   }
-
   private resolveSfcImport(source: string, imported: string, importer: string, packaged: boolean) {
     const packageTarget = this.packageResolver.resolve(source, imported, importer)
     if (!packageTarget && source.endsWith('.vue') && this.packageResolver.hasPackage(source, importer)) {
@@ -475,7 +476,7 @@ export class Vue3MiniprogramCompiler {
     const considerInline = mode === 'inline' || packaged && mode !== 'native'
     let issue = considerInline ? inlineScriptIssue(parsed) : nativeInlineDependencyIssue(parsed, mode)
     if (considerInline && !issue) {
-      const ctx = createInitialTransformContext(target, false)
+      const ctx = Object.assign(createInitialTransformContext(target, false), { sourcePath: relative(this.configManager.getOptions().input, target).replace(/\\/g, '/') })
       const children = new Map<string, InlineSfc>()
       let script: ScriptParseResult | undefined
       if (parsed.script?.setup && !parsed.descriptor.script) {

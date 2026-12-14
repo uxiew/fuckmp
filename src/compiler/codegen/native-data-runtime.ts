@@ -1,5 +1,6 @@
 export const nativeDataRuntime = `
 const nativeDataBatches = new WeakMap();
+let nativeSelfInstance = 0;
 
 function nativeHasOwn(value, key) {
   return Object.prototype.hasOwnProperty.call(value, key);
@@ -342,6 +343,7 @@ function initializeNativeData(instance) {
   });
   instance._nextTick = nativeNextTick;
   if (typeof instance.setData !== 'function') return;
+  if (instance.data?.__fmpSelfInstance === '') instance.setData({ __fmpSelfInstance: String(++nativeSelfInstance) });
   instance.setData = function(patch, callback) {
     queueNativeData(this, patch, callback);
   };

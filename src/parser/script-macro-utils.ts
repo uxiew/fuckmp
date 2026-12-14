@@ -77,6 +77,7 @@ export function extractDefineModelInfo(
   property: string
   variable: string
   type: string
+  hasDeclaredType?: true
   default: StaticValue | undefined
   required: boolean
   transformedBinding?: string
@@ -98,6 +99,7 @@ export function extractDefineModelInfo(
     property: hasNamedModel ? firstArg.value : 'modelValue',
     variable: variableName,
     type: inferDefineModelType(node, t.isObjectProperty(typeOption) ? typeOption.value : undefined, modelDefault),
+    ...((node.typeParameters?.params.length || typeOption) && { hasDeclaredType: true as const }),
     default: modelDefault,
     required: t.isObjectProperty(requiredOption) && t.isBooleanLiteral(requiredOption.value, { value: true }),
     ...(transformedBinding && { transformedBinding })

@@ -299,7 +299,7 @@ export function transformVueTemplateElementProps(
   let dynamicStyle = ''
   const directives = props.filter(prop => prop.type === 7)
   const on = directives.filter(prop => prop.name === 'on')
-  const needsEventWrappers = on.some(prop => prop.modifiers?.some(modifier => ['once', 'prevent'].includes(readModifier(modifier))))
+  const needsEventWrappers = on.some(prop => prop.modifiers?.some(modifier => ['once', 'prevent', 'self'].includes(readModifier(modifier))))
   const hasComponentEmit = on.some(prop => isNativeSfcEvent(context, tagName, resolveStaticDirectiveArgument(prop.arg) ?? ''))
   const hasModelListener = on.length > 0 && directives.some(prop => prop.name === 'model')
   const uiEvents = needsEventWrappers || hasModelListener || hasComponentEmit || uiAttrs && (uiAttrs.modelWrite || eventMap && !isCustomComponentTag(tagName))
@@ -363,7 +363,7 @@ export function transformVueTemplateElementProps(
       }
     }
   })
-  if (uiEvents) attrs.push(...uiEvents.render(result, context))
+  if (uiEvents) attrs.push(...uiEvents.render(result, context, loops))
 
   if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
   if (uiAttrs?.dynamicClass) {
@@ -446,7 +446,8 @@ export function transformVueTemplateDirective(
         })
         return null
       }
-      const unsupported = modifiers.filter(modifier => !['stop', 'capture', 'once', 'prevent'].includes(modifier) ||
+      const unsupported = modifiers.filter(modifier => !['stop', 'capture', 'once', 'prevent', 'self'].includes(modifier) ||
+        modifier === 'self' && isCustomComponentTag(tagName) ||
         modifier === 'once' && loops.length > 0)
       if (unsupported.length > 0) {
         recordUnsupportedTemplateFeatures(context, ...modifiers.filter(modifier => !['stop', 'capture'].includes(modifier))

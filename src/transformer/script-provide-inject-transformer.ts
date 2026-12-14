@@ -40,8 +40,10 @@ export function applyNativeProvideInject(
       reads.push(`case ${JSON.stringify(item.packetKey)}: return ${providedReadExpression({ ...item, expression: item.valueKind === 'static' ? expression : item.expression })};`)
       providedValues[item.packetKey] = { ...item, expression, ...(packetExpression && { packetExpression }) }
     }
+    const params = providers.some(item => item.valueKind === 'reactive' && !item.readonlyRef)
+      ? ['key', 'forWrite'] : ['key']
     context.methods._fmpReadProvide = {
-      params: ['key'], isAsync: false, body: `function(key) {\n  switch (key) {\n    ${reads.join('\n    ')}\n  }\n  return undefined;\n}`
+      params, isAsync: false, body: `function(${params.join(', ')}) {\n  switch (key) {\n    ${reads.join('\n    ')}\n  }\n  return undefined;\n}`
     }
     if (methods.length || tokens.length) {
       const mount = context.isPage ? 'onLoad' : 'attached'
@@ -93,7 +95,7 @@ function providedReadExpression(item: NativeProvideSpec): string {
       ? `this.data[${JSON.stringify(item.expression)}]` : JSON.stringify(item.staticValue ?? null)
     case 'reactive': {
       const reader = item.readonlyRef && !item.readonlyReactive ? 'providedRef' : 'readReactiveProvide'
-      const read = `__fmpComposition.${reader}(this, ${JSON.stringify(item.expression)})`
+      const read = `__fmpComposition.${reader}(this, ${JSON.stringify(item.expression)}${item.readonlyRef ? '' : ', forWrite'})`
       return item.readonlyRef ? `__fmpComposition.readonly(${read}, ${item.readonlyRef === 's'})` : read
     }
     case 'function': return `this[${JSON.stringify(item.expression)}].bind(this)`

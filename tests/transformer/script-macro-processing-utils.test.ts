@@ -30,7 +30,6 @@ describe('script macro processing utils', () => {
     processScriptMacros(
       createParseResult(new Map([
         ['defineExpose', [{ name: 'defineExpose', arguments: [{ open: true }], location: '1:1' }]],
-        ['watch', [{ name: 'watch', arguments: ['count'], location: '2:1' }]],
         ['provide', [{ name: 'provide', arguments: ['theme'], location: '3:1' }]]
       ])),
       context,
@@ -38,12 +37,15 @@ describe('script macro processing utils', () => {
     )
 
     expect(context.expose).toMatchObject({ unsupported: true, keys: ['open'] })
-    expect(context.watcherEffects?.apis).toEqual(['watch'])
     expect(context.provideInject?.apis).toEqual(['provide'])
     expect(context.provideInject?.keys).toEqual(['theme'])
     expect(defineExposeHandler).not.toHaveBeenCalled()
     expect(watchHandler).not.toHaveBeenCalled()
     expect(provideHandler).not.toHaveBeenCalled()
+    expect(() => processScriptMacros(createParseResult(new Map([
+      ['watch', [{ name: 'watch', arguments: ['count'], location: '2:1' }]]
+    ])), context, macroHandlers)).toThrow('watch 无法等价映射')
+    expect(watchHandler).not.toHaveBeenCalled()
   })
 
   it('为普通宏构造旧 CallExpression 节点并解析 defineProps/defineEmits 泛型参数', () => {

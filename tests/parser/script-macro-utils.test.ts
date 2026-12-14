@@ -84,6 +84,7 @@ describe('script-macro-utils', () => {
       property: 'checked',
       variable: 'checked',
       type: 'Boolean',
+      hasDeclaredType: true,
       default: true,
       required: true
     })

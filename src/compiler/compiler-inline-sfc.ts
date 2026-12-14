@@ -27,6 +27,7 @@ export async function analyzeInlineSfc(
   packageAssets: boolean, nestedComponents: ReadonlyMap<string, InlineSfc>, wxs: readonly NamedWxs[], report: ReportInlineIssue
 ): Promise<InlineSfc | undefined> {
   const { descriptor, filename } = input
+  const sourcePath = context.sourcePath ?? filename
   if (!descriptor.template) return report(1, 'missing template')
   const template = descriptor.template
   const start = template.loc.start.line
@@ -52,7 +53,7 @@ export async function analyzeInlineSfc(
   const definition: InlineSfc = {
     filename,
     root,
-    scope: descriptor.styles.length ? `fmp-sfc-${createHash('sha256').update(filename).digest('hex').slice(0, 12)}` : '',
+    scope: descriptor.styles.length ? `fmp-sfc-${createHash('sha256').update(sourcePath).digest('hex').slice(0, 12)}` : '',
     css: [],
     props: new Map(Object.entries(context.props).flatMap(([name, prop]) => typeof prop === 'function' ? [] : [[name, prop]])),
     aliases: context.propAliases ?? new Map(),
@@ -69,7 +70,7 @@ export async function analyzeInlineSfc(
     if (unsupported) return report(style.loc.start.line + style.content.slice(0, unsupported.index).split('\n').length - 1, unsupported[0])
   }
   if (source) {
-    const marker = `[data-v-${generateStyleScopeId(filename)}]`
+    const marker = `[data-v-${generateStyleScopeId(sourcePath)}]`
     for (const style of await transformVueStyleBlocks(input.styles, context, dependencies, options)) {
       const css = postcss.parse(style.wxss)
       let supported = true

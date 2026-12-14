@@ -4,9 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { join } from 'path'
-import { parse } from '@babel/parser'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
-import { createTestFile, getTestDir, readTestFile, removeTestFile } from '../setup.js'
+import { createTestFile, getTestDir, removeTestFile } from '../setup.js'
 
 describe('watch/watchEffect/onWatcherCleanup 原生目标降级', () => {
   let compiler: Vue3MiniprogramCompiler
@@ -36,7 +35,7 @@ describe('watch/watchEffect/onWatcherCleanup 原生目标降级', () => {
     testFiles = []
   })
 
-  it('应该对无法静态追踪的 watcher 形态擦除并输出可解释降级记录', async () => {
+  it('应该在无法静态追踪的 watcher 调用行报错', async () => {
     const componentContent = `<template>
   <view>{{ count }}</view>
 </template>
@@ -59,19 +58,6 @@ watchEffect((onCleanup) => {
     const componentPath = await createTestFile('components/WatcherCard.vue', componentContent)
     testFiles.push('components/WatcherCard.vue')
 
-    await compiler.compileFile(componentPath)
-
-    const jsContent = await readTestFile('output/components/WatcherCard.js')
-
-    expect(() => parse(jsContent, { sourceType: 'script' })).not.toThrow()
-
-    expect(jsContent).toContain('watch/watchEffect 降级')
-    expect(jsContent).toContain('onWatcherCleanup')
-    expect(jsContent).toContain('Vue 3.5 watcher cleanup')
-
-    expect(jsContent).not.toContain('watch(dynamicSource')
-    expect(jsContent).not.toContain('watchEffect(')
-    expect(jsContent).not.toContain('function watch(source, callback)')
-    expect(jsContent).not.toContain('__watchers')
+    await expect(compiler.compileFile(componentPath)).rejects.toThrow(/WatcherCard\.vue:11: watch 无法等价映射/)
   })
 })
