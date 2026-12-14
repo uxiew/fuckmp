@@ -265,8 +265,7 @@ Component(createComponent(componentOptions));
         performance: this.config.runtimeConfig.performance,
         treeshaking: this.config.treeshaking,
         minify: this.config.minify
-      },
-      generated: new Date().toISOString()
+      }
     }
 
     return {

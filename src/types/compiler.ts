@@ -166,6 +166,7 @@ export interface TransformContext {
   emits: string[]
   /** 暴露的方法 */
   expose: Record<string, unknown>
+  sourcePath?: string
   /** 原生目标下降级的 defineOptions 选项 */
   defineOptions?: Record<string, unknown>
   nativeFallthrough?: { props: Record<string, TransformProp>; methods: Record<string, string>; externalClasses: string[] }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { dirname, extname, resolve } from 'node:path'
+import { dirname, extname, relative, resolve } from 'node:path'
 import { build, type BuildFailure, type Plugin } from 'esbuild'
 import { writeFile } from '@/utils/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
@@ -17,8 +17,10 @@ const moduleName = (id: string) => createHash('sha256').update(id).digest('hex')
 
 export async function emitSetupModules(
   { bindings, identifier }: SetupModuleImports, importer: string, destination: string, output: string, scriptStart: number,
-  independentRoot?: string, trackDependency?: (file: string, missing?: boolean) => void
+  independentRoot?: string, trackDependency?: (file: string, missing?: boolean) => void, inputRoot = process.cwd()
 ): Promise<CompiledRuntimeRecord['setupModule']> {
+  const sourceRoot = resolve(inputRoot)
+  const sourceId = (file: string) => relative(sourceRoot, file).replace(/\\/g, '/')
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
   const locations = new Map<string, number>()
@@ -83,7 +85,7 @@ export async function emitSetupModules(
         if (!locations.has(resolved.path)) {
           const line = binding?.line ?? locations.get(args.importer) ?? bindings[0]!.line
           locations.set(resolved.path, line)
-          moduleSources.set(resolved.path, moduleName(resolved.path))
+          moduleSources.set(resolved.path, moduleName(sourceId(resolved.path)))
         }
         return { path: './' + moduleSources.get(resolved.path)!, external: true }
       })
@@ -104,9 +106,9 @@ export async function emitSetupModules(
   const entrySource = [...entryImports].map(([specifier, { local, imported }]) => local === undefined ? `import "${specifier}"`
     : imported === undefined ? `export * as ${local} from "${specifier}"`
       : `export { ${JSON.stringify(imported)} as ${local} } from "${specifier}"`).join('\n')
-  const options = { bundle: true, write: false, format: 'cjs', platform: 'browser', logLevel: 'silent',
+  const options = { bundle: true, write: false, format: 'cjs', platform: 'browser', logLevel: 'silent', absWorkingDir: sourceRoot,
     resolveExtensions: setupExtensions, plugins: [linker] as Plugin[] } as const
-  const entryFile = moduleName('entry:' + destination)
+  const entryFile = moduleName('entry:' + sourceId(destination))
   let line = bindings[0]!.line
   try {
     const entry = await build({ ...options, stdin: { contents: entrySource, resolveDir: dirname(importer) } })

@@ -5,6 +5,7 @@
  * 便于独立测试上下文合并、模板降级信息回填与样式选项透传。
  */
 
+import { relative } from 'node:path'
 import { mergeScriptTransformContext } from './compiler-context-utils.js'
 import { collectTemplateSetupImports, templateImportSnapshot } from './compiler-template-setup-imports.js'
 import {
@@ -168,7 +169,7 @@ export async function parseAndTransformSfcSections(
       const { outputSource, output, independentRoot } = options.setupModuleTarget
       const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       results.setupModule = await emitSetupModules(scriptParseResult.setupModuleImports, context.filename, outputSource, output, start,
-        independentRoot, options.trackSetupDependency)
+        independentRoot, options.trackSetupDependency, options.inputRoot)
     }
     if (templateImports.size) {
       const linked = new Set(scriptParseResult.setupModuleImports?.bindings.filter(binding =>
@@ -229,6 +230,7 @@ export async function parseAndTransformSfcSections(
   const wxs = validateWxs(declarations, context, bindings)
   if (wxs.length) context.templateWxsModules = new Set(wxs.map(({ name }) => name))
   if (parseResult.template) {
+    context.sourcePath = relative(options.inputRoot ?? process.cwd(), options.setupModuleTarget?.outputSource ?? context.filename).replace(/\\/g, '/')
     const edits = [...cssModuleTemplateEdits(parseResult, cssModules.modules, bindings), ...globalProperties.templateEdits]
     const template = prepareNativeTemplate(parseResult, context, options.setupModuleTarget?.outputSource ?? context.filename,
       options.configuredComponentTags, options.globalComponentTags, edits)

@@ -1,9 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { parse } from 'node-html-parser'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
@@ -21,11 +21,46 @@ async function writeSources(files: Record<string, string>) {
   }
 }
 
-function build() {
+function build(cwd = root) {
   return spawnSync(process.execPath, [cli, 'build', '--app-id', 'touristappid'], {
-    cwd: root, encoding: 'utf8', timeout: 10_000
+    cwd, encoding: 'utf8', timeout: 10_000
   })
 }
+
+it('emits identical dist files when the source root moves', async () => {
+  await writeSources({
+    'app.vue': `<script setup>import { provide } from 'vue'; provide('amount', 1)</script>`,
+    'pages/index.vue': `<template><view @tap.self="hit">{{ amount }} {{ label }}</view></template>
+<script setup>
+import { inject } from 'vue'
+import { label } from '../label'
+const amount = inject('amount')
+function hit() { amount.value++ }
+</script>`,
+    'label.ts': 'export const label = "ready"'
+  })
+  const other = join(root, 'relocated')
+  await cp(join(root, 'src'), join(other, 'src'), { recursive: true })
+  const dist = join(root, 'dist')
+  const moved = join(other, 'dist')
+  try {
+    for (const cwd of [root, other]) {
+      const result = build(cwd)
+      expect(result.status, result.stdout + result.stderr).toBe(0)
+    }
+    const files = async (output: string) => (await readdir(output, { recursive: true, withFileTypes: true }))
+      .filter(entry => entry.isFile()).map(entry => relative(output, join(entry.parentPath, entry.name))).sort()
+    const original = await files(dist)
+    expect(await files(moved)).toEqual(original)
+    for (const name of original) {
+      const bytes = await readFile(join(dist, name))
+      expect(bytes.includes(root), name).toBe(false)
+      expect((await readFile(join(moved, name))).equals(bytes), name).toBe(true)
+    }
+  } finally {
+    await checkAndRemoveCliProject(other, ['dist'])
+  }
+})
 
 it('maps static app globalProperties to template data and setup reads', async () => {
   await writeSources({
@@ -209,6 +244,40 @@ defineExpose(state)
   expect(result.stdout + result.stderr).toMatch(/components\/Child\.vue:4:.*原生 defineExpose 仅支持/)
 })
 
+it('exposes live toRefs fields and model refs, including a model with get/set transforms', async () => {
+  await writeSources({
+    'pages/index.vue': '<template><Child /></template><script setup>import Child from "../components/Child.vue"</script>',
+    'components/Child.vue': `<template><view>{{ n }} {{ model }} {{ custom }}</view></template>
+<script setup>
+import { toRefs, reactive } from 'vue'
+const state = reactive({ n: 1 })
+const { n } = toRefs(state)
+const [model] = defineModel({ default: 2 })
+const custom = defineModel('custom', { default: 3, get: value => value + 1, set: value => value * 2 })
+function step() { state.n++ }
+defineExpose({ count: n, model, custom, step })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Child', 'Component')
+  const instance = createWeChatInstance(options, { modelValue: 2, custom: 3 })
+  instance.triggerEvent = vi.fn()
+  runWeChatLifecycle(instance, 'attached')
+  const exposed = options.export.call(instance)
+  expect([exposed.count, exposed.model, exposed.custom]).toEqual([1, 2, 4])
+  exposed.step()
+  expect(exposed.count).toBe(2)
+  exposed.count = 5
+  expect(exposed.count).toBe(5)
+  exposed.model = 6
+  expect(exposed.model).toBe(6)
+  expect(instance.triggerEvent).toHaveBeenCalledWith('update:modelValue', 6)
+  exposed.custom = 7
+  expect(exposed.custom).toBe(8)
+  expect(instance.triggerEvent).toHaveBeenCalledWith('update:custom', 14)
+})
+
 it.each([
   ['const props = defineProps({ a: String })', 'props'],
   ['const { a } = defineProps({ a: String })', 'a'],
@@ -341,7 +410,7 @@ function hit() { amount.value++ }
     runWeChatLifecycle(instance, 'onLoad')
     instance.hit()
     expect(instance.data.amount).toBe(1)
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/pages\/index\.vue: 注入键 "amount".*实时 ref/))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^pages\/index\.vue: 注入键 "amount".*实时 ref/))
   } finally {
     warn.mockRestore()
   }

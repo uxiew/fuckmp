@@ -107,11 +107,12 @@ const __fmpComposition = {
     if (componentExports.has(instance)) return componentExports.get(instance);
     const exposed = {};
     const methods = new Map();
-    for (const [key, name] of bindings) {
+    for (const [key, name, model] of bindings) {
       Object.defineProperty(exposed, key, {
         configurable: true,
         enumerable: true,
         get() {
+          if (model) return instance.data?.[name];
           const value = instance[name];
           if (typeof value === 'function') {
             if (!methods.has(name)) methods.set(name, value.bind(instance));
@@ -120,6 +121,12 @@ const __fmpComposition = {
           return value === undefined ? instance.data?.[name] : __fmpComposition.unref(value);
         },
         set(next) {
+          if (model) {
+            instance.setData({ [name]: next });
+            instance._updateComputed();
+            instance.triggerEvent('update:' + name, next);
+            return;
+          }
           const value = instance[name];
           if (__fmpComposition.isRef(value)) value.value = next;
         }

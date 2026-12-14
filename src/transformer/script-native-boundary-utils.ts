@@ -5,6 +5,8 @@
 import type { MacroCall, VariableInfo } from '@/parser/script-parser.js'
 import * as t from '@babel/types'
 import { getStaticPropertyKey } from '@/parser/script-static-value.js'
+import { nativeExposedModelCalls } from '@/parser/script-native-expose.js'
+import { transformedModelBindings } from '@/parser/script-macro-utils.js'
 import { readInitializerRecord, readInitializerString } from './script-value-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import {
@@ -25,9 +27,16 @@ import { appendLifecycleCode } from './script-transformer-utils.js'
  */
 export function applyDefineExposeMacro(macroCall: MacroCall, context: TransformContext): void {
   if (!context.isPage && !/(?:^|[/\\])app\.vue$/i.test(context.filename) && t.isObjectExpression(macroCall.runtimeArgument)) {
-    context.expose.native = macroCall.runtimeArgument.properties.flatMap(property =>
-      t.isObjectProperty(property) && t.isIdentifier(property.value)
-        ? [[getStaticPropertyKey(property), property.value.name]] : [])
+    context.expose.native = macroCall.runtimeArgument.properties.flatMap(property => {
+      if (!t.isObjectProperty(property) || !t.isIdentifier(property.value)) return []
+      const key = getStaticPropertyKey(property)
+      const model = nativeExposedModelCalls.get(property)
+      if (!model) return [[key, property.value.name]]
+      const transformed = transformedModelBindings.get(model)
+      if (transformed) return [[key, transformed]]
+      const arg = model.arguments[0]
+      return [[key, t.isStringLiteral(arg) ? arg.value : 'modelValue', true]]
+    })
     return
   }
   const previousKeys = Array.isArray(context.expose?.keys) ? context.expose.keys : []

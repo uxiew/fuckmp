@@ -1,3 +1,4 @@
+import { relative } from 'node:path'
 import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
@@ -270,7 +271,8 @@ export function extractNativeProvideInject(
               if (spec && binding) {
                 const line = path.node.loc?.start.line
                 if (line !== undefined && !isGuardedInjectWrite(path, binding)) (spec.valueWrites ??= []).push(line)
-                target.object = nativeInjectRead(spec, false, false, `${filename}: 注入键 ${JSON.stringify(spec.key)}`)
+                const sourcePath = relative(inputRoot, filename).replace(/\\/g, '/')
+                target.object = nativeInjectRead(spec, false, false, `${sourcePath}: 注入键 ${JSON.stringify(spec.key)}`)
                 return
               }
             }

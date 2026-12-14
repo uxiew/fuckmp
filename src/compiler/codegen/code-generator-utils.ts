@@ -23,9 +23,7 @@ export function generateCodeFileHeader(
   config: Pick<RuntimeInjectionConfig, 'runtimeVersion'>,
   options: CodeFileHeaderOptions
 ): string {
-  const timestamp = new Date().toISOString()
   return `// 由 Vue3 微信小程序编译器自动生成
-// 编译时间: ${timestamp}
 // 运行时版本: ${config.runtimeVersion}
 // 目标平台: ${options.target}
 ${options.strict ? "'use strict';" : ''}
