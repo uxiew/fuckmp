@@ -412,10 +412,12 @@ const __fmpComposition = {
     }
     if (forWrite) {
       if (live && __fmpComposition.isRef(value)) return value;
-      return {
-        get value() { return __fmpComposition.unref(value); },
-        set value(_) { console.warn(writeSite + ': 仅提供方的实时 ref 支持写入 .value；请改用提供方的更新函数'); }
-      };
+      return new Proxy({ value: __fmpComposition.unref(value) }, {
+        set() {
+          console.warn(writeSite + ': 仅提供方的实时 ref 支持写入 .value；请改用提供方的更新函数');
+          return true;
+        }
+      });
     }
     if (valueAccess && (providedObjects.has(value) ||
       (!found && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;
