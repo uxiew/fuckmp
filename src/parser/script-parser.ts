@@ -13,6 +13,7 @@ import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { lowerNativeCompositionBoundaries } from './script-native-composition-boundaries.js'
 import { lowerNativeAsyncComponents } from './script-native-async-component.js'
 import { validateNativeExpose } from './script-native-expose.js'
+import { validateReservedScriptFields } from './script-reserved-fields.js'
 import { getVueCallName, isSetupCall, isSetupDeclaration } from './script-binding-utils.js'
 import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
@@ -149,6 +150,7 @@ export class ScriptParser {
 
       // 解析为 AST
       const ast = parseScript(content)
+      validateReservedScriptFields(ast, filename)
       lowerNativeAsyncComponents(ast, filename)
       validateNativeExpose(ast, filename, isPage)
       const rejectTopLevelAwait = (path: NodePath) => {
@@ -158,13 +160,6 @@ export class ScriptParser {
         }
       }
       traverseAST(ast, {
-        Program(path) {
-          const binding = path.scope.getOwnBinding('__fmpSelfInstance')
-          if (binding) {
-            throw new NativeFunctionCodegenError(binding.identifier.loc?.start.line,
-              '__fmpSelfInstance 是 .self 的保留字段；请重命名此绑定', filename)
-          }
-        },
         AwaitExpression: rejectTopLevelAwait,
         ForOfStatement(path) { if (path.node.await) rejectTopLevelAwait(path) }
       })

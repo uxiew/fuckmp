@@ -5,8 +5,9 @@
 import { parse as vueParse, compileScript } from '@vue/compiler-sfc'
 import type { SFCDescriptor, SFCScriptBlock, SFCTemplateBlock, SFCStyleBlock } from '@vue/compiler-sfc'
 import type { ParseResult, CompilerOptions } from '@/types/index.js'
-import { logger } from '@/utils/index.js'
+import { logger, parseScript } from '@/utils/index.js'
 import { extractWxsBlocks } from './wxs-declarations.js'
+import { validateReservedScriptFields } from './script-reserved-fields.js'
 
 /**
  * Vue SFC 解析器类
@@ -35,6 +36,9 @@ export class SFCParser {
       if (errors.length > 0) {
         const errorMessage = errors.map(e => e.message).join(', ')
         throw new Error(`SFC 解析错误: ${errorMessage}`)
+      }
+      if (descriptor.scriptSetup && descriptor.script?.content.includes('__fmpSelfInstance')) {
+        validateReservedScriptFields(parseScript(descriptor.script.content), filename, descriptor.script.loc.start.line - 1)
       }
 
       // 构建解析结果

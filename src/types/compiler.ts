@@ -137,7 +137,7 @@ export interface ReactiveVariableInfo {
   initialValue: unknown
 }
 
-export type TransformProp = { type?: unknown; default?: unknown; required?: boolean; stringLiterals?: string[] } | Function
+export type TransformProp = { type?: unknown; declaredModelType?: Function; default?: unknown; required?: boolean; stringLiterals?: string[] } | Function
 
 /**
  * 转换上下文

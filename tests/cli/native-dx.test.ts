@@ -495,6 +495,31 @@ function hit() { count.value++ }
   expect([outer.data.count, inner.data.count]).toEqual([1, 1])
 })
 
+it.each([
+  ["defineModel<boolean>('checked')", 'checked', 'checked'],
+  ["defineModel('checked', { type: Boolean })", 'checked', 'checked'],
+  ['defineModel<boolean>()', 'model-value', 'modelValue'],
+  ["defineModel<boolean>('checked', { default: false })", 'checked', 'checked']
+])('compiles shorthand Boolean model attributes: %s', async (model, attribute, property) => {
+  await writeSources({
+    'pages/index.vue': `<template><Child ${attribute} /><Child disabled /></template>
+<script setup>import Child from '../components/Child.vue'</script>`,
+    'components/Child.vue': `<template><view>{{ model }}</view></template>
+<script setup lang="ts">
+const model = ${model}
+defineProps<{ disabled?: boolean }>()
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const child = await loadWeChatRegistration(output, 'components/Child', 'Component')
+  expect(parse(page.wxml).querySelectorAll('child').map(node =>
+    node.getAttribute(attribute) ?? node.getAttribute('disabled'))).toEqual(['{{true}}', '{{true}}'])
+  expect(child.options.properties[property]).toEqual({ type: null, value: false })
+})
+
 it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
   await writeSources({
     'pages/index.vue': `<template><Card v-model="value" /><button id="parent" @tap="inc" /></template>
@@ -593,6 +618,24 @@ function hit() {}
     expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:4:.*__fmpSelfInstance.*保留/)
   }
 )
+
+it.each([
+  ['<script setup>\ndefineProps({ __fmpSelfInstance: String })\n</script>', 3],
+  ['<script setup lang="ts">\ndefineProps<{ __fmpSelfInstance?: string }>()\n</script>', 3],
+  ['<script setup lang="ts">\ninterface Props { __fmpSelfInstance?: string }\nwithDefaults(defineProps<Props>(), {})\n</script>', 3],
+  ["<script setup>\nconst model = defineModel('__fmpSelfInstance')\n</script>", 3],
+  ['<script>\nexport default { data() { return { __fmpSelfInstance: 0 } } }\n</script>', 3],
+  ['<script>\nimport { defineComponent } from "vue"\nexport default defineComponent({ data: () => ({ __fmpSelfInstance: 0 }) })\n</script>\n<script setup>const ready = true</script>', 4]
+])('rejects reserved .self prop, model and Options API data fields at their source line: %s', async (script, line) => {
+  await writeSources({
+    'pages/index.vue': `<template><Child /></template>
+<script setup>import Child from '../components/Child.vue'</script>`,
+    'components/Child.vue': `<template><view /></template>\n${script}`
+  })
+  const result = build()
+  expect(result.status).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(new RegExp(`components/Child\\.vue:${line}:.*__fmpSelfInstance.*保留`))
+})
 
 it.each(['provide("amount", 1)', ''])('reports writing an injected non-live ref value: %s', async provider => {
   await writeSources({

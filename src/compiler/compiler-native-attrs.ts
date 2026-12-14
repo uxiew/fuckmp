@@ -128,7 +128,7 @@ function declaredAttr(unit: Unit, name: string): boolean {
 
 function booleanAttr(unit: Unit, name: string): boolean {
   const prop = Object.entries(unit.record.context.props).find(([key]) => key === name || kebabCase(key) === name)?.[1]
-  return !!prop && typeof prop !== 'function' && (prop.type === Boolean || prop.type === 'Boolean')
+  return !!prop && typeof prop !== 'function' && (prop.type === Boolean || prop.type === 'Boolean' || prop.declaredModelType === Boolean)
 }
 
 function declaredEvent(unit: Unit, event: string): string | undefined {
