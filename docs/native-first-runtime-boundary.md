@@ -134,7 +134,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 静态字符串或本地 `const KEY = Symbol(...)`（可通过相对路径导入）作为键时，`provide` / `inject` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
 - 支持响应式值、静态字面量、setup 函数，以及由这些成员组成的对象字面量（如 `provide('n-checkbox-group', { value, disabled, toggle })`）；对象中的 ref / computed / `defineModel` 成员以只读 ref 形式注入，函数成员绑定到提供方实例。函数不会写入视图数据，而是由随实例释放的令牌在脚本层解析。
-- 组件顶层的 `provide('k', props.x)`（含字符串字面量属性名和直接别名）提供实时只读值，与 Vue 中传入当时的值不同；`toRef(props, 'x')` 和读取 props 的只读 `computed` getter 提供实时只读 ref。直接使用动态属性名（如 `props[key]`）或在页面、`app.vue` 中使用上述映射都会在 provide 行报错。对可静态确定的只读注入值写入会在注入方写入行报错。
+- 组件顶层的 `provide('k', props.x)`（含字符串字面量属性名和直接别名，如之后未重新赋值的 `let a = props.x; provide('k', a)`）提供实时只读值，与 Vue 中传入当时的值不同；`toRef(props, 'x')` 和读取 props 的只读 `computed` getter 提供实时只读 ref。直接使用动态属性名（如 `props[key]`）或在页面、`app.vue` 中使用上述映射都会在 provide 行报错。对可静态确定的只读注入值写入会在注入方写入行报错。
 - `ref(props.x)`、`reactive({ n: props.x })`、可写 computed、函数等仍按各自原有的 provide 规则处理，不会因引用 props 而自动变为实时只读值。页面路由参数可在 `onLoad` 中写入预先声明并提供的 ref。
 - 插槽内容（调用方模板放进 group 默认插槽的 item，含 `v-for`）通过微信原生 `relations` 取得最近的提供方：每个注入键对应一对 Behavior，提供方组件声明 `descendant`、注入方组件声明 `ancestor` 关系；`linked` / `unlinked` 时注入方重新计算，提供方数据或 properties 变化（`observers['**']`）时通知已链接的注入方，`detached` 时解除订阅。最近的 relation 优先于 `fmp-inject` 注入包，因此嵌套 group 的遮蔽与 Vue 一致。relations 不跨越组件自身的 shadow tree 根，组件自己模板中的子组件仍走注入包。没有提供方时返回声明的默认值（页面也适用）；第三个参数为 `true` 的函数默认值仅在需要时调用一次，其他函数默认值直接返回。
 - 只有自身注入或需要向后代透传的组件才接收注入包；同键值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容同样接收调用方作用域的注入包，再由 relations 覆盖为更近的提供方。
@@ -153,6 +153,7 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 - 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
 - 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。getter 返回的数组及普通对象浅比较。达到 16 轮更新上限会发出运行时警告。
 - computed 的引用身份、视图发布与回调通知分别判定，详见 [原生 computed / watch 的变更判定](native-computed-watch-semantics.md)。
+- `watch(props, cb)` 和默认深度监听的 `watch(reactiveObject, cb)` 回调收到两次求值的快照，不是 Vue 传入的同一个实时对象：`next !== prev`，两者都不等于源对象；`immediate` 首次调用的旧值仍为 `undefined`。需要比较某个 prop 的两次值时，请用 `watch(() => props.x, cb)`。
 - `watch` 支持内联函数、setup 顶层函数及从可打包的工具模块导入的函数。可直接监听 `defineProps` 返回的整体 props；支持静态类型断言后的监听源和仅供该监听器使用的顶层 `const` 字面量选项。子组件可用 `watch(model, cb)` 监听 `defineModel()` 返回的 ref；父组件更新 model 或子组件写入 model 时都可收到新旧值。可静态追踪的 `watchEffect` 支持通过同步 setup 函数读取依赖。
 - 嵌套注册、无法静态分析的监听源或选项（含 `onTrack`/`onTrigger`）、无法追踪响应式依赖的非空 `watchEffect`、顶层独立 `onWatcherCleanup` 等不支持的形态，在调用处报告源码文件和行号，构建退出 `1`；不再生成降级注释或仅告警后省略监听器。
 
@@ -194,6 +195,7 @@ Vue 3.5 `useId` 用于生成应用内唯一、SSR 与客户端渲染稳定一致
 - 对独立小程序组件，`.value` 是 `selectComponent` 的返回值，不是 Vue 公开实例；跨组件数据流优先用 props/emits。
 - 对微信原生元素，`.value` 是带 `selector` 和 `query()` 的句柄。比如用 `handle.value?.query()?.boundingClientRect(callback).exec()` 查询布局，不能调用 DOM API。
 - 初次查询在原生 ready 时执行，有模板 ref 的 SFC 会在查询完成后执行 `onMounted`；`await nextTick()` 等待本批渲染及查询。被 `v-if` 移除的引用及卸载后的引用为 `null`。
+- 使用原生 `componentPlaceholder` 的跨分包组件在 ready 后每次读取 ref 时重新查询，因此真实组件替换占位后不需要父级再刷新才能读到组件。
 - 句柄只用于脚本，不同步至 WXML data。动态 key、动态或函数引用、`v-for` 引用数组及无独立原生节点的标签会产生带行号的降级诊断；需要这些形态时可直接使用原生选择器。
 
 验证测试：`tests/e2e/use-template-ref-native.test.ts`。

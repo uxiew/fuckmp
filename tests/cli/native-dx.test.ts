@@ -176,17 +176,19 @@ const Card = Vue.defineAsyncComponent({ loader: () => import('./Card.vue'), dela
   expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:4:.*原生 defineAsyncComponent 仅能静态注册/)
 })
 
-it.each([[false, true], [true, true], [true, false]])('generates native component placeholders (declared: %s, async: %s)', async (declared, asyncLoader) => {
-  const page = (source: string) => `<template><AsyncCard /></template>
+it.each([[false, true], [true, true], [true, false]])('generates native component placeholders and resolves late refs (declared: %s, async: %s)', async (declared, asyncLoader) => {
+  const page = (source: string, templateRef = true) => `<template><AsyncCard ref="card" /></template>
 <script setup>
+${templateRef ? "import { useTemplateRef } from 'vue'\nconst card = useTemplateRef('card')" : "import { ref } from 'vue'\nconst card = ref(null)"}
 ${asyncLoader ? `import { defineAsyncComponent } from 'vue'
 const AsyncCard = defineAsyncComponent(() => import('${source}'))` : `import AsyncCard from '${source}'`}
+function read() { return card.value?.message ?? 'not ready' }
 </script>`
   const packages = { subpackages: [{ root: 'sub', pages: ['pages/index'] }, { root: 'other', pages: ['pages/index'] }] }
   await writeSources({
     ...(declared && { 'app.json': JSON.stringify(packages) }),
     'pages/index.vue': page('../other/components/Card.vue'),
-    'sub/pages/index.vue': page('../../other/components/Card.vue'),
+    'sub/pages/index.vue': page('../../other/components/Card.vue', false),
     'other/pages/index.vue': page('../components/Card.vue'),
     'other/components/Card.vue': '<template><view>Async card</view></template>'
   })
@@ -198,6 +200,22 @@ const AsyncCard = defineAsyncComponent(() => import('${source}'))` : `import Asy
     const json = JSON.parse(await readFile(join(output, file + '.json'), 'utf8'))
     expect(json.usingComponents['async-card']).toBe(target)
     expect(json.componentPlaceholder).toEqual({ 'async-card': 'view' })
+    const { options, wxml } = await loadWeChatRegistration(output, file, 'Page')
+    const instance = createWeChatInstance(options)
+    const marker = wxml.match(/class="(fmp-template-ref-\d+)"/)?.[1]
+    expect(marker).toBeDefined()
+    let selected: { message: string } | undefined
+    const select = vi.fn(selector => selector === '.' + marker ? selected : undefined)
+    Object.assign(instance, { selectComponent: select })
+    runWeChatLifecycle(instance, 'onLoad')
+    expect(instance.read()).toBe('not ready')
+    await runWeChatLifecycle(instance, 'onReady')
+    expect(instance.read()).toBe('not ready')
+    selected = { message: 'loaded' }
+    expect(instance.read()).toBe('loaded')
+    expect(select).toHaveBeenLastCalledWith('.' + marker)
+    runWeChatLifecycle(instance, 'onUnload')
+    expect(instance.read()).toBe('not ready')
   }
   expect(JSON.parse(await readFile(join(output, 'other/pages/index.json'), 'utf8')).componentPlaceholder).toBeUndefined()
   expect(JSON.parse(await readFile(join(output, 'other/components/Card.json'), 'utf8')).component).toBe(true)

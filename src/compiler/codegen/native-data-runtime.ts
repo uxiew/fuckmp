@@ -20,7 +20,23 @@ function initializeNativeTemplateRefs(instance, entries, isPage) {
   if (!entries?.length) return;
   let resolveReady;
   const ready = new Promise(resolve => { resolveReady = resolve; });
-  nativeDataBatches.get(instance).templateRefs = { entries, isPage, ready, resolveReady, started: false, values: new Map() };
+  const state = nativeDataBatches.get(instance);
+  const refs = { entries, isPage, ready, resolveReady, started: false, values: new Map() };
+  state.templateRefs = refs;
+  for (const name of new Set(entries.filter(entry => entry.deferred).flatMap(entry => entry.names))) {
+    const candidates = entries.filter(entry => entry.names.includes(name)).reverse();
+    instance[name] = new Proxy(instance[name], {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop !== 'value' || state.templateRefs !== refs || !refs.started) return value;
+        for (const { selector, deferred } of candidates) {
+          const child = deferred ? instance.selectComponent?.(selector) : refs.values.get(selector);
+          if (child != null) return child;
+        }
+        return null;
+      }
+    });
+  }
 }
 
 function createNativeRefQuery(instance, isPage) {

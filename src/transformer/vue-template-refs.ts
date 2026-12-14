@@ -3,7 +3,9 @@ import type { VueTemplateElement, VueTemplateProp } from '@/parser/vue-template-
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 import { transformVueTemplateTagName } from './vue-template-node-utils.js'
-import { resolveStaticDirectiveArgument } from './vue-template-node-basic-utils.js'
+import { resolveStaticDirectiveArgument, toKebabCase } from './vue-template-node-basic-utils.js'
+
+export const nativeComponentPlaceholders = new WeakMap<TransformContext, Record<string, string>>()
 
 export function isTemplateRefProp(prop: VueTemplateProp): boolean {
   return prop.type === 6 ? prop.name === 'ref' : prop.name === 'bind' && resolveStaticDirectiveArgument(prop.arg) === 'ref'
@@ -41,7 +43,8 @@ export function registerNativeTemplateRef(
   const refs = result.nativeTemplateRefs ??= []
   const marker = `fmp-template-ref-${refs.length + 1}`
   const component = !isMiniprogramNativeComponentTag(transformVueTemplateTagName(tagName))
-  refs.push({ names, selector: '.' + marker, component })
+  const deferred = component && Object.hasOwn(nativeComponentPlaceholders.get(context) ?? {}, toKebabCase(tagName))
+  refs.push({ names, selector: '.' + marker, component, ...(deferred && { deferred }) })
   return marker
 }
 

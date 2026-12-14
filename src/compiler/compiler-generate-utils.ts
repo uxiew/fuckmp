@@ -1,7 +1,7 @@
 import type { ComponentGenerator, PageGenerator } from '@/generator/index.js'
 import type { StyleTransformResult, TemplateTransformResult } from '@/transformer/index.js'
 import type { GenerateResult, TransformContext } from '@/types/index.js'
-import { asyncComponentPlaceholders } from './compiler-async-components.js'
+import { nativeComponentPlaceholders } from '@/transformer/vue-template-refs.js'
 
 export interface GenerateTargetDeps {
   pageGenerator: Pick<PageGenerator, 'generatePage'>
@@ -24,7 +24,7 @@ export async function generateTargetCode(
       context
     )
     : await deps.componentGenerator.generateComponent(template, results.styles || [], context)
-  const placeholders = asyncComponentPlaceholders.get(context)
+  const placeholders = nativeComponentPlaceholders.get(context)
   if (placeholders) result.json.componentPlaceholder = placeholders
   return result
 }
