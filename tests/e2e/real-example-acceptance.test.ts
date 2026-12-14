@@ -176,10 +176,8 @@ describe('真实示例工程验收', () => {
 
     const counterInputJs = await readOutputFile('components/CounterInput.js')
     const counterInputWxml = await readOutputFile('components/CounterInput.wxml')
-    expect(counterInputJs).toContain('modelValue: {')
-    expect(counterInputJs).toContain('type: String')
-    expect(counterInputJs).toContain('count: {')
-    expect(counterInputJs).toContain('type: Number')
+    expect(counterInputJs).toMatch(/modelValue: \{\s*type: null/)
+    expect(counterInputJs).toMatch(/count: \{\s*type: null/)
     expect(counterInputJs).not.toContain('__TYPE_PLACEHOLDER_')
     expect(counterInputJs).not.toContain('__EXPRESSION_PLACEHOLDER_')
     expect(counterInputJs).toContain("this.triggerEvent('update:modelValue', value)")

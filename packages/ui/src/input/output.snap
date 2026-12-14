@@ -83,7 +83,7 @@ const componentOptions = {
         value: false
       },
       value: {
-        type: String,
+        type: null,
         value: ""
       }
     },

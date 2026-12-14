@@ -322,7 +322,7 @@ describe('阶段一：脚本原生输出契约', () => {
     expect(options.properties.step.value).toBe(0)
     expect(options.properties.ready.type.name).toBe('Boolean')
     expect(options.properties.offsets.value).toEqual([-2, 1])
-    expect(options.properties.quantity.type.name).toBe('Number')
+    expect(options.properties.quantity.type).toBeNull()
     expect(options.properties.quantity.value).toBe(2)
     expect(wxml).toContain('bind:tap="add"')
     expect(wxml).toMatch(/{{\s*quantity\s*}}/)

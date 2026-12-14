@@ -142,12 +142,8 @@ const [count, countModifiers] = defineModel<number>('count', { default: 0 })
 
     expect(() => parse(childJs, { sourceType: 'script' })).not.toThrow()
 
-    expect(childJs).toContain('modelValue: {')
-    expect(childJs).toContain('type: String')
-    expect(childJs).toContain('value: ""')
-    expect(childJs).toContain('count: {')
-    expect(childJs).toContain('type: Number')
-    expect(childJs).toContain('value: 0')
+    expect(childJs).toMatch(/modelValue: \{\s*type: null,\s*value: ""/)
+    expect(childJs).toMatch(/count: \{\s*type: null,\s*value: 0/)
 
     expect(childWxml).toContain('value="{{_fmpTrim_1 && _fmpTrim_1.trimmed === modelValue ? _fmpTrim_1.raw : modelValue}}"')
     expect(childWxml).toContain('bindinput="_handleTrimInput_modelValue"')

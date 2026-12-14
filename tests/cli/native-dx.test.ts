@@ -512,7 +512,7 @@ const calls = ref(0)
 const last = ref('')
 function cb(next, prev) {
   calls.value++
-  last.value = String(prev) + '→' + String(next)
+  last.value = typeof prev + ':' + String(prev) + '→' + typeof next + ':' + String(next)
 }
 watch(model, cb, { immediate: true, flush: '${flush}' })
 function inc() { model.value++ }
@@ -523,26 +523,35 @@ function inc() { model.value++ }
   const output = join(root, 'dist')
   const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
   const card = await loadWeChatRegistration(output, 'components/Card', 'Component')
+  const modelProperty = card.options.properties.modelValue
+  const incomingValue = (value: unknown) => modelProperty.type?.name === 'String' ? String(value) : value
   const parent = createWeChatInstance(page.options)
-  const child = createWeChatInstance(card.options, { modelValue: 10 })
+  const child = createWeChatInstance(card.options, { modelValue: incomingValue(10) })
   const modelListener = parse(page.wxml).querySelector('card')!.getAttribute('bind:update:modelValue')!
   child.triggerEvent.mockImplementation((_event, detail) => parent[modelListener]({ detail }))
   runWeChatLifecycle(parent, 'onLoad')
   runWeChatLifecycle(child, 'attached')
-  expect(child.data.last).toBe('undefined→10')
+  expect(child.data.last).toBe('undefined:undefined→number:10')
   dispatchWeChatEvent(parent, page.wxml, '#parent', 'tap')
   expect(parent.data.value).toBe(11)
-  setWeChatProperties(child, { modelValue: parent.data.value })
+  setWeChatProperties(child, { modelValue: incomingValue(parent.data.value) })
   expect(child.data.calls).toBe(flush === 'sync' ? 2 : 1)
   await flushWeChatWatchers()
-  expect(child.data.last).toBe('10→11')
+  expect(child.data.last).toBe('number:10→number:11')
   dispatchWeChatEvent(child, card.wxml, '#child', 'tap')
   expect(child.triggerEvent).toHaveBeenCalledWith('update:modelValue', 12)
   expect([parent.data.value, child.data.modelValue]).toEqual([12, 12])
-  setWeChatProperties(child, { modelValue: 12 })
   await flushWeChatWatchers()
-  expect(child.data.last).toBe('11→12')
+  expect(child.data.last).toBe('number:11→number:12')
+  setWeChatProperties(child, { modelValue: incomingValue(parent.data.value) })
+  await flushWeChatWatchers()
+  expect(child.data.last).toBe('number:11→number:12')
   expect(child.data.calls).toBe(3)
+  expect(modelProperty.type).toBeNull()
+  setWeChatProperties(child, { modelValue: incomingValue('12') })
+  await flushWeChatWatchers()
+  expect(child.data.last).toBe('number:12→string:12')
+  expect(child.data.calls).toBe(4)
 })
 
 it.each([

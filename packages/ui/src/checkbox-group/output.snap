@@ -32,7 +32,7 @@ const componentOptions = {
         value: false
       },
       value: {
-        type: Array,
+        type: null,
         value: []
       }
     },

@@ -75,7 +75,7 @@ describe('script-transformer utils', () => {
     }, context)
 
     expect(context.props.checked).toEqual({
-      type: Boolean,
+      type: null,
       default: false,
       required: true
     })
@@ -89,6 +89,7 @@ describe('script-transformer utils', () => {
       }
     }, context)
 
+    expect(context.props.checked.default).toBe(false)
     expect(context.emits).toEqual(['update:checked'])
   })
 

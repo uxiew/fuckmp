@@ -73,7 +73,7 @@ const componentOptions = {
         value: false
       },
       checked: {
-        type: Boolean,
+        type: null,
         value: false
       },
       fmpInject: {
