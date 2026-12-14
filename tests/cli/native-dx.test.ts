@@ -546,11 +546,13 @@ function inc() { model.value++ }
 })
 
 it.each([
-  ['watch(() => 1, () => {}, dynamicOptions)', '无法等价映射'],
+  ['watch(() => 1, () => {}, dynamicOptions)', '不支持此选项'],
+  ['watch(dynamicSource(), () => {})', '不支持此监听源'],
+  ['watch(() => 1, dynamicCallback())', '不支持此回调'],
   ['function nested() { watch(() => 1, () => {}) }', '只支持在 setup 顶层'],
   ["const value = inject('key'); watch(value, () => {})", '无法映射直接注入监听源'],
-  ['watchEffect(() => window.sideEffect())', '无法等价映射'],
-  ['onWatcherCleanup(() => {})', '无法等价映射']
+  ['watchEffect(() => window.sideEffect())', '无法静态追踪回调的响应式依赖'],
+  ['onWatcherCleanup(() => {})', '清理回调须在可静态映射的 watcher 回调内注册']
 ])('rejects unsupported watcher at the source line: %s', async (code, detail) => {
   await writeSources({ 'pages/index.vue': `<template><view /></template>
 <script setup>
@@ -568,6 +570,20 @@ it.each(['data-fmp-self', ':data-fmp-self'])('rejects the reserved .self marker 
   expect(result.status, result.stdout + result.stderr).toBe(1)
   expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:2:.*data-fmp-self.*保留/)
 })
+
+it.each(['const __fmpSelfInstance = ref(0)', 'const { __fmpSelfInstance } = { __fmpSelfInstance: 0 }'])(
+  'rejects the reserved .self instance binding: %s', async declaration => {
+    await writeSources({ 'pages/index.vue': `<template><view @tap.self="hit" /></template>
+<script setup>
+import { ref } from 'vue'
+${declaration}
+function hit() {}
+</script>` })
+    const result = build()
+    expect(result.status).toBe(1)
+    expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:4:.*__fmpSelfInstance.*保留/)
+  }
+)
 
 it.each(['provide("amount", 1)', ''])('reports writing an injected non-live ref value: %s', async provider => {
   await writeSources({

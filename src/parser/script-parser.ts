@@ -158,6 +158,13 @@ export class ScriptParser {
         }
       }
       traverseAST(ast, {
+        Program(path) {
+          const binding = path.scope.getOwnBinding('__fmpSelfInstance')
+          if (binding) {
+            throw new NativeFunctionCodegenError(binding.identifier.loc?.start.line,
+              '__fmpSelfInstance 是 .self 的保留字段；请重命名此绑定', filename)
+          }
+        },
         AwaitExpression: rejectTopLevelAwait,
         ForOfStatement(path) { if (path.node.await) rejectTopLevelAwait(path) }
       })
