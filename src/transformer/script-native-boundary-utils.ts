@@ -3,6 +3,7 @@
  */
 
 import type { MacroCall, VariableInfo } from '@/parser/script-parser.js'
+import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import * as t from '@babel/types'
 import { getStaticPropertyKey } from '@/parser/script-static-value.js'
 import { nativeExposedModelCalls } from '@/parser/script-native-expose.js'
@@ -15,7 +16,6 @@ import {
   createDefineSlotsDegradeRecord,
   createProvideInjectDegradeRecord,
   createUseIdNativeRecord,
-  createWatcherDegradeRecord,
   generateUseIdComponentInitCode,
   getUseIdEntries,
   logger
@@ -66,13 +66,10 @@ export function applyDefineOptionsMacro(macroCall: MacroCall, context: Transform
   }
 }
 
-/**
- * 将 watch/watchEffect/onWatcherCleanup 标记为原生小程序目标降级记录。
- */
 export function applyWatcherMacro(macroCall: MacroCall, context: TransformContext): void {
-  const previousApis = Array.isArray(context.watcherEffects?.apis) ? context.watcherEffects.apis : []
-  context.watcherEffects = createWatcherDegradeRecord(macroCall.name, previousApis)
-  recordMacroWarning(context, macroCall, 'watch/watchEffect 降级')
+  const line = Number.parseInt(macroCall.location, 10)
+  throw new NativeFunctionCodegenError(Number.isFinite(line) ? line : undefined,
+    `${macroCall.name} 无法等价映射到原生微信小程序；请使用可静态分析的顶层监听器`, context.filename)
 }
 
 /**

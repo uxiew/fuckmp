@@ -25,7 +25,7 @@ import { lowerSetupModuleImports, type SetupModuleImports, type SkipSetupModuleI
 import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
 import { extractNativeProvideInject, hoistInlineProvides, unsupportedInlineProvide, type NativeInjectSpec, type NativeProvideSpec } from './script-provide-inject-utils.js'
 import { extractNativeWatchers, type NativeWatcherSpec } from './script-watcher-utils.js'
-import { omitInjectedWatchSources, omitNestedWatchers } from './script-watcher-utils.js'
+import { validateWatcherCalls } from './script-watcher-utils.js'
 import {
   createExportInfo,
   createFunctionInfo,
@@ -169,10 +169,9 @@ export class ScriptParser {
       const attrs = lowerStaticUseAttrs(ast, filename, isPage)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
         ...lowerCompositionApiHelpers(ast, shallowRefs, filename, attrs.supported)]
-      compositionWarnings.push(...omitNestedWatchers(ast))
+      validateWatcherCalls(ast, filename)
       const writableSetup = new Set<string>()
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup, this.validateEmitPayloads))
-      compositionWarnings.push(...omitInjectedWatchSources(ast))
       const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
       const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings, isPage, inlineProvides)
       const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)

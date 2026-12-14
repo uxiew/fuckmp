@@ -38,10 +38,6 @@ export function mergeScriptTransformContext(
     target.defineSlots = scriptContext.defineSlots
   }
 
-  if (scriptContext.watcherEffects) {
-    target.watcherEffects = scriptContext.watcherEffects
-  }
-
   if (scriptContext.nativeWatcherEntries) {
     target.nativeWatcherEntries = scriptContext.nativeWatcherEntries
   }

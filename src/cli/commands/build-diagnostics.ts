@@ -73,7 +73,7 @@ function hasNativeBoundaryError(text: string): boolean {
   return [
     /明确降级/,
     /defineExpose|defineOptions|defineSlots/,
-    /watch\/watchEffect|watchEffect|onWatcherCleanup/,
+    /\b(?:watch|watchEffect|watchPostEffect|watchSyncEffect|onWatcherCleanup)\b/,
     /provide\/inject|provide\(|inject\(/,
     /useTemplateRef/,
     /transition|keep-alive/i,

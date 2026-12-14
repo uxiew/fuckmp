@@ -43,7 +43,6 @@ export function createScriptTransformContext(filename: string, isPage: boolean):
     expose: {},
     defineOptions: {},
     defineSlots: {},
-    watcherEffects: {},
     templateRefs: {},
     useIds: {},
     provideInject: {},

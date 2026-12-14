@@ -189,7 +189,7 @@ describe('build command', () => {
     await expectCompileErrorsToExit([
       {
         file: 'src/pages/profile.vue',
-        message: 'watch/watchEffect 降级: watch 无法等价映射到原生微信小程序'
+        message: 'watch 无法等价映射到原生微信小程序'
       }
     ])
 

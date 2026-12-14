@@ -15,7 +15,7 @@ import { logger } from '@/utils/logger'
 import {
   generateDefineExposeDegradeComment, generateDefineOptionsDegradeComment, generateDefineSlotsDegradeComment,
   generateProvideInjectDegradeComment, generateUnsupportedTemplateDegradeComment, generateUseIdCounterDeclaration,
-  generateUseIdNativeComment, generateUseTemplateRefDegradeComment, generateWatcherDegradeComment
+  generateUseIdNativeComment, generateUseTemplateRefDegradeComment
 } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '@/transformer/index.js'
@@ -39,7 +39,6 @@ function generateNativeComments(context: TransformContext | undefined, target: s
   return generateDefineExposeDegradeComment(context.expose, target)
     + generateDefineOptionsDegradeComment(context.defineOptions ?? {}, target)
     + generateDefineSlotsDegradeComment(context.defineSlots ?? {}, target)
-    + generateWatcherDegradeComment(context.watcherEffects ?? {}, target)
     + generateUseTemplateRefDegradeComment(context.templateRefs ?? {}, target)
     + generateUseIdNativeComment(context.useIds ?? {}, target)
     + generateProvideInjectDegradeComment(context.provideInject ?? {}, target)

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { parse } from 'node-html-parser'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createWeChatInstance, dispatchWeChatEvent, loadWeChatRegistration, runWeChatLifecycle } from '../helpers/native-wechat.js'
+import { createWeChatInstance, dispatchWeChatEvent, flushWeChatWatchers, loadWeChatRegistration, runWeChatLifecycle, setWeChatProperties } from '../helpers/native-wechat.js'
 
 const cli = resolve('dist/cli/index.js')
 let root: string
@@ -454,6 +454,112 @@ function hit() { count.value++ }
   expect(instance.data.count).toBe(0)
   instance[panelNode.getAttribute('bind:tap')!]({ currentTarget, target: currentTarget })
   expect(instance.data.count).toBe(1)
+})
+
+it('isolates nested slot .self instances and rejects retargeted plain slot taps', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Box><Box /><button id="plain">slot</button></Box></template>
+<script setup>import Box from '../components/Box.vue'</script>`,
+    'components/Box.vue': `<template><view @tap.self="hit"><slot /></view></template>
+<script setup>
+import { ref } from 'vue'
+const count = ref(0)
+function hit() { count.value++ }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const panel = await loadWeChatRegistration(output, 'components/Box', 'Component')
+  const node = parse(panel.wxml).querySelector('view')!
+  const slot = parse(panel.wxml).querySelector('slot')!
+  const outer = createWeChatInstance(panel.options)
+  const inner = createWeChatInstance(panel.options)
+  const eventTarget = (instance: typeof outer) => ({
+    dataset: { fmpSelf: node.getAttribute('data-fmp-self')!.replace('{{__fmpSelfInstance}}', instance.viewData.__fmpSelfInstance as string) }
+  })
+  runWeChatLifecycle(outer, 'attached')
+  runWeChatLifecycle(inner, 'attached')
+  const outerTarget = eventTarget(outer)
+  const innerTarget = eventTarget(inner)
+  expect(outerTarget.dataset.fmpSelf).not.toBe(innerTarget.dataset.fmpSelf)
+  expect(node.getAttribute('mark:fmpSelf')).toBe(node.getAttribute('data-fmp-self'))
+  const handler = node.getAttribute('bind:tap')!
+  inner[handler]({ currentTarget: innerTarget, target: innerTarget, mark: innerTarget.dataset })
+  outer[handler]({ currentTarget: outerTarget, target: innerTarget, mark: innerTarget.dataset })
+  outer[handler]({ currentTarget: outerTarget, target: outerTarget, mark: innerTarget.dataset })
+  expect([outer.data.count, inner.data.count]).toEqual([0, 1])
+  outer[handler]({ currentTarget: outerTarget, target: outerTarget, mark: outerTarget.dataset })
+  expect(slot.getAttribute('mark:fmpSelf')).toBe('slot')
+  outer[handler]({ currentTarget: outerTarget, target: outerTarget, mark: { fmpSelf: slot.getAttribute('mark:fmpSelf') } })
+  expect([outer.data.count, inner.data.count]).toEqual([1, 1])
+})
+
+it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
+  await writeSources({
+    'pages/index.vue': `<template><Card v-model="value" /><button id="parent" @tap="inc" /></template>
+<script setup>
+import Card from '../components/Card.vue'
+import { ref } from 'vue'
+const value = ref(10)
+function inc() { value.value++ }
+</script>`,
+    'components/Card.vue': `<template><view>{{ last }}<button id="child" @tap="inc" /></view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const model = defineModel()
+const calls = ref(0)
+const last = ref('')
+function cb(next, prev) {
+  calls.value++
+  last.value = String(prev) + '→' + String(next)
+}
+watch(model, cb, { immediate: true, flush: '${flush}' })
+function inc() { model.value++ }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const card = await loadWeChatRegistration(output, 'components/Card', 'Component')
+  const parent = createWeChatInstance(page.options)
+  const child = createWeChatInstance(card.options, { modelValue: 10 })
+  const modelListener = parse(page.wxml).querySelector('card')!.getAttribute('bind:update:modelValue')!
+  child.triggerEvent.mockImplementation((_event, detail) => parent[modelListener]({ detail }))
+  runWeChatLifecycle(parent, 'onLoad')
+  runWeChatLifecycle(child, 'attached')
+  expect(child.data.last).toBe('undefined→10')
+  dispatchWeChatEvent(parent, page.wxml, '#parent', 'tap')
+  expect(parent.data.value).toBe(11)
+  setWeChatProperties(child, { modelValue: parent.data.value })
+  expect(child.data.calls).toBe(flush === 'sync' ? 2 : 1)
+  await flushWeChatWatchers()
+  expect(child.data.last).toBe('10→11')
+  dispatchWeChatEvent(child, card.wxml, '#child', 'tap')
+  expect(child.triggerEvent).toHaveBeenCalledWith('update:modelValue', 12)
+  expect([parent.data.value, child.data.modelValue]).toEqual([12, 12])
+  setWeChatProperties(child, { modelValue: 12 })
+  await flushWeChatWatchers()
+  expect(child.data.last).toBe('11→12')
+  expect(child.data.calls).toBe(3)
+})
+
+it.each([
+  ['watch(() => 1, () => {}, dynamicOptions)', '无法等价映射'],
+  ['function nested() { watch(() => 1, () => {}) }', '只支持在 setup 顶层'],
+  ["const value = inject('key'); watch(value, () => {})", '无法映射直接注入监听源'],
+  ['watchEffect(() => window.sideEffect())', '无法等价映射'],
+  ['onWatcherCleanup(() => {})', '无法等价映射']
+])('rejects unsupported watcher at the source line: %s', async (code, detail) => {
+  await writeSources({ 'pages/index.vue': `<template><view /></template>
+<script setup>
+import { watch, watchEffect, inject, onWatcherCleanup } from 'vue'
+${code}
+</script>` })
+  const result = build()
+  expect(result.status).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(new RegExp('pages/index\\.vue:4:.*' + detail))
 })
 
 it.each(['data-fmp-self', ':data-fmp-self'])('rejects the reserved .self marker attribute %s', async attribute => {

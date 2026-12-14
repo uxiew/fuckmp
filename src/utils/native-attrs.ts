@@ -1,6 +1,6 @@
 export const ATTR_CLASS = 'fmp-attrs-class'
 export const ATTR_STYLE = 'fmpAttrsStyle'
-export const nonFallthroughAttr = /^(?:wx:|fmp-|data-v-|data-arg\d+$|data-fmp-(?:args|model-i\d+)$|slot$|key$|is$)/
+export const nonFallthroughAttr = /^(?:wx:|fmp-|data-v-|data-arg\d+$|data-fmp-(?:args|self|model-i\d+)$|mark:fmpSelf$|slot$|key$|is$)/
 
 export function nativeAttrProperty(name: string): string {
   return name === 'style' ? ATTR_STYLE : 'fmpAttrX' + encodeNativeAttrName(name)

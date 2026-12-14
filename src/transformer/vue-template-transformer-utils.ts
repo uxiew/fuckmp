@@ -363,7 +363,7 @@ export function transformVueTemplateElementProps(
       }
     }
   })
-  if (uiEvents) attrs.push(...uiEvents.render(result, context))
+  if (uiEvents) attrs.push(...uiEvents.render(result, context, loops))
 
   if (uiAttrs?.className) staticClass = [uiAttrs.className, staticClass].filter(Boolean).join(' ')
   if (uiAttrs?.dynamicClass) {

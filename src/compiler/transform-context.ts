@@ -21,7 +21,6 @@ export function createInitialTransformContext(
     expose: {},
     defineOptions: {},
     defineSlots: {},
-    watcherEffects: {},
     templateRefs: {},
     useIds: {},
     provideInject: {},
