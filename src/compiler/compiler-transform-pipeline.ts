@@ -200,7 +200,7 @@ export async function parseAndTransformSfcSections(
       context.readonlyProvideKeys = new Map(scriptParseResult.nativeProvides.map(spec => [spec.packetKey, spec.readonlyRef]))
     }
     const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
-    const expose = scriptParseResult.macros.get('defineExpose')?.[0]
+    const expose = context.expose?.native && scriptParseResult.macros.get('defineExpose')?.[0]
     if (expose) validateEmittedExpose(context, start + Number.parseInt(expose.location, 10) - 1)
     for (const spec of scriptParseResult.nativeInjects ?? []) {
       for (const line of spec.valueWrites ?? []) {

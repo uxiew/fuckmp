@@ -395,8 +395,7 @@ export class Vue3MiniprogramCompiler {
         const imported = binding.type === 'ImportDefaultSpecifier' ? 'default'
           : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
         const resolved = this.resolveSfcImport(source, imported, importer, outputSource !== context.filename)
-        const loader = nativeAsyncLoaders.get(statement)
-        const importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (loader ?? statement.loc?.start.line ?? 1) - 1
+        const loader = nativeAsyncLoaders.get(statement), importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (loader ?? statement.loc?.start.line ?? 1) - 1
         const crossPackage = loader !== undefined && await registerAsyncComponent(context, this.configManager.getOptions().input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents)
         if (!resolved) continue
         const { target, isPackage } = resolved
