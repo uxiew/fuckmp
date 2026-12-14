@@ -765,6 +765,82 @@ provide('amount', ${source})
 })
 
 it.each([
+  ["const st = ref(props.x); provide('v', st)", 'v.value', 1, 1],
+  ["provide('v', ref(props.x))", 'v.value', 1, 1],
+  ["const st = reactive({ n: props.x }); provide('v', st)", 'v.n', 1, 1],
+  ["const st = ref(props.x); watch(() => props.x, n => { st.value = n }); provide('v', st)", 'v.value', 1, 2],
+  ["const get = () => props.x; provide('v', get)", 'v()', 1, 2],
+  ["const up = () => emit('up', props.x); provide('v', up)", 'v()', undefined, undefined],
+  ["const c = computed(() => props.x); provide('v', { c, f: () => props.x })", 'v.c.value + v.f()', 2, 4],
+  ["const { x } = toRefs(props); provide('v', x)", 'v.value', 1, 2],
+  ["const c = computed({ get: () => n.value + props.x, set(value) { n.value = value } }); provide('v', c)", 'v.value', 1, 2, 9],
+  ["provide('v', computed({ get: () => props.x, set(value) { n.value = value } }))", 'v.value', 1, 2, 2]
+] as const)('preserves existing injection semantics when providers read props: %s', async (statement, read, initial, updated, afterWrite) => {
+  await writeSources({
+    'pages/index.vue': `<template><Provider :x="1" /></template>
+<script setup>import Provider from '../components/Provider.vue'</script>`,
+    'components/Provider.vue': `<template><Consumer /></template>
+<script setup>
+import { provide, ref, reactive, computed, toRefs, watch } from 'vue'
+import Consumer from './Consumer.vue'
+const props = defineProps({ x: Number })
+const emit = defineEmits(['up'])
+const n = ref(0)
+${statement}
+</script>`,
+    'components/Consumer.vue': `<template><view /></template>
+<script setup>
+import { inject } from 'vue'
+const v = inject('v')
+function read() { return ${read} }
+${afterWrite === undefined ? '' : 'function write() { v.value = 7 }'}
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const runtime = new Map<string, { exports: unknown }>()
+  const provider = await loadWeChatRegistration(output, 'components/Provider', 'Component', runtime)
+  const consumer = await loadWeChatRegistration(output, 'components/Consumer', 'Component', runtime)
+  const parent = createWeChatInstance(provider.options, { x: 1 })
+  runWeChatLifecycle(parent, 'attached')
+  const entry = /\['([^']+)',\s*(fmpProvide_\w+),\s*('o'|true)\]/.exec(provider.wxml)
+  expect(entry, provider.wxml).not.toBeNull()
+  const [, key, dataKey, mark] = entry!
+  const child = createWeChatInstance(consumer.options, { fmpInject: { [key!]: parent.data[dataKey!], fmpFunctions: { [key!]: mark === 'true' ? true : 'o' } } })
+  runWeChatLifecycle(child, 'attached')
+  expect(child.read()).toBe(initial)
+  setWeChatProperties(parent, { x: 2 })
+  await flushWeChatWatchers()
+  expect(child.read()).toBe(updated)
+  if (statement.startsWith('const up')) expect(parent.triggerEvent.mock.calls.map(event => event[0])).toEqual(['up', 'up'])
+  if (afterWrite !== undefined) {
+    child.write()
+    expect(parent.data.n).toBe(7)
+    expect(child.read()).toBe(afterWrite)
+  }
+})
+
+it.each(['pages/index.vue', 'screens/custom.vue', 'app.vue'].flatMap(file =>
+  ['props.id', "toRef(props, 'id')", 'computed(() => props.id)'].map(value => [file, value] as const)
+))('rejects component props provide in %s at the provide line: %s', async (file, value) => {
+  const page = file === 'app.vue' ? 'pages/index.vue' : file
+  await writeSources({
+    'app.json': JSON.stringify({ pages: [page.replace(/\.vue$/, '')] }),
+    [page]: '<template><view /></template>',
+    [file]: `<template><view /></template>
+<script setup>
+import { provide, toRef, computed } from 'vue'
+const props = defineProps({ id: String })
+provide('v', ${value})
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toContain(`${file}:5: 无法生成内联 provide：页面和 app.vue 没有原生组件 props`)
+})
+
+it.each([
   ["provide('amount', props[key])", 'props 提供值必须使用静态属性'],
   ["function nested() { provide('amount', props.a) }", 'props 提供值须在 setup 顶层注册']
 ])('rejects unsupported prop provides at their source line: %s', async (statement, message) => {

@@ -134,7 +134,8 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 静态字符串或本地 `const KEY = Symbol(...)`（可通过相对路径导入）作为键时，`provide` / `inject` 映射为 WXML 的 `fmp-inject` 对象属性和原生 `Component.properties` / `observers`：
 
 - 支持响应式值、静态字面量、setup 函数，以及由这些成员组成的对象字面量（如 `provide('n-checkbox-group', { value, disabled, toggle })`）；对象中的 ref / computed / `defineModel` 成员以只读 ref 形式注入，函数成员绑定到提供方实例。函数不会写入视图数据，而是由随实例释放的令牌在脚本层解析。
-- `provide('k', props.x)` 在原生目标上随 prop 更新，注入方直接读取值；`toRef(props, 'x')` 和 `computed(() => props.x)` 则提供实时只读 ref。对可静态确定的只读提供值写入会在注入方写入行报错；动态 prop 来源无法映射时在 provide 行报错。
+- 组件顶层的 `provide('k', props.x)`（含字符串字面量属性名和直接别名）提供实时只读值，与 Vue 中传入当时的值不同；`toRef(props, 'x')` 和读取 props 的只读 `computed` getter 提供实时只读 ref。直接使用动态属性名（如 `props[key]`）或在页面、`app.vue` 中使用上述映射都会在 provide 行报错。对可静态确定的只读注入值写入会在注入方写入行报错。
+- `ref(props.x)`、`reactive({ n: props.x })`、可写 computed、函数等仍按各自原有的 provide 规则处理，不会因引用 props 而自动变为实时只读值。页面路由参数可在 `onLoad` 中写入预先声明并提供的 ref。
 - 插槽内容（调用方模板放进 group 默认插槽的 item，含 `v-for`）通过微信原生 `relations` 取得最近的提供方：每个注入键对应一对 Behavior，提供方组件声明 `descendant`、注入方组件声明 `ancestor` 关系；`linked` / `unlinked` 时注入方重新计算，提供方数据或 properties 变化（`observers['**']`）时通知已链接的注入方，`detached` 时解除订阅。最近的 relation 优先于 `fmp-inject` 注入包，因此嵌套 group 的遮蔽与 Vue 一致。relations 不跨越组件自身的 shadow tree 根，组件自己模板中的子组件仍走注入包。没有提供方时返回声明的默认值（页面也适用）；第三个参数为 `true` 的函数默认值仅在需要时调用一次，其他函数默认值直接返回。
 - 只有自身注入或需要向后代透传的组件才接收注入包；同键值以最近的提供方为准。原生注入包携带键列表，WXS 按下标遍历该列表，不使用 `for…in`。插槽内容同样接收调用方作用域的注入包，再由 relations 覆盖为更近的提供方。
 - `fmpInject`（WXML: `fmp-inject`）是编译器保留属性，不能声明为用户 prop。

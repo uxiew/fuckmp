@@ -1,7 +1,7 @@
 import { relative } from 'node:path'
 import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
-import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
+import { generateCode, isAppComponent, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { loweredReadonlySources, type CompositionApiWarning } from './script-composition-api-utils.js'
@@ -61,7 +61,7 @@ export function buildNativeInjectRead(spec: NativeInjectSpec): string {
 
 const inlineReactiveApis = new Set(['ref', 'shallowRef', 'reactive', 'shallowReactive', 'computed', 'customRef'])
 
-export function hoistInlineProvides(ast: t.File, filename: string, propInputs = new Map<string, 'value' | 'ref'>()): Map<string, number> {
+export function hoistInlineProvides(ast: t.File, filename: string, isPage: boolean, propInputs: Map<string, 'value' | 'ref'>): Map<string, number> {
   const bindings = new Map<string, number>()
   traverseAST(ast, {
     CallExpression(path) {
@@ -71,23 +71,26 @@ export function hoistInlineProvides(ast: t.File, filename: string, propInputs = 
       const value = unwrapSetupLiteral(call.arguments[1])
       const line = call.loc?.start.line ?? 1
       const scope = path.scope
+      const binding = t.isIdentifier(value) ? scope.getBinding(value.name) : undefined
+      const source = binding?.constant && binding.path.isVariableDeclarator() && t.isIdentifier(binding.path.node.id)
+        ? unwrapSetupLiteral(binding.path.node.init) : value
+      const propGetter = readPropProvide(source, scope)
+      const dynamicProp = t.isMemberExpression(source) && isPropsObject(source.object, scope) && !propGetter
       if (!stmt.isExpressionStatement() || !stmt.parentPath.isProgram()) {
-        if (usesProps(value, scope)) throw unsupportedInlineProvide(filename, line, 'props 提供值须在 setup 顶层注册')
+        if (propGetter || dynamicProp) throw unsupportedInlineProvide(filename, line, 'props 提供值须在 setup 顶层注册')
         return
       }
+      if (propGetter && (isPage || isAppComponent(filename))) {
+        throw unsupportedInlineProvide(filename, line, '页面和 app.vue 没有原生组件 props；请在组件中提供，或从 onLoad 路由参数初始化 ref 后提供该 ref')
+      }
+      if (dynamicProp) throw unsupportedInlineProvide(filename, line, 'props 提供值必须使用静态属性名')
       if (t.isIdentifier(value)) {
-        const binding = scope.getBinding(value.name)
-        const initializer = binding?.constant && binding.path.isVariableDeclarator()
-          ? unwrapSetupLiteral(binding.path.node.init) : undefined
-        const propGetter = readPropProvide(initializer, scope)
         if (propGetter) {
           if (propGetter.kind === 'value') {
             call.arguments[1] = hoistProp(propGetter)
             return
           }
           propInputs.set(value.name, 'ref')
-        } else if (usesProps(initializer, scope) || isPropsObject(value, scope)) {
-          throw unsupportedInlineProvide(filename, line, 'props 提供值必须使用静态属性、toRef(props, "key") 或只读 computed getter')
         }
         call.arguments[1] = value
         return
@@ -115,13 +118,9 @@ export function hoistInlineProvides(ast: t.File, filename: string, propInputs = 
         propInputs.set(id.name, input.kind)
         return id
       }
-      const propGetter = readPropProvide(value, scope)
       if (propGetter) {
         call.arguments[1] = hoistProp(propGetter)
         return
-      }
-      if (usesProps(value, scope)) {
-        throw unsupportedInlineProvide(filename, line, 'props 提供值必须使用静态属性、toRef(props, "key") 或只读 computed getter')
       }
       if (t.isCallExpression(value)) {
         const api = getVueCallName(value, scope)

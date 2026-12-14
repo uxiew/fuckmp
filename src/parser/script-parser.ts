@@ -166,7 +166,7 @@ export class ScriptParser {
       const wxsDeclarations = extractWxsImports(ast, filename)
       const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot, trackSetupDependency)
       const propInputs = new Map<string, 'value' | 'ref'>()
-      const inlineProvides = hoistInlineProvides(ast, filename, propInputs)
+      const inlineProvides = hoistInlineProvides(ast, filename, isPage, propInputs)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename, isPage)
