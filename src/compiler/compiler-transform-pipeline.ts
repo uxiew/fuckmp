@@ -17,6 +17,7 @@ import {
 import type { ScriptParser, ScriptParseResult, TemplateParser } from '@/parser/index.js'
 import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
+import { validateEmittedExpose } from '@/parser/script-native-expose.js'
 import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
 import { collectUiBindings } from '@/transformer/ui/registry.js'
@@ -199,6 +200,16 @@ export async function parseAndTransformSfcSections(
       context.readonlyProvideKeys = new Map(scriptParseResult.nativeProvides.map(spec => [spec.packetKey, spec.readonlyRef]))
     }
     const start = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
+    const expose = scriptParseResult.macros.get('defineExpose')?.[0]
+    if (expose) validateEmittedExpose(context, start + Number.parseInt(expose.location, 10) - 1)
+    for (const spec of scriptParseResult.nativeInjects ?? []) {
+      for (const line of spec.valueWrites ?? []) {
+        if (spec.fallbackOnly) (context.scriptWarnings ??= []).push({
+          line, message: `注入键 ${JSON.stringify(spec.key)} 没有实时提供方；.value 写入无效`
+        })
+        else (context.injectedValueWrites ??= []).push({ key: spec.key, packetKey: spec.packetKey, line: start + line - 1 })
+      }
+    }
     const writes = scriptParseResult.nativeInjects?.flatMap(spec => (spec.fallbackOnly ? [] : spec.writes ?? []).map(write => ({
       ...write, line: start + write.line - 1, packetKey: spec.packetKey, variable: spec.variable
     })))

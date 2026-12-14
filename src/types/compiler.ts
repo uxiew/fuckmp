@@ -186,11 +186,13 @@ export interface TransformContext {
   provideInject?: Record<string, unknown>
   readonlyProvideKeys?: ReadonlyMap<string, 'r' | 's' | undefined>
   injectedMemberWrites?: Array<{ packetKey: string; variable: string; line: number; depth: number }>
+  injectedValueWrites?: Array<{ key: string; packetKey: string; line: number }>
   /** 静态父子组件范围映射的 provide 声明 */
   providedValues?: Record<string, {
     key: string
     packetKey: string
     valueKind: 'reactive' | 'static' | 'function' | 'object'
+    nonRef?: true
     readonlyRef?: 'r' | 's'
     packetExpression?: string
     expression: string

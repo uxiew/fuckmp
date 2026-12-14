@@ -9,6 +9,7 @@ import { extractArgumentValue, generateCodeString } from './script-codegen-utils
 import { readStaticScriptValue } from './script-static-value.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { readNativeComputed } from './script-native-computed.js'
+import { nativeExposeArguments } from './script-native-expose.js'
 import { loweredComposableApis } from './script-binding-utils.js'
 import { ComposableCodegenError, loweredLifecycleHooks, loweredSharedState } from './script-composable-utils.js'
 import {
@@ -79,6 +80,7 @@ export function createVueMacroCall(
     return undefined
   }
 
+  const exposeArgument = nativeExposeArguments.get(node)
   return {
     name: calleeName,
     arguments: node.arguments.map(arg => {
@@ -93,7 +95,8 @@ export function createVueMacroCall(
     }),
     location: node.loc ? `${node.loc.start.line}:${node.loc.start.column}` : 'unknown',
     typeParameters: node.typeParameters,
-    ...((calleeName === 'defineProps' || calleeName === 'defineExpose') && node.arguments[0] && { runtimeArgument: node.arguments[0] }),
+    ...(calleeName === 'defineProps' && node.arguments[0] && { runtimeArgument: node.arguments[0] }),
+    ...(calleeName === 'defineExpose' && exposeArgument && { runtimeArgument: exposeArgument }),
     ...(calleeName === 'withDefaults' && { propDefaults: extractWithDefaultsInfo(node, { variables }).defaults })
   }
 }

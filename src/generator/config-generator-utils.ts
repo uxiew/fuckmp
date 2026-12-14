@@ -123,7 +123,7 @@ export function buildSubpackages(
   return [...packages.values()]
 }
 
-function findSubpackageRoot(route: string, packages: readonly { root: string }[]): string | undefined {
+export function findSubpackageRoot(route: string, packages: readonly { root: string }[]): string | undefined {
   return packages.reduce<string | undefined>((root, pkg) =>
     route.startsWith(pkg.root + '/') && pkg.root.length > (root?.length ?? 0) ? pkg.root : root, undefined)
 }

@@ -16,6 +16,7 @@ export interface NativeProvideSpec {
   expression: string
   readonlyRef?: 'r' | 's'
   readonlyReactive?: true
+  nonRef?: true
   diagnosticOnly?: true
   staticValue?: unknown
   members?: NativeProvideMember[]
@@ -30,12 +31,13 @@ export interface NativeInjectSpec {
   defaultValue?: SetupStaticValue
   defaultGetter?: string
   writes?: Array<{ line: number; depth: number }>
+  valueWrites?: number[]
 }
 
 export const NATIVE_INJECT_ATTRIBUTE = 'fmp-inject'
 export const NATIVE_INJECT_PROPERTY = 'fmpInject'
 
-function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false, forWrite = false): t.CallExpression {
+function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess = false, writeSite?: string): t.CallExpression {
   return t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('readInject')), [
     t.thisExpression(),
     spec.isPage || spec.fallbackOnly ? t.nullLiteral() : t.memberExpression(
@@ -46,8 +48,8 @@ function nativeInjectRead(spec: NativeInjectSpec, forData = false, valueAccess =
     t.stringLiteral(spec.variable),
     spec.defaultValue === undefined ? t.unaryExpression('void', t.numericLiteral(0)) : t.valueToNode(spec.defaultValue),
     t.booleanLiteral(forData),
-    ...(valueAccess || forWrite ? [t.booleanLiteral(valueAccess)] : []),
-    ...(forWrite ? [t.booleanLiteral(true)] : [])
+    ...(valueAccess || writeSite ? [t.booleanLiteral(valueAccess)] : []),
+    ...(writeSite ? [t.booleanLiteral(true), t.stringLiteral(writeSite)] : [])
   ])
 }
 
@@ -200,7 +202,8 @@ export function extractNativeProvideInject(
               message: '无法静态解析只读提供值，已省略；请用 readonly 包装具名 reactive 或 ref，或用 computed(() => state.field) 提供所需字段'
             })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
-            nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name })
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name,
+              ...(!refNames.has(value.name) && { nonRef: true }) })
           } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
           } else if (t.isObjectExpression(value)) {
@@ -265,7 +268,9 @@ export function extractNativeProvideInject(
               const binding = path.scope.getBinding(target.object.name)
               const spec = binding && injectBindings.get(binding)
               if (spec && binding) {
-                target.object = nativeInjectRead(spec, false, false, true)
+                const line = path.node.loc?.start.line
+                if (line !== undefined && !isGuardedInjectWrite(path, binding)) (spec.valueWrites ??= []).push(line)
+                target.object = nativeInjectRead(spec, false, false, `${filename}: 注入键 ${JSON.stringify(spec.key)}`)
                 return
               }
             }

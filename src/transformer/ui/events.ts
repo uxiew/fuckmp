@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { resolve } from 'node:path'
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '../template-transformer.js'
 
@@ -45,7 +47,8 @@ export function collectInlineUiEvents() {
       count + listeners.filter(listener => listener.dataset.length).length, 0)
     let datasetIndex = 0
     const hasSelf = [...groups.values()].some(group => group.listeners.some(listener => listener.modifiers.includes('self')))
-    const marker = hasSelf ? `data-fmp-self="${result.inlineUiEventHandlers?.size ?? 0}"` : undefined
+    const fileHash = hasSelf && createHash('sha256').update(resolve(context.filename)).digest('hex').slice(0, 24)
+    const marker = fileHash ? `data-fmp-self="f_${fileHash}_${result.inlineUiEventHandlers?.size ?? 0}"` : undefined
     const attrs = [...groups.values()].flatMap(({ event, listeners }) => {
       const [first] = listeners
       if (!first) return []

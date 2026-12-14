@@ -112,6 +112,13 @@ export function applyUserConfigToJson({
     }
   }
 
+  if (defaultConfig.componentPlaceholder) {
+    finalConfig = {
+      ...finalConfig,
+      usingComponents: { ...defaultConfig.usingComponents as object, ...finalConfig.usingComponents as object },
+      componentPlaceholder: { ...defaultConfig.componentPlaceholder as object, ...finalConfig.componentPlaceholder as object }
+    }
+  }
   return processComponentPaths(finalConfig, inputPath, pathResolver)
 }
 

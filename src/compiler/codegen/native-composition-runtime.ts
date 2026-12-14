@@ -365,7 +365,7 @@ const __fmpComposition = {
     if (!consumers) return;
     for (const consumer of Array.from(consumers)) refreshInjects(consumer);
   },
-  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess, forWrite) {
+  readInject(instance, packet, key, variable, defaultValue, forData, valueAccess, forWrite, writeSite) {
     let value;
     let provider = consumerLinks.get(instance)?.get(key);
     const mark = packet?.fmpFunctions?.[key];
@@ -411,8 +411,11 @@ const __fmpComposition = {
       value = defaults.get(variable);
     }
     if (forWrite) {
-      return live && __fmpComposition.isRef(value) ? value :
-        __fmpComposition.readonly({ _isRef: true, value: __fmpComposition.unref(value) }, true);
+      if (live && __fmpComposition.isRef(value)) return value;
+      return {
+        get value() { return __fmpComposition.unref(value); },
+        set value(_) { console.warn(writeSite + ': 仅提供方的实时 ref 支持写入 .value；请改用提供方的更新函数'); }
+      };
     }
     if (valueAccess && (providedObjects.has(value) ||
       (!found && value && typeof value === 'object' && !__fmpComposition.isRef(value)))) value = value.value;

@@ -3,6 +3,8 @@ import { traverseAST } from '@/utils/index.js'
 import { getVueImportName } from './script-binding-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 
+export const nativeAsyncLoaders = new WeakMap<t.Statement, number>()
+
 export function lowerNativeAsyncComponents(ast: t.File, filename: string): void {
   const imports = new Map<t.Statement, t.ImportDeclaration>()
   traverseAST(ast, {
@@ -27,7 +29,9 @@ export function lowerNativeAsyncComponents(ast: t.File, filename: string): void 
           '原生 defineAsyncComponent 仅能静态注册本地 Vue 组件；请使用 const Card = defineAsyncComponent(() => import("./Card.vue")) 或静态 import', filename)
       }
       const local = t.identifier(declarator.node.id.name)
-      imports.set(statement.node, t.inherits(t.importDeclaration([t.importDefaultSpecifier(local)], source), statement.node))
+      const lowered = t.inherits(t.importDeclaration([t.importDefaultSpecifier(local)], source), statement.node)
+      nativeAsyncLoaders.set(lowered, path.node.loc?.start.line ?? 1)
+      imports.set(statement.node, lowered)
     }
   })
   if (!imports.size) return

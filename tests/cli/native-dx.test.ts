@@ -110,6 +110,50 @@ const Card = Vue.defineAsyncComponent({ loader: () => import('./Card.vue'), dela
   expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:4:.*原生 defineAsyncComponent 仅能静态注册/)
 })
 
+it.each([false, true])('generates native async component placeholders from main and sibling packages (declared: %s)', async declared => {
+  const page = (source: string) => `<template><AsyncCard /></template>
+<script setup>
+import { defineAsyncComponent } from 'vue'
+const AsyncCard = defineAsyncComponent(() => import('${source}'))
+</script>`
+  const packages = { subpackages: [{ root: 'sub', pages: ['pages/index'] }, { root: 'other', pages: ['pages/index'] }] }
+  await writeSources({
+    ...(declared && { 'app.json': JSON.stringify(packages) }),
+    'pages/index.vue': page('../other/components/Card.vue'),
+    'sub/pages/index.vue': page('../../other/components/Card.vue'),
+    'other/pages/index.vue': page('../components/Card.vue'),
+    'other/components/Card.vue': '<template><view>Async card</view></template>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  for (const [file, target] of [['pages/index', '../other/components/Card'],
+    ['sub/pages/index', '../../other/components/Card']]) {
+    const json = JSON.parse(await readFile(join(output, file + '.json'), 'utf8'))
+    expect(json.usingComponents['async-card']).toBe(target)
+    expect(json.componentPlaceholder).toEqual({ 'async-card': 'view' })
+  }
+  expect(JSON.parse(await readFile(join(output, 'other/pages/index.json'), 'utf8')).componentPlaceholder).toBeUndefined()
+  expect(JSON.parse(await readFile(join(output, 'other/components/Card.json'), 'utf8')).component).toBe(true)
+})
+
+it.each(['independent', 'missing'])('rejects an unmappable %s async component at the loader source line', async mode => {
+  await writeSources({
+    'app.json': JSON.stringify({ subpackages: [{ root: 'other', independent: true, pages: ['pages/index'] }] }),
+    'pages/index.vue': `<template><Card /></template>
+<script setup>
+import { defineAsyncComponent } from 'vue'
+const Card =
+  defineAsyncComponent(() => import('../other/components/Card.vue'))
+</script>`,
+    'other/pages/index.vue': '<template><view /></template>',
+    ...(mode === 'independent' && { 'other/components/Card.vue': '<template><view /></template>' })
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:5:.*defineAsyncComponent 无法注册/)
+})
+
 it('reads and writes an exposed ref as a plain value through a parent template ref', async () => {
   await writeSources({
     'pages/index.vue': `<template><Child ref="child" /></template>
@@ -165,6 +209,41 @@ defineExpose(state)
   expect(result.stdout + result.stderr).toMatch(/components\/Child\.vue:4:.*原生 defineExpose 仅支持/)
 })
 
+it.each([
+  ['const props = defineProps({ a: String })', 'props'],
+  ['const { a } = defineProps({ a: String })', 'a'],
+  ['const injected = inject("value", 1)', 'injected']
+])('rejects unavailable exposed bindings: %s', async (declaration, binding) => {
+  await writeSources({
+    'pages/index.vue': '<template><Child /></template><script setup>import Child from "../components/Child.vue"</script>',
+    'components/Child.vue': `<template><view /></template>
+<script setup>
+import { inject, ref } from 'vue'
+${declaration}
+const count = ref(0)
+defineExpose({ ${binding}, count })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(new RegExp(`components/Child\\.vue:6:.*defineExpose.*"${binding}"`))
+})
+
+it('warns and continues for defineExpose in App and declared pages', async () => {
+  await writeSources({
+    'app.json': JSON.stringify({ pages: ['home/index'] }),
+    'app.vue': '<script setup>\nconst value = 1\ndefineExpose({ value })\n</script>',
+    'home/index.vue': '<template><view>{{ value }}</view></template>\n<script setup>\nconst value = 1\ndefineExpose({ value })\n</script>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  expect(result.stdout + result.stderr).toMatch(/app\.vue:3:.*defineExpose 降级/)
+  expect(result.stdout + result.stderr).toMatch(/home\/index\.vue:4:.*defineExpose 降级/)
+  for (const file of ['app', 'home/index']) {
+    expect(await readFile(join(root, 'dist', file + '.js'), 'utf8')).not.toMatch(/wx:\/\/component-export|defineExpose\(/)
+  }
+})
+
 it('runs .self only for direct native events, not taps bubbling from another element', async () => {
   await writeSources({
     'pages/index.vue': `<template><view id="outer" @tap.self="hit">
@@ -193,6 +272,79 @@ function hit() { count.value++ }
   expect(page.data.count).toBe(0)
   handler.call(page, { currentTarget, target: { dataset: { ...currentTarget.dataset } } })
   expect(page.data.count).toBe(1)
+})
+
+it('does not treat a slotted element with .self as the component listener target', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Panel><view id="slot" @tap.self="hit">slot</view></Panel></template>
+<script setup>
+import Panel from '../components/Panel.vue'
+function hit() {}
+</script>`,
+    'components/Panel.vue': `<template><view id="panel" @tap.self="hit"><slot /></view></template>
+<script setup>
+import { ref } from 'vue'
+const count = ref(0)
+function hit() { count.value++ }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const panel = await loadWeChatRegistration(output, 'components/Panel', 'Component')
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
+  const panelNode = parse(panel.wxml).querySelector('#panel')!
+  const slotNode = parse(page.wxml).querySelector('#slot')!
+  const currentTarget = { dataset: { fmpSelf: panelNode.getAttribute('data-fmp-self') } }
+  const target = { dataset: { fmpSelf: slotNode.getAttribute('data-fmp-self') } }
+  expect(currentTarget.dataset.fmpSelf).toBeDefined()
+  expect(target.dataset.fmpSelf).toBeDefined()
+  expect(target.dataset.fmpSelf).not.toBe(currentTarget.dataset.fmpSelf)
+  const instance = createWeChatInstance(panel.options)
+  runWeChatLifecycle(instance, 'attached')
+  instance[panelNode.getAttribute('bind:tap')!]({ currentTarget, target })
+  expect(instance.data.count).toBe(0)
+  instance[panelNode.getAttribute('bind:tap')!]({ currentTarget, target: currentTarget })
+  expect(instance.data.count).toBe(1)
+})
+
+it.each(['data-fmp-self', ':data-fmp-self'])('rejects the reserved .self marker attribute %s', async attribute => {
+  await writeSources({ 'pages/index.vue': `<template>\n  <view ${attribute}="marker" />\n</template>` })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:2:.*data-fmp-self.*保留/)
+})
+
+it.each(['provide("amount", 1)', ''])('reports writing an injected non-live ref value: %s', async provider => {
+  await writeSources({
+    'app.vue': `<script setup>\nimport { provide } from 'vue'\n${provider}\n</script>`,
+    'pages/index.vue': `<template><view>{{ amount }}</view></template>
+<script setup>
+import { inject, ref } from 'vue'
+const amount = inject('amount', ref(1))
+function hit() { amount.value++ }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:5:.*注入键 "amount".*\.value 写入无效/)
+  const output = join(root, 'dist')
+  const runtime = new Map<string, { exports: unknown }>()
+  let appInstance: ReturnType<typeof createWeChatInstance>
+  const app = await loadWeChatRegistration(output, 'app', 'App', runtime, { getApp: () => appInstance })
+  appInstance = createWeChatInstance(app.options)
+  runWeChatLifecycle(appInstance, 'onLaunch')
+  const page = await loadWeChatRegistration(output, 'pages/index', 'Page', runtime)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const instance = createWeChatInstance(page.options)
+    runWeChatLifecycle(instance, 'onLoad')
+    instance.hit()
+    expect(instance.data.amount).toBe(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/pages\/index\.vue: 注入键 "amount".*实时 ref/))
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 it.each(['navigator', 'a'])('fails at the .prevent navigation listener on <%s>', async tag => {

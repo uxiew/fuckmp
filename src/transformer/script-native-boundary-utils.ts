@@ -24,7 +24,7 @@ import { appendLifecycleCode } from './script-transformer-utils.js'
  * 将 defineExpose 标记为原生小程序目标降级记录。
  */
 export function applyDefineExposeMacro(macroCall: MacroCall, context: TransformContext): void {
-  if (t.isObjectExpression(macroCall.runtimeArgument)) {
+  if (!context.isPage && !/(?:^|[/\\])app\.vue$/i.test(context.filename) && t.isObjectExpression(macroCall.runtimeArgument)) {
     context.expose.native = macroCall.runtimeArgument.properties.flatMap(property =>
       t.isObjectProperty(property) && t.isIdentifier(property.value)
         ? [[getStaticPropertyKey(property), property.value.name]] : [])

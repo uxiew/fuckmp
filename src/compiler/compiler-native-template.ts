@@ -24,6 +24,11 @@ export function prepareNativeTemplate(parsed: ParseResult, context: TransformCon
 
   function visit(node: VueTemplateNode, guarded = false): void {
     if (node.type === 1) {
+      const reserved = node.props.find(prop => prop.type === 6 && prop.name.toLowerCase() === 'data-fmp-self' ||
+        prop.type === 7 && prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.isStatic &&
+        prop.arg.content.toLowerCase() === 'data-fmp-self')
+      if (reserved) throw new NativeFunctionCodegenError(reserved.loc.start.line,
+        'data-fmp-self 是 .self 的保留属性，请改用其他 data-* 名称', parsed.filename)
       const tag = node.tag.toLowerCase()
       if (node.tagType === 1 || isCustomComponentTag(node.tag)) {
         const self = node.props.find(prop => prop.type === 7 && prop.name === 'on' &&
