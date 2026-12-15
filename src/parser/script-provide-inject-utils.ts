@@ -1,7 +1,7 @@
 import { relative } from 'node:path'
 import type { Binding, NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
-import { generateCode, isPageComponent, traverseAST } from '@/utils/index.js'
+import { generateCode, isAppComponent, isPageComponent, traverseAST } from '@/utils/index.js'
 import type { NativeProvideMember, SetupStaticValue } from '@/types/compiler.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
 import { loweredReadonlySources, type CompositionApiWarning } from './script-composition-api-utils.js'
@@ -17,6 +17,7 @@ export interface NativeProvideSpec {
   expression: string
   readonlyRef?: 'r' | 's'
   readonlyReactive?: true
+  propInput?: 'value' | 'ref'
   nonRef?: true
   diagnosticOnly?: true
   staticValue?: unknown
@@ -60,24 +61,43 @@ export function buildNativeInjectRead(spec: NativeInjectSpec): string {
 
 const inlineReactiveApis = new Set(['ref', 'shallowRef', 'reactive', 'shallowReactive', 'computed', 'customRef'])
 
-export function hoistInlineProvides(ast: t.File, filename: string): Map<string, number> {
+export function hoistInlineProvides(ast: t.File, filename: string, isPage: boolean, propInputs: Map<string, 'value' | 'ref'>): Map<string, number> {
   const bindings = new Map<string, number>()
   traverseAST(ast, {
     CallExpression(path) {
       const call = path.node
       if (getVueCallName(call, path.scope) !== 'provide') return
       const stmt = path.parentPath
-      if (!stmt.isExpressionStatement() || !stmt.parentPath.isProgram()) return
       const value = unwrapSetupLiteral(call.arguments[1])
+      const line = call.loc?.start.line ?? 1
+      const scope = path.scope
+      const binding = t.isIdentifier(value) ? scope.getBinding(value.name) : undefined
+      const source = binding?.constant && binding.path.isVariableDeclarator() && t.isIdentifier(binding.path.node.id)
+        ? unwrapSetupLiteral(binding.path.node.init) : value
+      const propGetter = readPropProvide(source, scope)
+      const dynamicProp = t.isMemberExpression(source) && isPropsObject(source.object, scope) && !propGetter
+      if (!stmt.isExpressionStatement() || !stmt.parentPath.isProgram()) {
+        if (propGetter || dynamicProp) throw unsupportedInlineProvide(filename, line, 'props 提供值须在 setup 顶层注册')
+        return
+      }
+      if (propGetter && (isPage || isAppComponent(filename))) {
+        throw unsupportedInlineProvide(filename, line, '页面和 app.vue 没有原生组件 props；请在组件中提供，或从 onLoad 路由参数初始化 ref 后提供该 ref')
+      }
+      if (dynamicProp) throw unsupportedInlineProvide(filename, line, 'props 提供值必须使用静态属性名')
       if (t.isIdentifier(value)) {
+        if (propGetter) {
+          if (propGetter.kind === 'value') {
+            call.arguments[1] = hoistProp(propGetter)
+            return
+          }
+          propInputs.set(value.name, 'ref')
+        }
         call.arguments[1] = value
         return
       }
-      const line = call.loc?.start.line ?? 1
       if (!t.isExpression(value) || call.arguments.length !== 2) {
         throw unsupportedInlineProvide(filename, line)
       }
-      const scope = stmt.scope
       function hoist(initializer: t.CallExpression, api: string): t.Identifier {
         const args = initializer.arguments
         if (args.length > (api === 'toRef' ? 2 : 1) || (args.length === 0 && api !== 'ref' && api !== 'shallowRef') ||
@@ -88,6 +108,19 @@ export function hoistInlineProvides(ast: t.File, filename: string): Map<string, 
         ]), call))
         bindings.set(id.name, line)
         return id
+      }
+      function hoistProp(input: { kind: 'value' | 'ref'; expression: t.Expression }): t.Identifier {
+        const expression = input.expression
+        const existing = t.isCallExpression(expression) && getVueCallName(expression, scope) === 'computed'
+        const computed = existing ? expression : t.callExpression(t.identifier('computed'), [t.arrowFunctionExpression([], expression)])
+        if (!existing) loweredComposableApis.set(computed, 'computed')
+        const id = hoist(computed, 'computed')
+        propInputs.set(id.name, input.kind)
+        return id
+      }
+      if (propGetter) {
+        call.arguments[1] = hoistProp(propGetter)
+        return
       }
       if (t.isCallExpression(value)) {
         const api = getVueCallName(value, scope)
@@ -113,6 +146,37 @@ export function hoistInlineProvides(ast: t.File, filename: string): Map<string, 
     }
   })
   return bindings
+}
+
+function isPropsObject(node: t.Node | undefined | null, scope: Scope): boolean {
+  if (!t.isIdentifier(node)) return false
+  const binding = scope.getBinding(node.name)
+  const init = binding?.constant && binding.path.isVariableDeclarator() ? unwrapSetupLiteral(binding.path.node.init) : undefined
+  return t.isCallExpression(init) && ['defineProps', 'withDefaults'].includes(getVueCallName(init, scope) ?? '')
+}
+
+function readPropProvide(node: t.Node | undefined | null, scope: Scope): { kind: 'value' | 'ref'; expression: t.Expression } | undefined {
+  const isProp = (candidate: t.Node | undefined | null): candidate is t.MemberExpression => t.isMemberExpression(candidate) &&
+    isPropsObject(candidate.object, scope) && (candidate.computed ? t.isStringLiteral(candidate.property) : t.isIdentifier(candidate.property))
+  if (isProp(node)) return { kind: 'value', expression: node }
+  if (!t.isCallExpression(node)) return
+  const api = getVueCallName(node, scope)
+  const [source, key] = node.arguments
+  if (api === 'toRef' && node.arguments.length === 2 && t.isIdentifier(source) && isPropsObject(source, scope) && t.isStringLiteral(key)) {
+    return { kind: 'ref', expression: t.memberExpression(t.cloneNode(source), t.cloneNode(key), true) }
+  }
+  if (api === 'computed' && node.arguments.length === 1 &&
+    (t.isArrowFunctionExpression(source) || t.isFunctionExpression(source)) && !source.async && !source.generator &&
+    !source.params.length && usesProps(source, scope)) {
+    return { kind: 'ref', expression: node }
+  }
+  return undefined
+}
+
+function usesProps(node: t.Node | undefined | null, scope: Scope): boolean {
+  let found = false
+  if (node) t.traverseFast(node, child => { if (isPropsObject(child, scope)) found = true })
+  return found
 }
 
 function isStaticReadonlyContainer(source: t.Expression, scope: Scope): boolean {
@@ -142,7 +206,8 @@ export function extractNativeProvideInject(
   inputRoot: string,
   warnings: CompositionApiWarning[],
   isPage = isPageComponent(filename),
-  inlineBindings: ReadonlyMap<string, number> = new Map()
+  inlineBindings: ReadonlyMap<string, number> = new Map(),
+  propInputs: ReadonlyMap<string, 'value' | 'ref'> = new Map()
 ): { nativeProvides: NativeProvideSpec[]; nativeInjects: NativeInjectSpec[] } {
   const reactiveNames = new Set<string>()
   const refNames = new Set<string>()
@@ -175,7 +240,8 @@ export function extractNativeProvideInject(
           if (!callPath.isCallExpression() || getVueCallName(callPath.node, callPath.scope) !== 'provide') continue
           const [keyNode, value] = callPath.node.arguments
           const key = resolveInjectionKey(keyNode, program.scope, filename, inputRoot)
-          const inline = !t.isIdentifier(value) || inlineBindings.has(value.name)
+          const propInput = t.isIdentifier(value) ? propInputs.get(value.name) : undefined
+          const inline = !t.isIdentifier(value) || inlineBindings.has(value.name) || propInput !== undefined
           const failInline = () => unsupportedInlineProvide(filename, callPath.node.loc?.start.line)
           if (!key) {
             if (inline) throw failInline()
@@ -202,6 +268,9 @@ export function extractNativeProvideInject(
               line: callPath.node.loc?.start.line,
               message: '无法静态解析只读提供值，已省略；请用 readonly 包装具名 reactive 或 ref，或用 computed(() => state.field) 提供所需字段'
             })
+          } else if (t.isIdentifier(value) && propInput && refNames.has(value.name)) {
+            nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name, readonlyRef: 'r', propInput,
+              ...(propInput === 'value' && { nonRef: true }) })
           } else if (t.isIdentifier(value) && reactiveNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: value.name,
               ...(!refNames.has(value.name) && { nonRef: true }) })

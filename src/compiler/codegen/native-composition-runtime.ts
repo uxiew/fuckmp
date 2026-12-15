@@ -103,7 +103,7 @@ function toInjectData(value) {
 }
 
 const __fmpComposition = {
-  exportComponent(instance, bindings) {
+  exportComponent(instance, bindings, filename) {
     if (componentExports.has(instance)) return componentExports.get(instance);
     const exposed = {};
     const methods = new Map();
@@ -128,6 +128,10 @@ const __fmpComposition = {
             return;
           }
           const value = instance[name];
+          if (__fmpComposition.isReadonly(value) || value?._isComputed && value._fmpReadonly) {
+            console.warn(filename + ': 父组件不能写入 defineExpose 公开的只读属性 ' + key + '；请更新父级 prop，或调用组件公开的更新方法。');
+            return;
+          }
           if (__fmpComposition.isRef(value)) Reflect.set(value, 'value', next);
         }
       });

@@ -63,11 +63,12 @@ export function validateReservedScriptFields(ast: t.File, filename: string, line
       }
       if (!options?.isObjectExpression()) return
       for (const property of options.get('properties')) {
-        if (property.isObjectProperty() && getStaticPropertyKey(property.node) === 'props') {
+        if (!property.isObjectProperty() && !property.isObjectMethod()) continue
+        const key = getStaticPropertyKey(property.node)
+        if (property.isObjectProperty() && (key === 'props' || key === 'computed' || key === 'methods')) {
           checkProps(property.node.value)
         }
-        if ((!property.isObjectProperty() && !property.isObjectMethod()) ||
-          getStaticPropertyKey(property.node) !== 'data') continue
+        if (key !== 'data' && key !== 'setup') continue
         const factory = property.isObjectMethod() ? property : property.get('value')
         if (factory.isArrowFunctionExpression() && !t.isBlockStatement(factory.node.body)) {
           checkProps(factory.node.body)

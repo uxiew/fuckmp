@@ -201,7 +201,7 @@ export function applyDefineModelVariable(variable: VariableInfo, context: Transf
 
   context.props[propName] = {
     type: null,
-    ...(modelInfo.hasDeclaredType === true && { declaredModelType: propType }),
+    ...(modelInfo.hasDeclaredType === true && modelInfo.modelBooleanCast !== false && { declaredModelType: propType }),
     default: modelInfo.default === undefined && propType === Boolean ? false : modelInfo.default,
     required: Boolean(modelInfo.required)
   }

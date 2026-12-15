@@ -165,7 +165,8 @@ export class ScriptParser {
       })
       const wxsDeclarations = extractWxsImports(ast, filename)
       const composableSources = lowerLocalComposables(ast, filename, isPage, inputRoot, trackSetupDependency)
-      const inlineProvides = hoistInlineProvides(ast, filename)
+      const propInputs = new Map<string, 'value' | 'ref'>()
+      const inlineProvides = hoistInlineProvides(ast, filename, isPage, propInputs)
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename, isPage)
@@ -175,9 +176,9 @@ export class ScriptParser {
       const writableSetup = new Set<string>()
       compositionWarnings.push(...lowerMacroReferences(ast, filename, writableSetup, this.validateEmitPayloads))
       const setupModuleImports = lowerSetupModuleImports(ast, skipSetupModuleImport, templateImports)
-      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings, isPage, inlineProvides)
+      const { nativeProvides, nativeInjects } = extractNativeProvideInject(ast, filename, inputRoot, compositionWarnings, isPage, inlineProvides, propInputs)
       const setupInitializers = collectSetupInitializers(ast, filename, writableSetup, setupModuleImports?.identifier)
-      const nativeWatchers = extractNativeWatchers(ast, filename)
+      const nativeWatchers = extractNativeWatchers(ast, filename, setupModuleImports?.identifier)
 
       // 初始化结果
       const result: ScriptParseResult = {
