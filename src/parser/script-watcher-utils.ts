@@ -8,7 +8,7 @@ import * as t from '@babel/types'
 import { generateCode, traverseAST } from '@/utils/index.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
-import { isFreshWatchGetter } from './script-watcher-result.js'
+import { usesShallowWatchResult } from './script-watcher-result.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 
 export interface NativeWatcherSpec {
@@ -217,7 +217,7 @@ function parseWatchCall(
     ...(sourceDepths && { sourceDepths }),
     once: opts.once,
     isMultiSource: parsedSource.isMultiSource,
-    shallowResult: opts.deep === undefined && isFreshWatchGetter(callPath.get('arguments')[0]!),
+    shallowResult: opts.deep === undefined && usesShallowWatchResult(callPath.get('arguments')[0]!),
     flush: opts.flush,
     observedProps: Array.from(observedProps),
     ...(observedProps.has('*') && { allProps: true }),

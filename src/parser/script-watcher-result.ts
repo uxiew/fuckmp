@@ -7,39 +7,34 @@ function unwrap(path: NodePath): NodePath {
   return path
 }
 
-function isFreshContainer(path: NodePath): boolean {
+function isExistingReference(path: NodePath, getter: NodePath): boolean {
   path = unwrap(path)
-  if (path.isObjectExpression() || path.isArrayExpression()) return true
-  if (path.isConditionalExpression()) {
-    return isFreshContainer(path.get('consequent')) && isFreshContainer(path.get('alternate'))
+  if (path.isThisExpression()) return true
+  if (path.isIdentifier()) {
+    const binding = path.scope.getBinding(path.node.name)
+    return !binding || (binding.scope.path !== getter && !binding.scope.path.findParent(parent => parent === getter))
   }
-  if (!path.isCallExpression()) return false
-  const callee = path.get('callee')
-  if (!callee.isMemberExpression() || callee.node.computed ||
-    !callee.get('object').isIdentifier({ name: 'Object' }) || callee.scope.getBinding('Object')) return false
-  const method = callee.get('property')
-  if (method.isIdentifier({ name: 'values' }) || method.isIdentifier({ name: 'keys' }) ||
-    method.isIdentifier({ name: 'entries' })) return true
-  if (!method.isIdentifier({ name: 'assign' }) && !method.isIdentifier({ name: 'defineProperty' }) &&
-    !method.isIdentifier({ name: 'defineProperties' })) return false
-  const [target] = path.get('arguments')
-  return !!target && isFreshContainer(target)
+  if (path.isMemberExpression() || path.isOptionalMemberExpression()) {
+    return isExistingReference(path.get('object') as NodePath, getter)
+  }
+  if (path.isConditionalExpression()) {
+    return isExistingReference(path.get('consequent'), getter) && isExistingReference(path.get('alternate'), getter)
+  }
+  return false
 }
 
-export function isFreshWatchGetter(source: NodePath): boolean {
+export function usesShallowWatchResult(source: NodePath): boolean {
   const getter = unwrap(source)
   if (!getter.isArrowFunctionExpression() && !getter.isFunctionExpression()) return false
   const body = getter.get('body') as NodePath
-  if (!body.isBlockStatement()) return isFreshContainer(body)
-  let hasReturn = false
-  let returnsFresh = true
+  if (!body.isBlockStatement()) return !isExistingReference(body, getter)
+  let shallow = false
   body.traverse({
     Function(path) { path.skip() },
     ReturnStatement(path) {
-      hasReturn = true
       const result = path.get('argument')
-      returnsFresh &&= !!result.node && isFreshContainer(result as NodePath)
+      shallow ||= !!result.node && !isExistingReference(result as NodePath, getter)
     }
   })
-  return hasReturn && returnsFresh
+  return shallow
 }

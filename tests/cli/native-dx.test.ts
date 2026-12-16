@@ -845,6 +845,55 @@ function replace() { obj.value = { a: 1 }; index.value = 1 }
   expect(child.viewData).toMatchObject({ objCalls: 1, cfgCalls: 1, itemCalls: 1 })
 })
 
+it('shallow-compares unknown getter results without repeating callbacks during a flush', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ unrelated }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const list = ref([1, 2, 3])
+const obj = ref({ a: 1 })
+const flag = ref(false)
+const unrelated = ref(0)
+watch(() => list.value.filter(x => x > 1), () => {})
+watch(() => list.value.map(x => x), () => {})
+watch(() => list.value.slice(), () => {})
+watch(() => { const o = { ...props }; return o }, () => {})
+watch(() => flag.value ? { a: 1 } : obj.value, () => {})
+function updateUnrelated() { unrelated.value++ }
+function append() { list.value = [1, 2, 3, 4] }
+function switchBranch() { flag.value = true }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  runWeChatLifecycle(child, 'attached')
+  const callbacks = child.__watcherEntries.map((entry: { cb: () => void }) => vi.spyOn(entry, 'cb'))
+  const counts = () => callbacks.map((callback: { mock: { calls: unknown[] } }) => callback.mock.calls.length)
+
+  child.updateUnrelated()
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([0, 0, 0, 0, 0])
+
+  child.append()
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([1, 1, 1, 0, 0])
+
+  setWeChatProperties(child, { amount: 2 })
+  setWeChatProperties(child, { amount: 2 })
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([1, 1, 1, 1, 0])
+  expect(callbacks[3].mock.calls[0].slice(0, 2)).toEqual([{ amount: 2 }, { amount: 1 }])
+
+  child.switchBranch()
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([1, 1, 1, 1, 0])
+})
+
 it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
   await writeSources({
     'pages/index.vue': `<template><Card v-model="value" /><button id="parent" @tap="inc" /></template>
