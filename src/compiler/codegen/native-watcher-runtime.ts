@@ -45,6 +45,10 @@ const nativeWatcherMethods = {
       var val = entry.getter.call(this);
       var shapeVersions = entry.deep > 0 ? new Map() : undefined;
       var key = this._watcherKey(val, entry, shapeVersions);
+      if (entry.snapshotPropsResult && key !== val) {
+        val = Array.isArray(key) ? key.slice() :
+          Object.create(Object.getPrototypeOf(val), Object.getOwnPropertyDescriptors(key));
+      }
       const tracked = reads.raw || reads.readCustom;
       if (tracked && this.properties) {
         for (const prop of entry.observedProps) nativeWatcherRead(this.properties, prop, this.properties[prop]);

@@ -27,7 +27,7 @@ export function applyNativeWatchers(
       once: ${spec.once},
       isMultiSource: ${spec.isMultiSource},
       shallowResult: ${spec.shallowResult},
-      flush: ${JSON.stringify(spec.flush)},
+      ${spec.allProps && spec.shallowResult ? 'snapshotPropsResult: true,\n      ' : ''}flush: ${JSON.stringify(spec.flush)},
       active: true,
       cleanups: [],
       prev: undefined,

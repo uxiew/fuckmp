@@ -729,7 +729,12 @@ watch(() => ({ ...props }), (next, prev) => { latest.value = prev.amount + '→'
   expect(options.observers.amount).toBeTypeOf('function')
   const child = createWeChatInstance(options, { amount: 1 })
   runWeChatLifecycle(child, 'attached')
+  const callback = vi.spyOn(child.__watcherEntries[0], 'cb')
   setWeChatProperties(child, { amount: 2 })
+  options.observers.amount.call(child, 2)
+  await flushWeChatWatchers()
+  expect(callback).toHaveBeenCalledTimes(1)
+  expect(callback.mock.calls[0]![1]).toMatchObject({ amount: 1 })
   expect(child.data.latest).toBe('1→2')
 })
 
@@ -768,6 +773,76 @@ watch(() => JSON.stringify(props), (next, prev) => { json.value = prev + '→' +
     scalar: '1→2', spread: '1→2', assigned: '1→2', values: '1→2',
     json: '{"amount":1}→{"amount":2}'
   })
+})
+
+it('captures a props getter result before the next native observer and setData flush', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ summary }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const summary = ref('')
+watch(() => Object.defineProperty({ ...props }, 'amount', {
+  enumerable: true, get: () => props.amount
+}), (next, prev) => { summary.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  const nativeSetData = child.setData
+  let amount = 1
+  Object.defineProperty(child.properties, 'amount', { enumerable: true, get: () => amount })
+  child.setData = vi.fn((patch, callback) => {
+    options.observers.amount.call(child, amount)
+    return nativeSetData(patch, callback)
+  })
+  runWeChatLifecycle(child, 'attached')
+  const entry = child.__watcherEntries[0]
+  const callback = vi.spyOn(entry, 'cb')
+  amount = 2
+  child.data.amount = 2
+  options.observers.amount.call(child, amount)
+  await flushWeChatWatchers()
+  expect(callback).toHaveBeenCalledTimes(1)
+  const [nextValue, oldValue] = callback.mock.calls[0]!
+  expect(nextValue).toMatchObject({ amount: 2 })
+  expect(oldValue).toMatchObject({ amount: 1 })
+  expect(child.viewData.summary).toBe('1→2')
+})
+
+it('notifies shallow reference getters when an equal-content object is replaced', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :cfg="{ k: 1 }" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ objCalls }} / {{ cfgCalls }} / {{ itemCalls }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ cfg: Object })
+const obj = ref({ a: 1 })
+const list = ref([{ a: 1 }, { a: 1 }])
+const index = ref(0)
+const objCalls = ref(0)
+const cfgCalls = ref(0)
+const itemCalls = ref(0)
+watch(() => obj.value, (next, prev) => { if (next !== prev) objCalls.value++ }, { flush: 'sync' })
+watch(() => props.cfg, (next, prev) => { if (next !== prev) cfgCalls.value++ }, { flush: 'sync' })
+watch(() => list.value[index.value], (next, prev) => { if (next !== prev) itemCalls.value++ }, { flush: 'sync' })
+function replace() { obj.value = { a: 1 }; index.value = 1 }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { cfg: { k: 1 } })
+  runWeChatLifecycle(child, 'attached')
+  child.replace()
+  setWeChatProperties(child, { cfg: { k: 1 } })
+  await flushWeChatWatchers()
+  expect(child.viewData).toMatchObject({ objCalls: 1, cfgCalls: 1, itemCalls: 1 })
 })
 
 it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
