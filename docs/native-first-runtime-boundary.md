@@ -76,6 +76,9 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 项目内静态组件导入和静态可解析的 `defineAsyncComponent` 使用同一套分包注册：主包到普通分包、普通分包到另一普通分包生成原生 `componentPlaceholder`；不能原生注册的独立分包跨包引用在导入、loader 或组件标签所在行报错。
 
+- 跨普通分包的 `defineAsyncComponent({ loader: () => import('./Card.vue'), loadingComponent: Loading })` 可用本地 Vue 默认导入的原生组件作为占位。占位组件须在主包或调用方所在的普通分包中；同包引用、跨包占位和额外的运行时 loader 选项不能映射，在源码行报错。
+- 静态导入和未指定 `loadingComponent` 的异步导入可在 `vue3mp.config.json` 通过 `"crossPackagePlaceholder": "components/PackageLoading.vue"` 设置默认占位（路径相对输入源码目录）。默认占位必须是主包内的原生组件，不能作为自身的占位；违规在触发占位的组件引用行报错。未配置时仍使用 `view`。
+
 验证测试：`tests/e2e/define-expose-degrade.test.ts`。
 
 ### `defineOptions`
@@ -151,9 +154,11 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 - 不恢复旧版页面内联 `setInterval` 轮询式 `watch` helper，也不引入完整 Vue 响应式运行时。
 - 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
-- 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。getter 返回的数组及普通对象浅比较。达到 16 轮更新上限会发出运行时警告。
+- 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。可静态识别为返回已有引用的 getter 使用 `Object.is`；其他 getter 在省略 `deep` 或设置 `deep: false` 时对数组及普通对象做浅比较。达到 16 轮更新上限会发出运行时警告。
 - computed 的引用身份、视图发布与回调通知分别判定，详见 [原生 computed / watch 的变更判定](native-computed-watch-semantics.md)。
 - `watch(props, cb)` 和默认深度监听的 `watch(reactiveObject, cb)` 回调收到两次求值的快照，不是 Vue 传入的同一个实时对象：`next !== prev`，两者都不等于源对象；`immediate` 首次调用的旧值仍为 `undefined`。需要比较某个 prop 的两次值时，请用 `watch(() => props.x, cb)`。
+- `watch(props, cb)`、watch getter 及 computed getter 中的整体 props 读取只包含组件声明的属性（含 model），不包含原生 `data` 或内部注入字段；设置 `deep` 不改变这一范围。展开 getter 的浅监听回调参数使用各次求值时保存的顶层值，不随之后的 prop 更新而改变。对象字面量中的静态属性读取（如 `{ value: props.x }`）只跟踪读取的属性。对 setup reactive 对象的展开同样支持，默认浅比较 getter 返回的对象。
+- 原生组件进入 `ready` 前，直接监听单个对象 prop 的 getter 将内容相同的原生初始副本视为同一个初值，内容变化仍通知；进入 `ready` 后使用引用比较。
 - `watch` 支持内联函数、setup 顶层函数及从可打包的工具模块导入的函数。可直接监听 `defineProps` 返回的整体 props；支持静态类型断言后的监听源和仅供该监听器使用的顶层 `const` 字面量选项。子组件可用 `watch(model, cb)` 监听 `defineModel()` 返回的 ref；父组件更新 model 或子组件写入 model 时都可收到新旧值。可静态追踪的 `watchEffect` 支持通过同步 setup 函数读取依赖。
 - 嵌套注册、无法静态分析的监听源或选项（含 `onTrack`/`onTrigger`）、无法追踪响应式依赖的非空 `watchEffect`、顶层独立 `onWatcherCleanup` 等不支持的形态，在调用处报告源码文件和行号，构建退出 `1`；不再生成降级注释或仅告警后省略监听器。
 
@@ -195,7 +200,7 @@ Vue 3.5 `useId` 用于生成应用内唯一、SSR 与客户端渲染稳定一致
 - 对独立小程序组件，`.value` 是 `selectComponent` 的返回值，不是 Vue 公开实例；跨组件数据流优先用 props/emits。
 - 对微信原生元素，`.value` 是带 `selector` 和 `query()` 的句柄。比如用 `handle.value?.query()?.boundingClientRect(callback).exec()` 查询布局，不能调用 DOM API。
 - 初次查询在原生 ready 时执行，有模板 ref 的 SFC 会在查询完成后执行 `onMounted`；`await nextTick()` 等待本批渲染及查询。被 `v-if` 移除的引用及卸载后的引用为 `null`。
-- 使用原生 `componentPlaceholder` 的跨分包组件在 ready 后每次读取 ref 时重新查询，因此真实组件替换占位后不需要父级再刷新才能读到组件。
+- 跨分包占位不是模板 ref 的值。真实组件 ready 后通知父级重新查询，在值变化时更新依赖它的 computed 和 watcher，不轮询。未加载时读到 `null`；已有原生节点的 ref 仍通过原生查询读取。不要手动给绑定模板的 ref 写 `.value`：ready 后的查询结果优先。
 - 句柄只用于脚本，不同步至 WXML data。动态 key、动态或函数引用、`v-for` 引用数组及无独立原生节点的标签会产生带行号的降级诊断；需要这些形态时可直接使用原生选择器。
 
 验证测试：`tests/e2e/use-template-ref-native.test.ts`。

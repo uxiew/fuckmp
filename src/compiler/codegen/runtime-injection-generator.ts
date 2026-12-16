@@ -317,6 +317,7 @@ function createPage(pageConfig) {
       return mountWithNativeTemplateRefs(this, originalOnReady, arguments);
     };
   }
+  if (templateRefs?.some(entry => entry.deferred)) pageConfig._fmpDeferredRefReady = nativeDeferredRefReady;
   const originalOnUnload = pageConfig.onUnload;
   pageConfig.onUnload = function() {
     try {
@@ -402,6 +403,16 @@ function createComponent(componentConfig) {
       return mountWithNativeTemplateRefs(this, originalReady, arguments);
     };
   }
+  if (templateRefs?.some(entry => entry.deferred)) componentConfig.methods._fmpDeferredRefReady = nativeDeferredRefReady;
+  const mounted = lifetimes.ready || componentConfig.ready;
+  lifetimes.ready = function() {
+    ${hasNativeWatchers ? 'this.__watchersReady = true;' : ''}
+    try {
+      return mounted?.apply(this, arguments);
+    } finally {
+      notifyNativeDeferredRef(this);
+    }
+  };
   const originalDetached = lifetimes.detached || componentConfig.detached;
   lifetimes.detached = function() {
     const mount = originalReady && nativeMounts.get(this);

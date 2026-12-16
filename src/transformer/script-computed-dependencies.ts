@@ -1,6 +1,6 @@
 import * as t from '@babel/types'
 import type { NodePath } from '@babel/traverse'
-import { parseScript, traverseAST } from '@/utils/ast-utils.js'
+import { generateCode, parseScript, traverseAST } from '@/utils/ast-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
 import { nativeAttrProperty } from '@/utils/native-attrs.js'
@@ -21,12 +21,38 @@ function memberKey(node: t.MemberExpression | t.OptionalMemberExpression): strin
   return undefined
 }
 
+function isWholePropsAccess(access: NodePath): boolean {
+  const next = access.parentPath
+  return !((next?.isMemberExpression() || next?.isOptionalMemberExpression()) &&
+    next.node.object === access.node && memberKey(next.node) !== undefined)
+}
+
+function replaceWholeProps(access: NodePath<t.MemberExpression | t.OptionalMemberExpression>, props: string[]): void {
+  access.replaceWith(t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('snapshotProps')), [
+    t.cloneNode(access.node.object as t.Expression), t.arrayExpression(props.map(prop => t.stringLiteral(prop)))
+  ]))
+}
+
+function projectSetupComputed(getter: string, props: string[]): string {
+  const ast = parseScript(`(${getter})`)
+  const statement = ast.program.body[0] as t.ExpressionStatement
+  const visit = (access: NodePath<t.MemberExpression | t.OptionalMemberExpression>) => {
+    if (t.isThisExpression(access.node.object) && memberKey(access.node) === 'properties' && isWholePropsAccess(access)) {
+      replaceWholeProps(access, props)
+    }
+  }
+  traverseAST(ast, { MemberExpression: visit, OptionalMemberExpression: visit })
+  return generateCode(statement.expression).code
+}
+
 export function applyComputedDependencies(context: TransformContext, variables: Map<string, VariableInfo>): void {
   const direct = new Map<string, { paths: Set<string>; computed: Set<string>; unknown: boolean; dynamicInject: boolean }>()
   const props = [...Object.keys(context.props), ...Array.from(context.nativeAttrs?.keys ?? [], nativeAttrProperty)]
+  const declaredProps = Object.keys(context.props).filter(prop => prop !== NATIVE_INJECT_PROPERTY)
   const observedProps = new Set<string>()
   for (const [name, computed] of Object.entries(context.computed)) {
     const dependencies = { paths: new Set<string>(), computed: new Set<string>(), unknown: false, dynamicInject: false }
+    const wholeProps: Array<NodePath<t.MemberExpression | t.OptionalMemberExpression>> = []
     direct.set(name, dependencies)
     function readInstanceAccess(access: NodePath | null): void {
       if (!access || (!access.isMemberExpression() && !access.isOptionalMemberExpression())) {
@@ -38,7 +64,10 @@ export function applyComputedDependencies(context: TransformContext, variables: 
       const field = (next.isMemberExpression() || next.isOptionalMemberExpression()) &&
         next.node.object === access.node ? memberKey(next.node) : undefined
       if (key === 'properties' || key === 'data') {
-        if (field === undefined) {
+        if (key === 'properties' && field === undefined) {
+          declaredProps.forEach(prop => dependencies.paths.add(prop))
+          wholeProps.push(access)
+        } else if (field === undefined) {
           dependencies.unknown = true
         } else if (key === 'data' && Object.hasOwn(context.computed, field)) {
           dependencies.computed.add(field)
@@ -86,6 +115,15 @@ export function applyComputedDependencies(context: TransformContext, variables: 
           readInstanceAccess(access)
         }
       })
+      if (wholeProps.length) {
+        const setup = context.reactiveVariables?.get(name)
+        if (setup?.type === 'computed' && typeof setup.initialValue === 'string') {
+          setup.initialValue = projectSetupComputed(setup.initialValue, declaredProps)
+        }
+        wholeProps.forEach(access => replaceWholeProps(access, declaredProps))
+        const getter = ast.program.body[0] as t.FunctionDeclaration
+        computed.getter = generateCode(getter.body).code.slice(1, -1).trim()
+      }
     } catch {
       dependencies.unknown = true
     }

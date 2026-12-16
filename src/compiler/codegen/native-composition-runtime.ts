@@ -15,6 +15,7 @@ const consumerLinks = new WeakMap();
 const consumerProviders = new WeakMap();
 const providedObjects = new WeakSet();
 const componentExports = new WeakMap();
+const declaredPropsViews = new WeakMap();
 let appProvider;
 let nextProviderId = 0;
 
@@ -103,6 +104,20 @@ function toInjectData(value) {
 }
 
 const __fmpComposition = {
+  snapshotProps(instance, keys) {
+    return Object.fromEntries(keys.map(key => [key, instance.properties?.[key]]));
+  },
+  projectProps(instance, keys) {
+    let view = declaredPropsViews.get(instance);
+    if (!view) {
+      view = Object.defineProperties({}, Object.fromEntries(keys.map(key => [key, {
+        enumerable: true,
+        get: () => instance.properties?.[key]
+      }])));
+      declaredPropsViews.set(instance, view);
+    }
+    return view;
+  },
   exportComponent(instance, bindings, filename) {
     if (componentExports.has(instance)) return componentExports.get(instance);
     const exposed = {};

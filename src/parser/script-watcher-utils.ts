@@ -8,6 +8,7 @@ import * as t from '@babel/types'
 import { generateCode, traverseAST } from '@/utils/index.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
+import { directWatchProp, projectWatchProps, usesShallowWatchResult } from './script-watcher-result.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 
 export interface NativeWatcherSpec {
@@ -24,6 +25,7 @@ export interface NativeWatcherSpec {
   flush: 'pre' | 'post' | 'sync'
   observedProps: string[]
   allProps?: boolean
+  directProp?: string
   triggerRefs: string[]
   stopHandle?: string
 }
@@ -78,7 +80,7 @@ export function extractNativeWatchers(ast: t.File, filename: string, setupModule
         modelProps.add(t.isStringLiteral(arg) ? arg.value : 'modelValue')
       }
       if (!t.isIdentifier(id)) return
-      if (api === 'ref' || api === 'customRef' || api === 'computed') {
+      if (api === 'ref' || api === 'customRef' || api === 'computed' || api === 'useTemplateRef') {
         refLikeNames.add(id.name)
       } else if (api === 'reactive') {
         reactiveNames.add(id.name)
@@ -188,6 +190,7 @@ function parseWatchCall(
 
   const observedProps = new Set<string>()
   const triggerRefs = new Set<string>()
+  const shallowResult = (opts.deep === undefined || opts.deep === false) && usesShallowWatchResult(callPath.get('arguments')[0]!)
   const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs)
   if (!parsedSource) return fail('不支持此监听源；请传入可静态分析的 ref、reactive、getter 或多源数组')
 
@@ -216,7 +219,8 @@ function parseWatchCall(
     ...(sourceDepths && { sourceDepths }),
     once: opts.once,
     isMultiSource: parsedSource.isMultiSource,
-    shallowResult: opts.deep === undefined && (t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode)),
+    shallowResult,
+    ...(parsedSource.directProp !== undefined && { directProp: parsedSource.directProp }),
     flush: opts.flush,
     observedProps: Array.from(observedProps),
     ...(observedProps.has('*') && { allProps: true }),
@@ -392,12 +396,12 @@ function buildWatchSourceGetter(
   observedProps: Set<string>,
   filename: string,
   triggerRefs: Set<string>
-): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean; reactiveSources?: boolean[] } | null {
+): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean; reactiveSources?: boolean[]; directProp?: string } | null {
   sourceNode = unwrapSetupLiteral(sourceNode)!
   if (t.isMemberExpression(sourceNode) && !sourceNode.computed && t.isThisExpression(sourceNode.object) &&
     t.isIdentifier(sourceNode.property, { name: 'properties' })) {
     observedProps.add('*')
-    return { getterCode: 'function() { return this.properties; }', implicitDeep: true, isMultiSource: false }
+    return { getterCode: 'function(props) { return props; }', implicitDeep: true, isMultiSource: false }
   }
   if (t.isIdentifier(sourceNode)) {
     if (refLikeNames.has(sourceNode.name)) {
@@ -420,10 +424,16 @@ function buildWatchSourceGetter(
 
   if (t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode)) {
     const normalized = rewriteRefValueAccesses(t.cloneNode(sourceNode, true), refLikeNames)
-    collectObservedPropsFromNode(normalized, observedProps, modelProps)
-    const printed = printNativeFunction(normalized, filename)
+    const getterProps = new Set<string>()
+    collectObservedPropsFromNode(normalized, getterProps, modelProps)
+    getterProps.forEach(prop => observedProps.add(prop))
+    const wholeProps = getterProps.has('*')
+    const projected = wholeProps ? projectWatchProps(normalized) : undefined
+    const printed = printNativeFunction(projected?.getter ?? normalized, filename)
+    const directProp = directWatchProp(normalized)
     return {
-      getterCode: `function() { return (${printed}).call(this); }`,
+      getterCode: `function(${projected?.parameter ?? ''}) { return (${printed}).call(this); }`,
+      ...(directProp !== undefined && { directProp }),
       implicitDeep: false,
       isMultiSource: false
     }
@@ -437,11 +447,11 @@ function buildWatchSourceGetter(
       const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs)
       if (!single || single.isMultiSource) return null
       reactiveSources.push(single.implicitDeep)
-      elementExprs.push(`(${single.getterCode}).call(this)`)
+      elementExprs.push(`(${single.getterCode}).call(this, props)`)
     }
     const implicitDeep = reactiveSources.includes(true)
     return {
-      getterCode: `function() { return [${elementExprs.join(', ')}]; }`,
+      getterCode: `function(props) { return [${elementExprs.join(', ')}]; }`,
       implicitDeep,
       isMultiSource: true,
       ...(implicitDeep && { reactiveSources })
@@ -456,6 +466,17 @@ function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>, 
   traverseAST(isolated, {
     MemberExpression(path) {
       const { object, property, computed } = path.node
+      if (!computed && t.isThisExpression(object) && t.isIdentifier(property, { name: 'properties' })) {
+        const parent = path.parent
+        if (!(t.isMemberExpression(parent) || t.isOptionalMemberExpression(parent)) ||
+          parent.object !== path.node || (parent.computed && !t.isStringLiteral(parent.property))) {
+          observedProps.add('*')
+        } else {
+          const name = t.isStringLiteral(parent.property) ? parent.property.value :
+            t.isIdentifier(parent.property) ? parent.property.name : undefined
+          if (name) observedProps.add(name)
+        }
+      }
       if (
         t.isMemberExpression(object) &&
         !object.computed &&
@@ -463,7 +484,7 @@ function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>, 
         t.isIdentifier(object.property)
       ) {
         const name = computed ? t.isStringLiteral(property) && property.value : t.isIdentifier(property) && property.name
-        if (name && (object.property.name === 'properties' || object.property.name === 'data' && modelProps.has(name))) {
+        if (name && object.property.name === 'data' && modelProps.has(name)) {
           observedProps.add(name)
         }
       }

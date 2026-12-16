@@ -176,21 +176,87 @@ const Card = Vue.defineAsyncComponent({ loader: () => import('./Card.vue'), dela
   expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:4:.*原生 defineAsyncComponent 仅能静态注册/)
 })
 
-it.each([[false, true], [true, true], [true, false]])('generates native component placeholders and resolves late refs (declared: %s, async: %s)', async (declared, asyncLoader) => {
+it('rejects a loadingComponent that needs an unloaded package at the loader line', async () => {
+  await writeSources({
+    'app.json': JSON.stringify({ subpackages: [{ root: 'other', pages: ['pages/index'] }] }),
+    'pages/index.vue': `<template><Card /></template>
+<script setup>
+import { defineAsyncComponent } from 'vue'
+import Loading from '../other/components/Loading.vue'
+const Card = defineAsyncComponent({ loader: () => import('../other/components/Card.vue'), loadingComponent: Loading })
+</script>`,
+    'other/pages/index.vue': '<template><view /></template>',
+    'other/components/Loading.vue': '<template><view>Loading</view></template>',
+    'other/components/Card.vue': '<template><view>Card</view></template>'
+  })
+  const result = build()
+  expect(result.status).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(/pages\/index\.vue:5:.*loadingComponent 必须是主包或调用方所在包内/)
+})
+
+it.each([
+  ['missing', 'components/Missing.vue', 'pages/index.vue:3', /必须是项目内的原生 \.vue 组件/],
+  ['subpackage caller', 'sub/components/Loading.vue', 'sub/pages/index.vue:3', /必须是主包内的原生组件/],
+  ['inferred subpackage', 'inferred/components/Loading.vue', 'pages/index.vue:3', /必须是主包内的原生组件/],
+  ['self reference', 'components/Loading.vue', 'components/Loading.vue:3', /不能作为自身的占位组件/]
+] as const)('diagnoses invalid crossPackagePlaceholder at the reference line: %s', async (kind, placeholder, location, reason) => {
+  const reference = (card: string) => `<template><Card /></template>
+<script setup>
+import Card from '${card}'
+</script>`
+  const loading = '<template><view>Loading</view></template>'
+  await writeSources({
+    'app.json': JSON.stringify({ subpackages: [{ root: 'sub', pages: ['pages/index'] }, { root: 'other', pages: ['pages/index'] }] }),
+    'vue3mp.config.json': JSON.stringify({ crossPackagePlaceholder: placeholder }),
+    'pages/index.vue': kind === 'subpackage caller' ? '<template><view /></template>' :
+      reference(kind === 'self reference' ? '../components/Loading.vue' : '../other/components/Card.vue'),
+    'sub/pages/index.vue': kind === 'subpackage caller' ? reference('../../other/components/Card.vue') : '<template><view /></template>',
+    'sub/components/Loading.vue': loading,
+    'inferred/pages/index.vue': '<template><view /></template>',
+    'inferred/components/Loading.vue': loading,
+    'components/Loading.vue': kind === 'self reference' ? reference('../other/components/Card.vue') : loading,
+    'other/pages/index.vue': '<template><view /></template>',
+    'other/components/Card.vue': '<template><view>Card</view></template>'
+  })
+  const result = build()
+  const log = result.stdout + result.stderr
+  expect(result.status, log).toBe(1)
+  const diagnostic = log.split('\n').find(line => line.includes(location + ':') && line.includes('crossPackagePlaceholder'))
+  expect(diagnostic).toMatch(reason)
+  expect(diagnostic).not.toContain('loadingComponent')
+})
+
+it.each([
+  [false, true, undefined], [true, true, undefined], [true, false, undefined],
+  [true, true, 'explicit'], [true, false, 'configured']
+] as const)('generates native component placeholders and resolves late refs (declared: %s, async: %s, loading: %s)', async (declared, asyncLoader, loading) => {
   const page = (source: string, templateRef = true) => `<template><AsyncCard ref="card" /></template>
 <script setup>
-${templateRef ? "import { useTemplateRef } from 'vue'\nconst card = useTemplateRef('card')" : "import { ref } from 'vue'\nconst card = ref(null)"}
-${asyncLoader ? `import { defineAsyncComponent } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+const card = ${templateRef ? "useTemplateRef('card')" : 'ref(null)'}
+${asyncLoader && loading === 'explicit' && source !== '../components/Card.vue' ? `import { defineAsyncComponent } from 'vue'
+import Loading from '${source.replace(/other\/components\/Card.vue$/, 'components/Loading.vue')}'
+const AsyncCard = defineAsyncComponent({ loader: () => import('${source}'), loadingComponent: Loading })` : asyncLoader ? `import { defineAsyncComponent } from 'vue'
 const AsyncCard = defineAsyncComponent(() => import('${source}'))` : `import AsyncCard from '${source}'`}
 function read() { return card.value?.message ?? 'not ready' }
+const status = computed(() => card.value?.message ?? 'not ready')
+function computedStatus() { return status.value }
+const count = ref(0)
+const change = ref('')
+watch(card, (next, prev) => {
+  count.value++
+  change.value = (prev?.message ?? 'none') + '→' + (next?.message ?? 'none')
+}, { flush: '${templateRef ? 'sync' : 'post'}' })
 </script>`
   const packages = { subpackages: [{ root: 'sub', pages: ['pages/index'] }, { root: 'other', pages: ['pages/index'] }] }
   await writeSources({
     ...(declared && { 'app.json': JSON.stringify(packages) }),
+    ...(loading === 'configured' && { 'vue3mp.config.json': JSON.stringify({ crossPackagePlaceholder: 'components/Loading.vue' }) }),
     'pages/index.vue': page('../other/components/Card.vue'),
     'sub/pages/index.vue': page('../../other/components/Card.vue', false),
     'other/pages/index.vue': page('../components/Card.vue'),
-    'other/components/Card.vue': '<template><view>Async card</view></template>'
+    'other/components/Card.vue': '<template><view>Async card</view></template>',
+    'components/Loading.vue': '<template><view>Loading card text</view></template>'
   })
   const result = build()
   expect(result.status, result.stdout + result.stderr).toBe(0)
@@ -199,20 +265,39 @@ function read() { return card.value?.message ?? 'not ready' }
     ['sub/pages/index', '../../other/components/Card']]) {
     const json = JSON.parse(await readFile(join(output, file + '.json'), 'utf8'))
     expect(json.usingComponents['async-card']).toBe(target)
-    expect(json.componentPlaceholder).toEqual({ 'async-card': 'view' })
+    expect(json.componentPlaceholder).toEqual({ 'async-card': loading ? 'fmp-package-placeholder-async-card' : 'view' })
+    if (loading) expect(json.usingComponents['fmp-package-placeholder-async-card']).toBe(target.replace('other/components/Card', 'components/Loading'))
     const { options, wxml } = await loadWeChatRegistration(output, file, 'Page')
     const instance = createWeChatInstance(options)
     const marker = wxml.match(/class="(fmp-template-ref-\d+)"/)?.[1]
     expect(marker).toBeDefined()
-    let selected: { message: string } | undefined
+    let selected: { message: string } | undefined = loading ? { message: 'loading' } : undefined
     const select = vi.fn(selector => selector === '.' + marker ? selected : undefined)
     Object.assign(instance, { selectComponent: select })
     runWeChatLifecycle(instance, 'onLoad')
     expect(instance.read()).toBe('not ready')
     await runWeChatLifecycle(instance, 'onReady')
     expect(instance.read()).toBe('not ready')
+    expect(instance.computedStatus()).toBe('not ready')
+    expect(instance.data.count).toBe(0)
+    const { options: targetOptions } = await loadWeChatRegistration(output, 'other/components/Card', 'Component')
+    const handler = wxml.match(/bind:fmprefready="([^"]+)"/)?.[1]
+    expect(handler).toBeDefined()
+    const event = { currentTarget: { dataset: { fmpRefMarker: marker } } }
+    const targetInstance = createWeChatInstance(targetOptions)
+    const trigger = vi.fn(() => instance[handler!](event))
+    Object.assign(targetInstance, { is: 'components/Loading', dataset: { fmpRefRoute: 'other/components/Card' }, triggerEvent: trigger })
+    runWeChatLifecycle(targetInstance, 'attached')
+    runWeChatLifecycle(targetInstance, 'ready')
+    expect(trigger).not.toHaveBeenCalled()
     selected = { message: 'loaded' }
+    Object.assign(targetInstance, { is: 'other/components/Card' })
+    runWeChatLifecycle(targetInstance, 'ready')
+    await flushWeChatWatchers()
     expect(instance.read()).toBe('loaded')
+    expect(instance.computedStatus()).toBe('loaded')
+    expect(instance.data.count).toBe(1)
+    expect(instance.data.change).toBe('none→loaded')
     expect(select).toHaveBeenLastCalledWith('.' + marker)
     runWeChatLifecycle(instance, 'onUnload')
     expect(instance.read()).toBe('not ready')
@@ -582,18 +667,25 @@ it('runs static const watcher options, asserted sources, imported callbacks, set
     'utils/watch.ts': 'export function relay(next: number, prev: number, onCleanup: Function) { if (next <= (prev ?? -1)) throw Error("bad values"); onCleanup(() => {}); globalThis.__fmpTestSeen.push([next, prev]); }',
     'components/Card.vue': `<template><view>{{ effect }} {{ propChange }}</view></template>
 <script setup lang="ts">
-import { ref, watch, watchEffect } from 'vue'
+import { reactive, ref, watch, watchEffect } from 'vue'
 import { relay } from '../utils/watch'
 const props = defineProps<{ amount: number }>()
 const n = ref(1)
 const effect = ref(0)
 const propChange = ref('')
+const spreadChange = ref('')
+const state = reactive({ count: 0 })
+const stateChange = ref('')
 const opts = { immediate: true, flush: 'sync' } as const
 watch(n as any, relay, opts)
 watch(props, (next, prev) => { propChange.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+watch(() => ({ ...props }), (next, prev) => { spreadChange.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+watch(() => ({ ...state, amount: props.amount }), (next, prev) => {
+  stateChange.value = prev.count + ':' + prev.amount + '→' + next.count + ':' + next.amount
+}, { flush: 'sync' })
 function show() { effect.value = n.value * 2 + props.amount }
 watchEffect(() => show(), { flush: 'sync' })
-function increment() { n.value++ }
+function increment() { n.value++; state.count++ }
 </script>`
   })
   const result = build()
@@ -607,12 +699,255 @@ function increment() { n.value++ }
     expect(child.data.effect).toBe(3)
     child.increment()
     expect(child.data.effect).toBe(5)
+    expect(child.data.stateChange).toBe('0:1→1:1')
     expect(seen).toEqual([[1, undefined], [2, 1]])
     setWeChatProperties(child, { amount: 4 })
     expect(child.data.effect).toBe(8)
     expect(child.data.propChange).toBe('1→4')
+    expect(child.data.spreadChange).toBe('1→4')
+    expect(child.data.stateChange).toBe('1:1→1:4')
   } finally {
     vi.unstubAllGlobals()
+  }
+})
+
+it('registers native prop observers for a component whose only watcher spreads props', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ latest }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const latest = ref('')
+watch(() => ({ ...props }), (next, prev) => { latest.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  expect(options.observers.amount).toBeTypeOf('function')
+  const child = createWeChatInstance(options, { amount: 1 })
+  runWeChatLifecycle(child, 'attached')
+  const callback = vi.spyOn(child.__watcherEntries[0], 'cb')
+  setWeChatProperties(child, { amount: 2 })
+  options.observers.amount.call(child, 2)
+  await flushWeChatWatchers()
+  expect(callback).toHaveBeenCalledTimes(1)
+  expect(callback.mock.calls[0]![1]).toMatchObject({ amount: 1 })
+  expect(child.data.latest).toBe('1→2')
+})
+
+it.each([false, true])('keeps the previous props getter result after repeated observers and writes (shared runtime: %s)', async shared => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ scalar }} / {{ spread }} / {{ assigned }} / {{ values }} / {{ json }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const scalar = ref('')
+const spread = ref('')
+const assigned = ref('')
+const values = ref('')
+const json = ref('')
+watch(() => props.amount, (next, prev) => { scalar.value = prev + '→' + next }, { flush: 'sync' })
+watch(() => ({ ...props }), (next, prev) => { spread.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+watch(() => Object.assign({}, props), (next, prev) => { assigned.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+watch(() => Object.values(props), (next, prev) => { values.value = prev[0] + '→' + next[0] }, { flush: 'sync' })
+watch(() => JSON.stringify(props), (next, prev) => { json.value = prev + '→' + next }, { flush: 'sync' })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const modules = new Map()
+  if (shared) await loadWeChatRegistration(output, 'pages/index', 'Page', modules)
+  const { options } = await loadWeChatRegistration(output, 'components/Card', 'Component', modules)
+  const child = createWeChatInstance(options, { amount: 1 })
+  runWeChatLifecycle(child, 'attached')
+  setWeChatProperties(child, { amount: 2 })
+  setWeChatProperties(child, { amount: 2 })
+  await flushWeChatWatchers()
+  expect(child.data).toMatchObject({
+    scalar: '1→2', spread: '1→2', assigned: '1→2', values: '1→2',
+    json: '{"amount":1}→{"amount":2}'
+  })
+})
+
+it('captures a props getter result before the next native observer and setData flush', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ summary }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const summary = ref('')
+watch(() => Object.defineProperty({ ...props }, 'amount', {
+  enumerable: true, get: () => props.amount
+}), (next, prev) => { summary.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  const nativeSetData = child.setData
+  let amount = 1
+  Object.defineProperty(child.properties, 'amount', { enumerable: true, get: () => amount })
+  child.setData = vi.fn((patch, callback) => {
+    options.observers.amount.call(child, amount)
+    return nativeSetData(patch, callback)
+  })
+  runWeChatLifecycle(child, 'attached')
+  const entry = child.__watcherEntries[0]
+  const callback = vi.spyOn(entry, 'cb')
+  amount = 2
+  child.data.amount = 2
+  options.observers.amount.call(child, amount)
+  await flushWeChatWatchers()
+  expect(callback).toHaveBeenCalledTimes(1)
+  const [nextValue, oldValue] = callback.mock.calls[0]!
+  expect(nextValue).toMatchObject({ amount: 2 })
+  expect(oldValue).toMatchObject({ amount: 1 })
+  expect(child.viewData.summary).toBe('1→2')
+})
+
+it('notifies shallow reference getters when an equal-content object is replaced', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :cfg="{ k: 1 }" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ objCalls }} / {{ cfgCalls }} / {{ itemCalls }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ cfg: Object })
+const obj = ref({ a: 1 })
+const list = ref([{ a: 1 }, { a: 1 }])
+const index = ref(0)
+const objCalls = ref(0)
+const cfgCalls = ref(0)
+const itemCalls = ref(0)
+watch(() => obj.value, (next, prev) => { if (next !== prev) objCalls.value++ }, { flush: 'sync' })
+watch(() => props.cfg, (next, prev) => { if (next !== prev) cfgCalls.value++ }, { flush: 'sync' })
+watch(() => list.value[index.value], (next, prev) => { if (next !== prev) itemCalls.value++ }, { flush: 'sync' })
+function replace() { obj.value = { a: 1 }; index.value = 1 }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { cfg: { k: 1 } })
+  runWeChatLifecycle(child, 'attached')
+  setWeChatProperties(child, { cfg: { k: 1 } })
+  expect(child.data.cfgCalls).toBe(0)
+  runWeChatLifecycle(child, 'ready')
+  child.replace()
+  setWeChatProperties(child, { cfg: { k: 1 } })
+  await flushWeChatWatchers()
+  expect(child.viewData).toMatchObject({ objCalls: 1, cfgCalls: 1, itemCalls: 1 })
+
+  const changedBeforeReady = createWeChatInstance(options, { cfg: { k: 1 } })
+  runWeChatLifecycle(changedBeforeReady, 'attached')
+  setWeChatProperties(changedBeforeReady, { cfg: { k: 2 } })
+  expect(changedBeforeReady.data.cfgCalls).toBe(1)
+})
+
+it('shallow-compares unknown getter results without repeating callbacks during a flush', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ unrelated }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const list = ref([1, 2, 3])
+const obj = ref({ a: 1 })
+const flag = ref(false)
+const unrelated = ref(0)
+watch(() => list.value.filter(x => x > 1), () => {})
+watch(() => list.value.map(x => x), () => {})
+watch(() => list.value.slice(), () => {})
+watch(() => { const o = { ...props }; return o }, () => {})
+watch(() => flag.value ? { a: 1 } : obj.value, () => {})
+function updateUnrelated() { unrelated.value++ }
+function append() { list.value = [1, 2, 3, 4] }
+function switchBranch() { flag.value = true }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  child.properties = child.data
+  runWeChatLifecycle(child, 'attached')
+  const callbacks = child.__watcherEntries.map((entry: { cb: () => void }) => vi.spyOn(entry, 'cb'))
+  const counts = () => callbacks.map((callback: { mock: { calls: unknown[] } }) => callback.mock.calls.length)
+
+  child.updateUnrelated()
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([0, 0, 0, 0, 0])
+
+  child.append()
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([1, 1, 1, 0, 0])
+
+  setWeChatProperties(child, { amount: 2 })
+  setWeChatProperties(child, { amount: 2 })
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([1, 1, 1, 1, 0])
+  expect(callbacks[3].mock.calls[0].slice(0, 2)).toEqual([{ amount: 2 }, { amount: 1 }])
+
+  child.switchBranch()
+  await flushWeChatWatchers()
+  expect(counts()).toEqual([1, 1, 1, 1, 0])
+})
+
+it.each([
+  ['', 'props', ''],
+  ['', '() => ({ ...props })', ', deep: true'],
+  ['', '() => ({ ...props })', ', deep: 1'],
+  ['', '() => ({ ...props })', ', deep: false'],
+  ['', '() => props', ', deep: true'],
+  ['const all = computed(() => ({ ...props }))', 'all', '']
+])('isolates declared props from native data: %s watch(%s%s)', async (setup, source, deep) => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ calls }} {{ marker }} {{ model }}</view></template>
+<script setup>
+import { computed, inject, ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const model = defineModel({ default: 5 })
+const marker = inject('marker', 0)
+const calls = ref(0)
+${setup}
+watch(${source}, () => { calls.value++ }, { flush: 'sync'${deep} })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  expect(child.properties).toHaveProperty('fmpInject')
+  child.properties = child.data
+  const warn = vi.spyOn(console, 'warn')
+  try {
+    runWeChatLifecycle(child, 'attached')
+    expect(child.data.calls).toBe(0)
+    const callback = vi.spyOn(child.__watcherEntries[0], 'cb')
+    setWeChatProperties(child, { amount: 1 })
+    await flushWeChatWatchers()
+    expect(callback).not.toHaveBeenCalled()
+    setWeChatProperties(child, { amount: 2 })
+    await flushWeChatWatchers()
+    expect(callback).toHaveBeenCalledTimes(1)
+    const [next, old] = callback.mock.calls[0]!
+    expect(next).toEqual({ amount: 2, modelValue: 5 })
+    expect(old).toEqual({ amount: 1, modelValue: 5 })
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('16 轮上限'))
+  } finally {
+    warn.mockRestore()
   }
 })
 

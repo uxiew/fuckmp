@@ -8,6 +8,7 @@
 
 import type { NativeWatcherSpec } from '@/parser/script-watcher-utils.js'
 import type { TransformContext } from '@/types/index.js'
+import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
 
 export function applyNativeWatchers(
   specs: NativeWatcherSpec[],
@@ -15,6 +16,7 @@ export function applyNativeWatchers(
 ): void {
   if (!specs.length) return
 
+  const declaredProps = Object.keys(context.props).filter(prop => prop !== NATIVE_INJECT_PROPERTY)
   const entriesCode = specs.map((spec) => `{
       kind: ${JSON.stringify(spec.kind)},
       getter: ${spec.sourceGetterCode},
@@ -23,11 +25,11 @@ export function applyNativeWatchers(
       immediate: ${spec.immediate},
       deep: ${spec.deep},
       sourceDepths: ${JSON.stringify(spec.sourceDepths)},
-      observedProps: ${JSON.stringify(spec.allProps ? [...new Set([...Object.keys(context.props), ...spec.observedProps.filter(prop => prop !== '*')])] : spec.observedProps)},
+      observedProps: ${JSON.stringify(spec.allProps ? [...new Set([...declaredProps, ...spec.observedProps.filter(prop => prop !== '*')])] : spec.observedProps)},
       once: ${spec.once},
       isMultiSource: ${spec.isMultiSource},
       shallowResult: ${spec.shallowResult},
-      flush: ${JSON.stringify(spec.flush)},
+      ${spec.allProps ? `propsKeys: ${JSON.stringify(declaredProps)},\n      ` : ''}${spec.directProp && !spec.deep ? `directProp: ${JSON.stringify(spec.directProp)},\n      ` : ''}flush: ${JSON.stringify(spec.flush)},
       active: true,
       cleanups: [],
       prev: undefined,
@@ -63,7 +65,7 @@ export function applyNativeWatchers(
   if (!context.isPage) {
     const allObservedProps = new Set<string>()
     for (const spec of specs) {
-      for (const prop of spec.allProps ? [...Object.keys(context.props), ...spec.observedProps.filter(prop => prop !== '*')] : spec.observedProps) {
+      for (const prop of spec.allProps ? [...declaredProps, ...spec.observedProps.filter(prop => prop !== '*')] : spec.observedProps) {
         allObservedProps.add(prop)
       }
     }

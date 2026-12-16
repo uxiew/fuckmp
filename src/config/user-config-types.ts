@@ -8,6 +8,8 @@ import type { SubPackageConfig } from '@/types/miniprogram.js'
  * 用户配置接口
  */
 export interface UserConfig {
+  crossPackagePlaceholder?: string
+
   /** Convert CSS px to rpx using a 375px design width. */
   css?: {
     pxToRpx?: boolean

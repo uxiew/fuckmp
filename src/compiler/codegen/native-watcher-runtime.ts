@@ -3,7 +3,7 @@ const nativeWatcherMethods = {
   _watcherPlainObject(value) {
     if (!value || typeof value !== 'object') return false;
     var proto = Object.getPrototypeOf(value);
-    return proto === null || proto === Object.prototype;
+    return proto === null || (Object.getPrototypeOf(proto) === null && proto.constructor?.name === 'Object');
   },
   _watcherKey(val, entry, shapeVersions) {
     if (shapeVersions) return nativeWatcherSnapshot(val, entry.deep === true ? Infinity : entry.deep, shapeVersions, entry.sourceDepths);
@@ -42,9 +42,16 @@ const nativeWatcherMethods = {
     var reads = { raw: false, targets: new Map(), custom: new Set() };
     nativeWatcherReads = reads;
     try {
-      var val = entry.getter.call(this);
+      var props = entry.propsKeys && __fmpComposition.projectProps(this, entry.propsKeys);
+      var val = entry.getter.call(this, props);
       var shapeVersions = entry.deep > 0 ? new Map() : undefined;
       var key = this._watcherKey(val, entry, shapeVersions);
+      if (entry.propsKeys && entry.shallowResult && key !== val) {
+        val = Array.isArray(key) ? key.slice() :
+          Object.create(Object.getPrototypeOf(val), Object.getOwnPropertyDescriptors(key));
+      } else if (props && val === props && shapeVersions && entry.deep !== true) {
+        val = { ...props };
+      }
       const tracked = reads.raw || reads.readCustom;
       if (tracked && this.properties) {
         for (const prop of entry.observedProps) nativeWatcherRead(this.properties, prop, this.properties[prop]);
@@ -168,6 +175,12 @@ const nativeWatcherMethods = {
               }
             }
             entry.shapeVersions = shapeVersions;
+          }
+          if (entry.directProp && !this.__watchersReady && nextVal && typeof nextVal === 'object' &&
+              nextVal !== entry.prev && nativeStructuralEqual(nextVal, entry.prev)) {
+            entry.prev = nextVal;
+            entry.prevKey = nextKey;
+            continue;
           }
           if (entry.pendingInitial || shapeChanged || triggered || customTriggered ||
               this._watcherChanged(entry, nextVal, nextKey)) {
