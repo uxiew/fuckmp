@@ -20,6 +20,8 @@ import {
 import type { TransformContext } from '@/types/index.js'
 import type { TemplateTransformResult } from '@/transformer/index.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+import { nativePropsKeysBinding } from '@/parser/script-native-props.js'
+import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
 
 interface NativeCodeSource extends Record<string, unknown> {
   context?: TransformContext
@@ -32,6 +34,12 @@ function linkSetupModule(source: NativeCodeSource | null | undefined, path: stri
   const module = source?.setupModule
   if (!module) return options
   return `((${module.identifier}) => (${options}))(require(${JSON.stringify(getRelativeRuntimePath(path, module.file))}))`
+}
+
+function generateDeclaredProps(context: TransformContext | undefined, options: string): string {
+  if (!options.includes(nativePropsKeysBinding)) return ''
+  const keys = Object.keys(context?.props ?? {}).filter(key => key !== NATIVE_INJECT_PROPERTY)
+  return `const ${nativePropsKeysBinding} = ${JSON.stringify(keys)};\n`
 }
 
 function generateNativeComments(context: TransformContext | undefined, target: string): string {
@@ -133,7 +141,7 @@ export class CodeGenerator {
 const { initVue3Runtime, createApp, initializeSetupVariables, __fmpComposition${hasNativeWatchers ? ', attachNativeWatchers' : ''} } = require('./${this.getRuntimePath()}');
 
 // 应用选项
-${generateNativeComments(context, '应用')}const appOptions = ${appOptions};
+${generateNativeComments(context, '应用')}${generateDeclaredProps(context, appOptions)}const appOptions = ${appOptions};
 ${hasNativeWatchers ? 'attachNativeWatchers(appOptions);' : ''}
 
 // 应用实例
@@ -206,7 +214,7 @@ App({
 const { createPage, __fmpComposition } = require('${getRelativeRuntimePath(pagePath, this.getRuntimePath(pageData.independentRoot))}');
 
 // 页面选项
-${generateNativeComments(context, '页面')}const pageOptions = ${pageOptions};
+${generateNativeComments(context, '页面')}${generateDeclaredProps(context, pageOptions)}const pageOptions = ${pageOptions};
 
 // 创建页面
 Page(createPage(pageOptions));
@@ -237,7 +245,7 @@ Page(createPage(pageOptions));
 const { createComponent, __fmpComposition } = require('${getRelativeRuntimePath(componentPath, this.getRuntimePath(componentData.independentRoot))}');
 
 // 组件选项
-${generateNativeComments(context, '组件')}${generateUseIdCounterDeclaration(context?.useIds ?? {})}const componentOptions = ${componentOptions};
+${generateNativeComments(context, '组件')}${generateUseIdCounterDeclaration(context?.useIds ?? {})}${generateDeclaredProps(context, componentOptions)}const componentOptions = ${componentOptions};
 
 // 创建组件
 Component(createComponent(componentOptions));

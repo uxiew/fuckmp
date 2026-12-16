@@ -5,6 +5,7 @@ import { generateCode, traverseAST } from '@/utils/index.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { needsExecutableSetupLiteral, readStaticScriptValue } from './script-static-value.js'
+import { isProjectedProps, nativePropsKeysBinding } from './script-native-props.js'
 
 export function collectSetupInitializers(ast: t.File, filename: string,
   writableSetup: ReadonlySet<string>, moduleIdentifier?: string): Map<string, SetupInitializer> {
@@ -194,6 +195,7 @@ function lowerExpression(
       const binding = declaration.scope.getBinding(name)
       const parent = path.parentPath
       if (!binding && name === moduleIdentifier) return
+      if (name === nativePropsKeysBinding && isProjectedProps(parent.node)) return
       if (!binding && name === 'window' && parent.isUnaryExpression({ operator: 'typeof', argument: path.node })) return
       if (!binding && name === '__fmpComposition' && parent.isMemberExpression({ object: path.node })) return
       if (!binding && name === 'Date' &&

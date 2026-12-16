@@ -2,13 +2,9 @@ import type { NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { unwrapSetupLiteral } from './script-static-value.js'
+import { isNativeProps, isProjectedProps } from './script-native-props.js'
 
 type WatchGetter = t.ArrowFunctionExpression | t.FunctionExpression
-
-function isNativeProps(node: t.Node): boolean {
-  return t.isMemberExpression(node) && !node.computed &&
-    t.isThisExpression(node.object) && t.isIdentifier(node.property, { name: 'properties' })
-}
 
 export function projectWatchProps(getter: WatchGetter) {
   const statement = t.expressionStatement(t.cloneNode(getter, true))
@@ -17,6 +13,9 @@ export function projectWatchProps(getter: WatchGetter) {
     Program(path) { parameter = path.scope.generateUidIdentifier('watchProps') },
     MemberExpression(path) {
       if (isNativeProps(path.node)) path.replaceWith(t.cloneNode(parameter))
+    },
+    CallExpression(path) {
+      if (isProjectedProps(path.node)) path.replaceWith(t.cloneNode(parameter))
     }
   })
   return { getter: statement.expression as WatchGetter, parameter: parameter.name }
@@ -40,7 +39,7 @@ function unwrap(path: NodePath): NodePath {
 
 function isExistingReference(path: NodePath, getter: NodePath): boolean {
   path = unwrap(path)
-  if (path.isThisExpression()) return true
+  if (path.isThisExpression() || isProjectedProps(path.node)) return true
   if (path.isIdentifier()) {
     const binding = path.scope.getBinding(path.node.name)
     return !binding || (binding.scope.path !== getter && !binding.scope.path.findParent(parent => parent === getter))

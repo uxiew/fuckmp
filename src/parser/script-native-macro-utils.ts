@@ -8,6 +8,7 @@ import { createValidatedEmit } from './script-native-emit-validator.js'
 import { modelModifiersProperty, transformedModelBindings } from './script-macro-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { loweredSetupCalls } from './script-injected-write-utils.js'
+import { isStaticPropsMemberObject, projectNativeProps } from './script-native-props.js'
 
 export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>(),
   validateEmitPayloads = false): CompositionApiWarning[] {
@@ -159,9 +160,8 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
       if (modifiers) {
         path.replaceWith(instanceMember('properties', modifiers))
       } else if (prop) {
-        path.replaceWith(prop.property === undefined
-          ? t.memberExpression(t.thisExpression(), t.identifier('properties'))
-          : modelData(prop.property))
+        path.replaceWith(prop.property !== undefined ? modelData(prop.property) :
+          isStaticPropsMemberObject(path) ? instanceMember('properties') : projectNativeProps())
       } else if (binding && isInstanceExpression(path)) {
         if (writableBindings.has(binding)) {
           path.replaceWith(writableValue(path.node.name))
