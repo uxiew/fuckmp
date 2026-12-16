@@ -21,7 +21,7 @@ function initializeNativeTemplateRefs(instance, entries, isPage) {
   let resolveReady;
   const ready = new Promise(resolve => { resolveReady = resolve; });
   const state = nativeDataBatches.get(instance);
-  const refs = { entries, isPage, ready, resolveReady, started: false, values: new Map() };
+  const refs = { entries, isPage, ready, resolveReady, started: false, values: new Map(), loaded: new Set() };
   state.templateRefs = refs;
   for (const name of new Set(entries.filter(entry => entry.deferred).flatMap(entry => entry.names))) {
     const candidates = entries.filter(entry => entry.names.includes(name)).reverse();
@@ -29,14 +29,30 @@ function initializeNativeTemplateRefs(instance, entries, isPage) {
       get(target, prop, receiver) {
         const value = Reflect.get(target, prop, receiver);
         if (prop !== 'value' || state.templateRefs !== refs || !refs.started) return value;
-        for (const { selector, deferred } of candidates) {
-          const child = deferred ? instance.selectComponent?.(selector) : refs.values.get(selector);
+        for (const { selector, deferred, loading } of candidates) {
+          const child = deferred && (!loading || refs.loaded.has(selector))
+            ? instance.selectComponent?.(selector) : refs.values.get(selector);
           if (child != null) return child;
         }
         return null;
       }
     });
   }
+}
+
+function nativeDeferredRefReady(event) {
+  const refs = nativeDataBatches.get(this)?.templateRefs;
+  const marker = event?.currentTarget?.dataset?.fmpRefMarker;
+  if (!refs || !marker) return;
+  const selector = '.' + marker;
+  if (!refs.entries.some(entry => entry.deferred && entry.selector === selector)) return;
+  refs.loaded.add(selector);
+  if (refs.started) return refreshNativeTemplateRefs(this, refs);
+}
+
+function notifyNativeDeferredRef(instance) {
+  const route = instance.dataset?.fmpRefRoute;
+  if (route && String(instance.is ?? '').replace(/^[/]/, '') === route) instance.triggerEvent?.('fmprefready');
 }
 
 function createNativeRefQuery(instance, isPage) {
@@ -49,8 +65,8 @@ function createNativeRefQuery(instance, isPage) {
 function refreshNativeTemplateRefs(instance, refs) {
   const values = new Map();
   const elements = refs.entries.filter(entry => !entry.component);
-  for (const { selector, component } of refs.entries) {
-    const child = component ? instance.selectComponent?.(selector) : null;
+  for (const { selector, component, loading } of refs.entries) {
+    const child = component && (!loading || refs.loaded.has(selector)) ? instance.selectComponent?.(selector) : null;
     if (child != null) values.set(selector, child);
   }
   const query = elements.length ? createNativeRefQuery(instance, refs.isPage) : undefined;
@@ -78,8 +94,17 @@ function refreshNativeTemplateRefs(instance, refs) {
         if (values.has(selector) || !bindings.has(name)) bindings.set(name, values.get(selector) ?? null);
       }
     }
-    for (const [name, value] of bindings) instance[name].value = value;
     refs.values = values;
+    const deferred = new Set(refs.entries.filter(entry => entry.deferred).flatMap(entry => entry.names));
+    const changed = [];
+    for (const [name, value] of bindings) {
+      if (deferred.has(name) && !Object.is(instance[name]._value, value)) changed.push(name);
+      instance[name].value = value;
+    }
+    if (changed.length) {
+      if (instance.__computedReady) instance._updateComputed?.(changed);
+      instance._queueWatchers?.();
+    }
   });
   refs.refresh = update;
   return update;

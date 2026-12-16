@@ -5,7 +5,7 @@ import type { TemplateTransformResult } from './template-transformer.js'
 import { transformVueTemplateTagName } from './vue-template-node-utils.js'
 import { resolveStaticDirectiveArgument, toKebabCase } from './vue-template-node-basic-utils.js'
 
-export const nativeComponentPlaceholders = new WeakMap<TransformContext, Record<string, string>>()
+export const nativeComponentPlaceholders = new WeakMap<TransformContext, Record<string, { tag: string; route: string }>>()
 
 export function isTemplateRefProp(prop: VueTemplateProp): boolean {
   return prop.type === 6 ? prop.name === 'ref' : prop.name === 'bind' && resolveStaticDirectiveArgument(prop.arg) === 'ref'
@@ -24,7 +24,7 @@ export function stripVirtualTemplateRefs(
 
 export function registerNativeTemplateRef(
   prop: VueTemplateProp, result: TemplateTransformResult, context: TransformContext,
-  tagName: string | undefined, insideLoop: boolean
+  tagName: string | undefined, insideLoop: boolean, attrs: string[]
 ): string | undefined {
   const name = prop.type === 6 ? prop.value?.content : undefined
   if (!name || insideLoop || !tagName) {
@@ -43,8 +43,12 @@ export function registerNativeTemplateRef(
   const refs = result.nativeTemplateRefs ??= []
   const marker = `fmp-template-ref-${refs.length + 1}`
   const component = !isMiniprogramNativeComponentTag(transformVueTemplateTagName(tagName))
-  const deferred = component && Object.hasOwn(nativeComponentPlaceholders.get(context) ?? {}, toKebabCase(tagName))
-  refs.push({ names, selector: '.' + marker, component, ...(deferred && { deferred }) })
+  const placeholder = component && nativeComponentPlaceholders.get(context)?.[toKebabCase(tagName)]
+  refs.push({ names, selector: '.' + marker, component, ...(placeholder && {
+    deferred: true, ...(placeholder.tag !== 'view' && { loading: true })
+  }) })
+  if (placeholder) attrs.push(`data-fmp-ref-route="${placeholder.route.replace(/"/g, '&quot;')}"`,
+    `data-fmp-ref-marker="${marker}"`, 'bind:fmprefready="_fmpDeferredRefReady"')
   return marker
 }
 

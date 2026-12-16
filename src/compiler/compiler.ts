@@ -28,7 +28,7 @@ import { removeFileFromCompilationState, resetCompilationState } from './compile
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
 import { collectLocalComponents } from './compiler-local-components.js'
-import { registerCrossPackageComponent } from './compiler-async-components.js'
+import { registerCrossPackageComponent, resolveCrossPackagePlaceholder } from './compiler-async-components.js'
 import { nativeAsyncLoaders } from '@/parser/script-native-async-component.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
@@ -395,8 +395,9 @@ export class Vue3MiniprogramCompiler {
         const imported = binding.type === 'ImportDefaultSpecifier' ? 'default'
           : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
         const resolved = this.resolveSfcImport(source, imported, importer, outputSource !== context.filename)
-        const loader = nativeAsyncLoaders.get(statement), importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (loader ?? statement.loc?.start.line ?? 1) - 1
-        const crossPackage = await registerCrossPackageComponent(context, this.configManager.getOptions().input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents, loader !== undefined)
+        const loader = nativeAsyncLoaders.get(statement), importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (loader?.line ?? statement.loc?.start.line ?? 1) - 1
+        const input = this.configManager.getOptions().input
+        const crossPackage = await registerCrossPackageComponent(context, input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents, loader !== undefined, !!loader?.placeholder, () => resolveCrossPackagePlaceholder(input, importer, importLine, loader?.placeholder, this.userConfigManager.getConfig().crossPackagePlaceholder, path => this.resolveSfcImport(path, 'default', importer, false), async target => (await this.getInlineCandidate(target, false, warnings)).mode === 'inline'))
         if (!resolved) continue
         const { target, isPackage } = resolved
         if (target === importer && context.isPage) throw new InlineSfcError(importer, importLine, '页面不能作为原生组件引用自身；请提取为组件')
@@ -426,7 +427,6 @@ export class Vue3MiniprogramCompiler {
           registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [], candidate.fallbackSlots, candidate.generic)
           continue
         }
-        const input = this.configManager.getOptions().input
         const identity = relative(input, target).replace(/\\/g, '/')
         const key = createHash('sha256').update(identity).digest('hex').slice(0, 16)
         const name = basename(target, '.vue').replace(/[^\w-]/g, '-').toLowerCase()

@@ -15,6 +15,10 @@ export async function collectLocalComponents(
     return `/${route}`.includes('/pages/') &&
       !config.pages?.[route] && !isDeclaredPage(route, app)
   }).map(file => resolve(file)))
+  if (typeof config.crossPackagePlaceholder === 'string') {
+    const target = resolve(input, config.crossPackagePlaceholder)
+    if (candidates.has(target)) components.add(target)
+  }
   if (!candidates.size) return components
   await Promise.all(files.map(async filename => {
     try {

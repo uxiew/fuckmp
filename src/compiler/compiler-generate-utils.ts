@@ -25,6 +25,8 @@ export async function generateTargetCode(
     )
     : await deps.componentGenerator.generateComponent(template, results.styles || [], context)
   const placeholders = nativeComponentPlaceholders.get(context)
-  if (placeholders) result.json.componentPlaceholder = placeholders
+  if (placeholders) result.json.componentPlaceholder = Object.fromEntries(
+    Object.entries(placeholders).map(([name, { tag }]) => [name, tag])
+  )
   return result
 }

@@ -308,7 +308,7 @@ export function transformVueTemplateElementProps(
   let refClass = ''
   props.forEach(prop => {
     if (isTemplateRefProp(prop)) {
-      const marker = registerNativeTemplateRef(prop, result, context, tagName, loops.length > 0)
+      const marker = registerNativeTemplateRef(prop, result, context, tagName, loops.length > 0, attrs)
       if (marker) refClass += ' ' + marker
       return
     }

@@ -78,7 +78,7 @@ export function extractNativeWatchers(ast: t.File, filename: string, setupModule
         modelProps.add(t.isStringLiteral(arg) ? arg.value : 'modelValue')
       }
       if (!t.isIdentifier(id)) return
-      if (api === 'ref' || api === 'customRef' || api === 'computed') {
+      if (api === 'ref' || api === 'customRef' || api === 'computed' || api === 'useTemplateRef') {
         refLikeNames.add(id.name)
       } else if (api === 'reactive') {
         reactiveNames.add(id.name)
@@ -456,6 +456,17 @@ function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>, 
   traverseAST(isolated, {
     MemberExpression(path) {
       const { object, property, computed } = path.node
+      if (!computed && t.isThisExpression(object) && t.isIdentifier(property, { name: 'properties' })) {
+        const parent = path.parent
+        if (!(t.isMemberExpression(parent) || t.isOptionalMemberExpression(parent)) ||
+          parent.object !== path.node || (parent.computed && !t.isStringLiteral(parent.property))) {
+          observedProps.add('*')
+        } else {
+          const name = t.isStringLiteral(parent.property) ? parent.property.value :
+            t.isIdentifier(parent.property) ? parent.property.name : undefined
+          if (name) observedProps.add(name)
+        }
+      }
       if (
         t.isMemberExpression(object) &&
         !object.computed &&
@@ -463,7 +474,7 @@ function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>, 
         t.isIdentifier(object.property)
       ) {
         const name = computed ? t.isStringLiteral(property) && property.value : t.isIdentifier(property) && property.name
-        if (name && (object.property.name === 'properties' || object.property.name === 'data' && modelProps.has(name))) {
+        if (name && object.property.name === 'data' && modelProps.has(name)) {
           observedProps.add(name)
         }
       }
