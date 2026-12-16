@@ -190,8 +190,8 @@ function parseWatchCall(
 
   const observedProps = new Set<string>()
   const triggerRefs = new Set<string>()
-  const shallowResult = opts.deep === undefined && usesShallowWatchResult(callPath.get('arguments')[0]!)
-  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs, shallowResult)
+  const shallowResult = (opts.deep === undefined || opts.deep === false) && usesShallowWatchResult(callPath.get('arguments')[0]!)
+  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs)
   if (!parsedSource) return fail('不支持此监听源；请传入可静态分析的 ref、reactive、getter 或多源数组')
 
   const importedCallback = setupModule && t.isMemberExpression(callbackNode) &&
@@ -395,14 +395,13 @@ function buildWatchSourceGetter(
   modelProps: Set<string>,
   observedProps: Set<string>,
   filename: string,
-  triggerRefs: Set<string>,
-  shallowResult = false
+  triggerRefs: Set<string>
 ): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean; reactiveSources?: boolean[]; directProp?: string } | null {
   sourceNode = unwrapSetupLiteral(sourceNode)!
   if (t.isMemberExpression(sourceNode) && !sourceNode.computed && t.isThisExpression(sourceNode.object) &&
     t.isIdentifier(sourceNode.property, { name: 'properties' })) {
     observedProps.add('*')
-    return { getterCode: 'function() { return this.properties; }', implicitDeep: true, isMultiSource: false }
+    return { getterCode: 'function(props) { return props; }', implicitDeep: true, isMultiSource: false }
   }
   if (t.isIdentifier(sourceNode)) {
     if (refLikeNames.has(sourceNode.name)) {
@@ -425,8 +424,10 @@ function buildWatchSourceGetter(
 
   if (t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode)) {
     const normalized = rewriteRefValueAccesses(t.cloneNode(sourceNode, true), refLikeNames)
-    collectObservedPropsFromNode(normalized, observedProps, modelProps)
-    const wholeProps = shallowResult && observedProps.has('*')
+    const getterProps = new Set<string>()
+    collectObservedPropsFromNode(normalized, getterProps, modelProps)
+    getterProps.forEach(prop => observedProps.add(prop))
+    const wholeProps = getterProps.has('*')
     const projected = wholeProps ? projectWatchProps(normalized) : undefined
     const printed = printNativeFunction(projected?.getter ?? normalized, filename)
     const directProp = directWatchProp(normalized)
@@ -446,11 +447,11 @@ function buildWatchSourceGetter(
       const single = buildWatchSourceGetter(el, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs)
       if (!single || single.isMultiSource) return null
       reactiveSources.push(single.implicitDeep)
-      elementExprs.push(`(${single.getterCode}).call(this)`)
+      elementExprs.push(`(${single.getterCode}).call(this, props)`)
     }
     const implicitDeep = reactiveSources.includes(true)
     return {
-      getterCode: `function() { return [${elementExprs.join(', ')}]; }`,
+      getterCode: `function(props) { return [${elementExprs.join(', ')}]; }`,
       implicitDeep,
       isMultiSource: true,
       ...(implicitDeep && { reactiveSources })

@@ -154,10 +154,10 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 - 不恢复旧版页面内联 `setInterval` 轮询式 `watch` helper，也不引入完整 Vue 响应式运行时。
 - 只有项目中存在成功映射的 watcher 时，才在共享运行时注入一份 watcher 实现；各页面和组件只生成自己的依赖 getter 与回调。
-- 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。可静态识别为返回已有引用的 getter 使用 `Object.is`；其他未显式设置 `deep` 的 getter 对数组及普通对象做浅比较。达到 16 轮更新上限会发出运行时警告。
+- 默认与 `flush: 'post'` 均在 `setData` 后通过同一微任务合并（不保证与真机绘制的相对时序）；`flush: 'sync'` 同步执行。可静态识别为返回已有引用的 getter 使用 `Object.is`；其他 getter 在省略 `deep` 或设置 `deep: false` 时对数组及普通对象做浅比较。达到 16 轮更新上限会发出运行时警告。
 - computed 的引用身份、视图发布与回调通知分别判定，详见 [原生 computed / watch 的变更判定](native-computed-watch-semantics.md)。
 - `watch(props, cb)` 和默认深度监听的 `watch(reactiveObject, cb)` 回调收到两次求值的快照，不是 Vue 传入的同一个实时对象：`next !== prev`，两者都不等于源对象；`immediate` 首次调用的旧值仍为 `undefined`。需要比较某个 prop 的两次值时，请用 `watch(() => props.x, cb)`。
-- `watch(() => ({ ...props }), cb)` 展开并跟踪组件声明的 props，不包含原生 `data` 的字段；回调参数使用各次求值时保存的顶层值，不随之后的 prop 更新而改变。对象字面量中的静态属性读取（如 `{ value: props.x }`）只跟踪读取的属性。对 setup reactive 对象的展开同样支持，默认浅比较 getter 返回的对象。
+- `watch(props, cb)`、watch getter 及 computed getter 中的整体 props 读取只包含组件声明的属性（含 model），不包含原生 `data` 或内部注入字段；设置 `deep` 不改变这一范围。展开 getter 的浅监听回调参数使用各次求值时保存的顶层值，不随之后的 prop 更新而改变。对象字面量中的静态属性读取（如 `{ value: props.x }`）只跟踪读取的属性。对 setup reactive 对象的展开同样支持，默认浅比较 getter 返回的对象。
 - 原生组件进入 `ready` 前，直接监听单个对象 prop 的 getter 将内容相同的原生初始副本视为同一个初值，内容变化仍通知；进入 `ready` 后使用引用比较。
 - `watch` 支持内联函数、setup 顶层函数及从可打包的工具模块导入的函数。可直接监听 `defineProps` 返回的整体 props；支持静态类型断言后的监听源和仅供该监听器使用的顶层 `const` 字面量选项。子组件可用 `watch(model, cb)` 监听 `defineModel()` 返回的 ref；父组件更新 model 或子组件写入 model 时都可收到新旧值。可静态追踪的 `watchEffect` 支持通过同步 setup 函数读取依赖。
 - 嵌套注册、无法静态分析的监听源或选项（含 `onTrack`/`onTrigger`）、无法追踪响应式依赖的非空 `watchEffect`、顶层独立 `onWatcherCleanup` 等不支持的形态，在调用处报告源码文件和行号，构建退出 `1`；不再生成降级注释或仅告警后省略监听器。

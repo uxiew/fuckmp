@@ -42,13 +42,15 @@ const nativeWatcherMethods = {
     var reads = { raw: false, targets: new Map(), custom: new Set() };
     nativeWatcherReads = reads;
     try {
-      var props = entry.propsKeys && Object.fromEntries(entry.propsKeys.map(key => [key, this.properties[key]]));
+      var props = entry.propsKeys && __fmpComposition.projectProps(this, entry.propsKeys);
       var val = entry.getter.call(this, props);
       var shapeVersions = entry.deep > 0 ? new Map() : undefined;
       var key = this._watcherKey(val, entry, shapeVersions);
-      if (entry.propsKeys && key !== val) {
+      if (entry.propsKeys && entry.shallowResult && key !== val) {
         val = Array.isArray(key) ? key.slice() :
           Object.create(Object.getPrototypeOf(val), Object.getOwnPropertyDescriptors(key));
+      } else if (props && val === props && shapeVersions && entry.deep !== true) {
+        val = { ...props };
       }
       const tracked = reads.raw || reads.readCustom;
       if (tracked && this.properties) {

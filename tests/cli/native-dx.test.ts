@@ -903,6 +903,54 @@ function switchBranch() { flag.value = true }
   expect(counts()).toEqual([1, 1, 1, 1, 0])
 })
 
+it.each([
+  ['', 'props', ''],
+  ['', '() => ({ ...props })', ', deep: true'],
+  ['', '() => ({ ...props })', ', deep: 1'],
+  ['', '() => ({ ...props })', ', deep: false'],
+  ['', '() => props', ', deep: true'],
+  ['const all = computed(() => ({ ...props }))', 'all', '']
+])('isolates declared props from native data: %s watch(%s%s)', async (setup, source, deep) => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ calls }} {{ marker }} {{ model }}</view></template>
+<script setup>
+import { computed, inject, ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const model = defineModel({ default: 5 })
+const marker = inject('marker', 0)
+const calls = ref(0)
+${setup}
+watch(${source}, () => { calls.value++ }, { flush: 'sync'${deep} })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  expect(child.properties).toHaveProperty('fmpInject')
+  child.properties = child.data
+  const warn = vi.spyOn(console, 'warn')
+  try {
+    runWeChatLifecycle(child, 'attached')
+    expect(child.data.calls).toBe(0)
+    const callback = vi.spyOn(child.__watcherEntries[0], 'cb')
+    setWeChatProperties(child, { amount: 1 })
+    await flushWeChatWatchers()
+    expect(callback).not.toHaveBeenCalled()
+    setWeChatProperties(child, { amount: 2 })
+    await flushWeChatWatchers()
+    expect(callback).toHaveBeenCalledTimes(1)
+    const [next, old] = callback.mock.calls[0]!
+    expect(next).toEqual({ amount: 2, modelValue: 5 })
+    expect(old).toEqual({ amount: 1, modelValue: 5 })
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('16 轮上限'))
+  } finally {
+    warn.mockRestore()
+  }
+})
+
 it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
   await writeSources({
     'pages/index.vue': `<template><Card v-model="value" /><button id="parent" @tap="inc" /></template>
