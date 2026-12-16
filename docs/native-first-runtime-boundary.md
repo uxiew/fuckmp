@@ -77,7 +77,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 项目内静态组件导入和静态可解析的 `defineAsyncComponent` 使用同一套分包注册：主包到普通分包、普通分包到另一普通分包生成原生 `componentPlaceholder`；不能原生注册的独立分包跨包引用在导入、loader 或组件标签所在行报错。
 
 - 跨普通分包的 `defineAsyncComponent({ loader: () => import('./Card.vue'), loadingComponent: Loading })` 可用本地 Vue 默认导入的原生组件作为占位。占位组件须在主包或调用方所在的普通分包中；同包引用、跨包占位和额外的运行时 loader 选项不能映射，在源码行报错。
-- 静态导入和未指定 `loadingComponent` 的异步导入可在 `vue3mp.config.json` 通过 `"crossPackagePlaceholder": "components/PackageLoading.vue"` 设置默认占位（路径相对输入源码目录）；未配置时仍使用 `view`。
+- 静态导入和未指定 `loadingComponent` 的异步导入可在 `vue3mp.config.json` 通过 `"crossPackagePlaceholder": "components/PackageLoading.vue"` 设置默认占位（路径相对输入源码目录）。默认占位必须是主包内的原生组件，不能作为自身的占位；违规在触发占位的组件引用行报错。未配置时仍使用 `view`。
 
 验证测试：`tests/e2e/define-expose-degrade.test.ts`。
 

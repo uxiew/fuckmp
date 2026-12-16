@@ -17,7 +17,7 @@ export async function resolveCrossPackagePlaceholder(
   const source = explicit ?? (typeof configured === 'string' && configured.endsWith('.vue') ? resolve(input, configured) : undefined)
   const loading = source && resolveImport(source)
   if (!loading || loading.isPackage || await isInline(loading.target)) {
-    throw new InlineSfcError(importer, line, '跨分包占位必须是项目内的原生 .vue 组件（不能内联）')
+    throw new InlineSfcError(importer, line, `${explicit ? 'loadingComponent' : 'crossPackagePlaceholder'} 必须是项目内的原生 .vue 组件（不能内联）`)
   }
   return loading.target
 }
@@ -36,12 +36,13 @@ export async function registerCrossPackageComponent(context: TransformContext, i
   if (destination.startsWith('../') || isAbsolute(destination)) return fail('组件位于项目源码目录之外')
   const caller = route(output)
   const configured = configuredSubpackages(app)
-  let packages = configured
-  if (![caller, destination].every(file => findSubpackageRoot(file, configured) || file.startsWith('pages/'))) {
+  const inferPackages = async () => {
     const pages = (await scanVueFiles(input)).filter(file => !localComponents.has(file))
       .map(route).filter(file => file.includes('/pages/') || file.startsWith('pages/') || isDeclaredPage(file, app))
-    packages = buildSubpackages(pages, configured, app?.pages)
+    return buildSubpackages(pages, configured, app?.pages)
   }
+  const knownPackages = [caller, destination].every(file => findSubpackageRoot(file, configured) || file.startsWith('pages/'))
+  const packages = knownPackages ? configured : await inferPackages()
   const from = packages.find(pkg => pkg.root === findSubpackageRoot(caller, packages))
   const to = packages.find(pkg => pkg.root === findSubpackageRoot(destination, packages))
   if (from?.root === to?.root || !to) {
@@ -55,10 +56,18 @@ export async function registerCrossPackageComponent(context: TransformContext, i
   let tag = 'view'
   if (loading) {
     const loadingRoute = route(loading)
-    if (loadingRoute.startsWith('../') || isAbsolute(loadingRoute) ||
-      isDeclaredPage(loadingRoute, app) || findSubpackageRoot(loadingRoute, packages) &&
-      findSubpackageRoot(loadingRoute, packages) !== from?.root) {
-      return fail('loadingComponent 必须是主包或调用方所在包内的原生组件')
+    const outsideProject = loadingRoute.startsWith('../') || isAbsolute(loadingRoute) || isDeclaredPage(loadingRoute, app)
+    if (explicitPlaceholder) {
+      const loadingRoot = findSubpackageRoot(loadingRoute, packages)
+      if (outsideProject || loadingRoot && loadingRoot !== from?.root) {
+        return fail('loadingComponent 必须是主包或调用方所在包内的原生组件')
+      }
+    } else {
+      if (loadingRoute === caller) return fail('crossPackagePlaceholder 不能作为自身的占位组件')
+      if (outsideProject || findSubpackageRoot(loadingRoute, packages) ||
+        knownPackages && !loadingRoute.startsWith('pages/') && findSubpackageRoot(loadingRoute, await inferPackages())) {
+        return fail('crossPackagePlaceholder 必须是主包内的原生组件')
+      }
     }
     tag = 'fmp-package-placeholder-' + toKebabCase(name)
     context.components.set(tag, loading)

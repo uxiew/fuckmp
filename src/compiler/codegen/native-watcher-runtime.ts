@@ -3,7 +3,7 @@ const nativeWatcherMethods = {
   _watcherPlainObject(value) {
     if (!value || typeof value !== 'object') return false;
     var proto = Object.getPrototypeOf(value);
-    return proto === null || proto === Object.prototype;
+    return proto === null || (Object.getPrototypeOf(proto) === null && proto.constructor?.name === 'Object');
   },
   _watcherKey(val, entry, shapeVersions) {
     if (shapeVersions) return nativeWatcherSnapshot(val, entry.deep === true ? Infinity : entry.deep, shapeVersions, entry.sourceDepths);

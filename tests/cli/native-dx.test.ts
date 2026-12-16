@@ -195,6 +195,38 @@ const Card = defineAsyncComponent({ loader: () => import('../other/components/Ca
 })
 
 it.each([
+  ['missing', 'components/Missing.vue', 'pages/index.vue:3', /必须是项目内的原生 \.vue 组件/],
+  ['subpackage caller', 'sub/components/Loading.vue', 'sub/pages/index.vue:3', /必须是主包内的原生组件/],
+  ['inferred subpackage', 'inferred/components/Loading.vue', 'pages/index.vue:3', /必须是主包内的原生组件/],
+  ['self reference', 'components/Loading.vue', 'components/Loading.vue:3', /不能作为自身的占位组件/]
+] as const)('diagnoses invalid crossPackagePlaceholder at the reference line: %s', async (kind, placeholder, location, reason) => {
+  const reference = (card: string) => `<template><Card /></template>
+<script setup>
+import Card from '${card}'
+</script>`
+  const loading = '<template><view>Loading</view></template>'
+  await writeSources({
+    'app.json': JSON.stringify({ subpackages: [{ root: 'sub', pages: ['pages/index'] }, { root: 'other', pages: ['pages/index'] }] }),
+    'vue3mp.config.json': JSON.stringify({ crossPackagePlaceholder: placeholder }),
+    'pages/index.vue': kind === 'subpackage caller' ? '<template><view /></template>' :
+      reference(kind === 'self reference' ? '../components/Loading.vue' : '../other/components/Card.vue'),
+    'sub/pages/index.vue': kind === 'subpackage caller' ? reference('../../other/components/Card.vue') : '<template><view /></template>',
+    'sub/components/Loading.vue': loading,
+    'inferred/pages/index.vue': '<template><view /></template>',
+    'inferred/components/Loading.vue': loading,
+    'components/Loading.vue': kind === 'self reference' ? reference('../other/components/Card.vue') : loading,
+    'other/pages/index.vue': '<template><view /></template>',
+    'other/components/Card.vue': '<template><view>Card</view></template>'
+  })
+  const result = build()
+  const log = result.stdout + result.stderr
+  expect(result.status, log).toBe(1)
+  const diagnostic = log.split('\n').find(line => line.includes(location + ':') && line.includes('crossPackagePlaceholder'))
+  expect(diagnostic).toMatch(reason)
+  expect(diagnostic).not.toContain('loadingComponent')
+})
+
+it.each([
   [false, true, undefined], [true, true, undefined], [true, false, undefined],
   [true, true, 'explicit'], [true, false, 'configured']
 ] as const)('generates native component placeholders and resolves late refs (declared: %s, async: %s, loading: %s)', async (declared, asyncLoader, loading) => {
@@ -699,6 +731,43 @@ watch(() => ({ ...props }), (next, prev) => { latest.value = prev.amount + '→'
   runWeChatLifecycle(child, 'attached')
   setWeChatProperties(child, { amount: 2 })
   expect(child.data.latest).toBe('1→2')
+})
+
+it.each([false, true])('keeps the previous props getter result after repeated observers and writes (shared runtime: %s)', async shared => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ scalar }} / {{ spread }} / {{ assigned }} / {{ values }} / {{ json }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const scalar = ref('')
+const spread = ref('')
+const assigned = ref('')
+const values = ref('')
+const json = ref('')
+watch(() => props.amount, (next, prev) => { scalar.value = prev + '→' + next }, { flush: 'sync' })
+watch(() => ({ ...props }), (next, prev) => { spread.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+watch(() => Object.assign({}, props), (next, prev) => { assigned.value = prev.amount + '→' + next.amount }, { flush: 'sync' })
+watch(() => Object.values(props), (next, prev) => { values.value = prev[0] + '→' + next[0] }, { flush: 'sync' })
+watch(() => JSON.stringify(props), (next, prev) => { json.value = prev + '→' + next }, { flush: 'sync' })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const output = join(root, 'dist')
+  const modules = new Map()
+  if (shared) await loadWeChatRegistration(output, 'pages/index', 'Page', modules)
+  const { options } = await loadWeChatRegistration(output, 'components/Card', 'Component', modules)
+  const child = createWeChatInstance(options, { amount: 1 })
+  runWeChatLifecycle(child, 'attached')
+  setWeChatProperties(child, { amount: 2 })
+  setWeChatProperties(child, { amount: 2 })
+  await flushWeChatWatchers()
+  expect(child.data).toMatchObject({
+    scalar: '1→2', spread: '1→2', assigned: '1→2', values: '1→2',
+    json: '{"amount":1}→{"amount":2}'
+  })
 })
 
 it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
