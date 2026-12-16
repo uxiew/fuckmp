@@ -8,7 +8,7 @@ import * as t from '@babel/types'
 import { generateCode, traverseAST } from '@/utils/index.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
-import { usesShallowWatchResult } from './script-watcher-result.js'
+import { directWatchProp, projectWatchProps, usesShallowWatchResult } from './script-watcher-result.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 
 export interface NativeWatcherSpec {
@@ -25,6 +25,7 @@ export interface NativeWatcherSpec {
   flush: 'pre' | 'post' | 'sync'
   observedProps: string[]
   allProps?: boolean
+  directProp?: string
   triggerRefs: string[]
   stopHandle?: string
 }
@@ -189,7 +190,8 @@ function parseWatchCall(
 
   const observedProps = new Set<string>()
   const triggerRefs = new Set<string>()
-  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs)
+  const shallowResult = opts.deep === undefined && usesShallowWatchResult(callPath.get('arguments')[0]!)
+  const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs, shallowResult)
   if (!parsedSource) return fail('不支持此监听源；请传入可静态分析的 ref、reactive、getter 或多源数组')
 
   const importedCallback = setupModule && t.isMemberExpression(callbackNode) &&
@@ -217,7 +219,8 @@ function parseWatchCall(
     ...(sourceDepths && { sourceDepths }),
     once: opts.once,
     isMultiSource: parsedSource.isMultiSource,
-    shallowResult: opts.deep === undefined && usesShallowWatchResult(callPath.get('arguments')[0]!),
+    shallowResult,
+    ...(parsedSource.directProp !== undefined && { directProp: parsedSource.directProp }),
     flush: opts.flush,
     observedProps: Array.from(observedProps),
     ...(observedProps.has('*') && { allProps: true }),
@@ -392,8 +395,9 @@ function buildWatchSourceGetter(
   modelProps: Set<string>,
   observedProps: Set<string>,
   filename: string,
-  triggerRefs: Set<string>
-): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean; reactiveSources?: boolean[] } | null {
+  triggerRefs: Set<string>,
+  shallowResult = false
+): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean; reactiveSources?: boolean[]; directProp?: string } | null {
   sourceNode = unwrapSetupLiteral(sourceNode)!
   if (t.isMemberExpression(sourceNode) && !sourceNode.computed && t.isThisExpression(sourceNode.object) &&
     t.isIdentifier(sourceNode.property, { name: 'properties' })) {
@@ -422,9 +426,13 @@ function buildWatchSourceGetter(
   if (t.isArrowFunctionExpression(sourceNode) || t.isFunctionExpression(sourceNode)) {
     const normalized = rewriteRefValueAccesses(t.cloneNode(sourceNode, true), refLikeNames)
     collectObservedPropsFromNode(normalized, observedProps, modelProps)
-    const printed = printNativeFunction(normalized, filename)
+    const wholeProps = shallowResult && observedProps.has('*')
+    const projected = wholeProps ? projectWatchProps(normalized) : undefined
+    const printed = printNativeFunction(projected?.getter ?? normalized, filename)
+    const directProp = directWatchProp(normalized)
     return {
-      getterCode: `function() { return (${printed}).call(this); }`,
+      getterCode: `function(${projected?.parameter ?? ''}) { return (${printed}).call(this); }`,
+      ...(directProp !== undefined && { directProp }),
       implicitDeep: false,
       isMultiSource: false
     }

@@ -406,6 +406,7 @@ function createComponent(componentConfig) {
   if (templateRefs?.some(entry => entry.deferred)) componentConfig.methods._fmpDeferredRefReady = nativeDeferredRefReady;
   const mounted = lifetimes.ready || componentConfig.ready;
   lifetimes.ready = function() {
+    ${hasNativeWatchers ? 'this.__watchersReady = true;' : ''}
     try {
       return mounted?.apply(this, arguments);
     } finally {

@@ -839,10 +839,18 @@ function replace() { obj.value = { a: 1 }; index.value = 1 }
   const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
   const child = createWeChatInstance(options, { cfg: { k: 1 } })
   runWeChatLifecycle(child, 'attached')
+  setWeChatProperties(child, { cfg: { k: 1 } })
+  expect(child.data.cfgCalls).toBe(0)
+  runWeChatLifecycle(child, 'ready')
   child.replace()
   setWeChatProperties(child, { cfg: { k: 1 } })
   await flushWeChatWatchers()
   expect(child.viewData).toMatchObject({ objCalls: 1, cfgCalls: 1, itemCalls: 1 })
+
+  const changedBeforeReady = createWeChatInstance(options, { cfg: { k: 1 } })
+  runWeChatLifecycle(changedBeforeReady, 'attached')
+  setWeChatProperties(changedBeforeReady, { cfg: { k: 2 } })
+  expect(changedBeforeReady.data.cfgCalls).toBe(1)
 })
 
 it('shallow-compares unknown getter results without repeating callbacks during a flush', async () => {
@@ -871,6 +879,7 @@ function switchBranch() { flag.value = true }
   expect(result.status, result.stdout + result.stderr).toBe(0)
   const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
   const child = createWeChatInstance(options, { amount: 1 })
+  child.properties = child.data
   runWeChatLifecycle(child, 'attached')
   const callbacks = child.__watcherEntries.map((entry: { cb: () => void }) => vi.spyOn(entry, 'cb'))
   const counts = () => callbacks.map((callback: { mock: { calls: unknown[] } }) => callback.mock.calls.length)

@@ -42,10 +42,11 @@ const nativeWatcherMethods = {
     var reads = { raw: false, targets: new Map(), custom: new Set() };
     nativeWatcherReads = reads;
     try {
-      var val = entry.getter.call(this);
+      var props = entry.propsKeys && Object.fromEntries(entry.propsKeys.map(key => [key, this.properties[key]]));
+      var val = entry.getter.call(this, props);
       var shapeVersions = entry.deep > 0 ? new Map() : undefined;
       var key = this._watcherKey(val, entry, shapeVersions);
-      if (entry.snapshotPropsResult && key !== val) {
+      if (entry.propsKeys && key !== val) {
         val = Array.isArray(key) ? key.slice() :
           Object.create(Object.getPrototypeOf(val), Object.getOwnPropertyDescriptors(key));
       }
@@ -172,6 +173,12 @@ const nativeWatcherMethods = {
               }
             }
             entry.shapeVersions = shapeVersions;
+          }
+          if (entry.directProp && !this.__watchersReady && nextVal && typeof nextVal === 'object' &&
+              nextVal !== entry.prev && nativeStructuralEqual(nextVal, entry.prev)) {
+            entry.prev = nextVal;
+            entry.prevKey = nextKey;
+            continue;
           }
           if (entry.pendingInitial || shapeChanged || triggered || customTriggered ||
               this._watcherChanged(entry, nextVal, nextKey)) {
