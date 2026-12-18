@@ -217,8 +217,9 @@ export function transformVueTemplateElementNode(
   selection: UiSelection | null = null,
   root = false
 ): string {
-  node = { ...node, props: expandStaticObjectBindings(node.props, name => mapVueTemplateAttributeName(node.tag, name)) }
   let inline = getInlineSfc(context, node)
+  const props = expandStaticObjectBindings(node.props, name => mapVueTemplateAttributeName(node.tag, name))
+  if (props !== node.props) node = { ...node, props }
   const isVirtual = /^(?:block|slot|template|component|teleport|router-view|routerview|transition|keep-alive|keepalive|suspense)$/i.test(node.tag) ||
     Boolean(inline) || resolveUiTag(node.tag, context) !== undefined
   if (isVirtual) node = stripVirtualTemplateRefs(node, result, isTemplateRefProp)
