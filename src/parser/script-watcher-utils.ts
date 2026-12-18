@@ -8,7 +8,7 @@ import * as t from '@babel/types'
 import { generateCode, traverseAST } from '@/utils/index.js'
 import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './script-binding-utils.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
-import { directWatchProp, projectWatchProps, usesShallowWatchResult } from './script-watcher-result.js'
+import { directWatchProp, projectWatchProps, readWatchResultMode } from './script-watcher-result.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
 import { isNativeProps, isProjectedProps, isStaticPropsMemberObject } from './script-native-props.js'
 
@@ -23,6 +23,8 @@ export interface NativeWatcherSpec {
   once: boolean
   isMultiSource: boolean
   shallowResult: boolean
+  containerDepth?: number
+  containerSources?: number[]
   flush: 'pre' | 'post' | 'sync'
   observedProps: string[]
   allProps?: boolean
@@ -191,7 +193,7 @@ function parseWatchCall(
 
   const observedProps = new Set<string>()
   const triggerRefs = new Set<string>()
-  const shallowResult = (opts.deep === undefined || opts.deep === false) && usesShallowWatchResult(callPath.get('arguments')[0]!)
+  const mode = !opts.deep ? readWatchResultMode(callPath.get('arguments')[0]!) : 0
   const parsedSource = buildWatchSourceGetter(sourceNode, refLikeNames, reactiveNames, modelProps, observedProps, filename, triggerRefs)
   if (!parsedSource) return fail('不支持此监听源；请传入可静态分析的 ref、reactive、getter 或多源数组')
 
@@ -220,7 +222,9 @@ function parseWatchCall(
     ...(sourceDepths && { sourceDepths }),
     once: opts.once,
     isMultiSource: parsedSource.isMultiSource,
-    shallowResult,
+    shallowResult: typeof mode === 'number' && mode > 0,
+    ...(typeof mode === 'number' && mode > 1 && { containerDepth: mode }),
+    ...(Array.isArray(mode) && mode.some(Boolean) && { containerSources: mode }),
     ...(parsedSource.directProp !== undefined && { directProp: parsedSource.directProp }),
     flush: opts.flush,
     observedProps: Array.from(observedProps),

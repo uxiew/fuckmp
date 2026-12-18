@@ -5,6 +5,16 @@ const nativeWatcherMethods = {
     var proto = Object.getPrototypeOf(value);
     return proto === null || (Object.getPrototypeOf(proto) === null && proto.constructor?.name === 'Object');
   },
+  _watcherContainerChanged(value, prev, depth) {
+    if (Object.is(value, prev)) return false;
+    if (!depth || value == null || prev == null || typeof value !== 'object' || typeof prev !== 'object' ||
+        proxyTargets.has(value) || proxyTargets.has(prev) || rawObjects.has(value) || rawObjects.has(prev)) return true;
+    if (Array.isArray(value) ? !Array.isArray(prev) || value.length !== prev.length :
+        !this._watcherPlainObject(value) || !this._watcherPlainObject(prev)) return true;
+    const keys = Object.keys(value);
+    return keys.length !== Object.keys(prev).length || keys.some(key =>
+      !nativeHasOwn(prev, key) || this._watcherContainerChanged(value[key], prev[key], depth - 1));
+  },
   _watcherKey(val, entry, shapeVersions) {
     if (shapeVersions) return nativeWatcherSnapshot(val, entry.deep === true ? Infinity : entry.deep, shapeVersions, entry.sourceDepths);
     if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(val)) {
@@ -19,10 +29,11 @@ const nativeWatcherMethods = {
     if (entry.shapeVersions) {
       return !nativeStructuralEqual(nextKey, entry.prevKey);
     }
+    if (entry.containerDepth) return this._watcherContainerChanged(nextKey, entry.prevKey, entry.containerDepth);
     if ((entry.isMultiSource || entry.shallowResult) && Array.isArray(nextKey) && Array.isArray(entry.prevKey)) {
       if (nextKey.length !== entry.prevKey.length) return true;
       for (var i = 0; i < nextKey.length; i++) {
-        if (!Object.is(nextKey[i], entry.prevKey[i])) return true;
+        if (this._watcherContainerChanged(nextKey[i], entry.prevKey[i], entry.containerSources?.[i] || 0)) return true;
       }
       return false;
     }

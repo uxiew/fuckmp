@@ -24,12 +24,11 @@ export function stripVirtualTemplateRefs(
 
 export function registerNativeTemplateRef(
   prop: VueTemplateProp, result: TemplateTransformResult, context: TransformContext,
-  tagName: string | undefined, insideLoop: boolean, attrs: string[]
+  tagName: string | undefined, indices: readonly string[], attrs: string[]
 ): string | undefined {
   const name = prop.type === 6 ? prop.value?.content : undefined
-  if (!name || insideLoop || !tagName) {
-    warnTemplateRef(result, prop, insideLoop ? 'v-for 内的 ref 不支持数组引用；请使用静态 ref 或原生选择器' :
-      '仅支持静态 ref="名称"；动态或函数 ref 请改用原生选择器')
+  if (!name || !tagName) {
+    warnTemplateRef(result, prop, '仅支持静态 ref="名称"；动态或函数 ref 请改用原生选择器')
     return
   }
   const names = [...context.nativeTemplateRefBindings ?? []].flatMap(([binding, { key }]) => key === name ? [binding] : [])
@@ -44,12 +43,19 @@ export function registerNativeTemplateRef(
   const marker = `fmp-template-ref-${refs.length + 1}`
   const component = !isMiniprogramNativeComponentTag(transformVueTemplateTagName(tagName))
   const placeholder = component && nativeComponentPlaceholders.get(context)?.[toKebabCase(tagName)]
-  refs.push({ names, selector: '.' + marker, component, ...(placeholder && {
-    deferred: true, ...(placeholder.tag !== 'view' && { loading: true })
+  if (indices.length && new Set(indices).size !== indices.length) {
+    warnTemplateRef(result, prop, '嵌套 v-for 引用需要不同的索引变量；请显式声明各层索引')
+    return
+  }
+  refs.push({ names, selector: '.' + marker, component, ...(indices.length && { multiple: true }), ...(placeholder && {
+    deferred: true, ...(placeholder.tag !== 'view' && { loading: true }), ...(indices.length && { route: placeholder.route })
   }) })
   if (placeholder) attrs.push(`data-fmp-ref-route="${placeholder.route.replace(/"/g, '&quot;')}"`,
     `data-fmp-ref-marker="${marker}"`, 'bind:fmprefready="_fmpDeferredRefReady"')
-  return marker
+  if (indices.length && !component) attrs.push(`data-fmp-ref-index="${indices.map(index => `{{${index}}}`).join('-')}"`)
+  return indices.length && !component
+    ? marker + ' ' + marker + '-row-' + indices.map(index => `{{${index}}}`).join('-')
+    : marker
 }
 
 export function addTemplateRefClass(attrs: string[], refClass: string): void {

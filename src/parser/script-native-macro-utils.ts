@@ -10,6 +10,18 @@ import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { loweredSetupCalls } from './script-injected-write-utils.js'
 import { isStaticPropsMemberObject, projectNativeProps } from './script-native-props.js'
 
+export function validateNativeToRefsSpread(ast: t.File, filename: string): void {
+  traverseAST(ast, {
+    SpreadElement(path) {
+      const arg = path.node.argument
+      if (t.isCallExpression(arg) && getVueCallName(arg, path.scope) === 'toRefs') {
+        throw new NativeFunctionCodegenError(arg.loc?.start.line,
+          '原生 toRefs() 不支持展开；请使用 const { a, b } = toRefs(props) 或逐个 toRef(props, "key")', filename)
+      }
+    }
+  })
+}
+
 export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>(),
   validateEmitPayloads = false): CompositionApiWarning[] {
   const emitBindings = new Map<Binding, t.Identifier | undefined>()
@@ -108,6 +120,8 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
           if (binding) propBindings.set(binding, {})
         } else if (macro === 'defineProps' && t.isObjectPattern(id)) {
           for (const prop of id.properties) {
+            if (t.isRestElement(prop)) throw new NativeFunctionCodegenError(prop.loc?.start.line,
+              'defineProps() 解构暂不支持 rest；请保留 props 对象并显式读取需要的属性', filename)
             if (!t.isObjectProperty(prop)) continue
             const property = getStaticPropertyKey(prop)
             const target = t.isAssignmentPattern(prop.value) ? prop.value.left : prop.value

@@ -19,7 +19,7 @@ import { lowerLocalComposables } from './script-composable-utils.js'
 import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
 import { extractWxsImports, type WxsDeclaration } from './wxs-declarations.js'
 import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
-import { lowerMacroReferences } from './script-native-macro-utils.js'
+import { lowerMacroReferences, validateNativeToRefsSpread } from './script-native-macro-utils.js'
 import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attrs.js'
 import { collectSetupInitializers } from './script-setup-initializers.js'
 import { lowerSetupModuleImports, type SetupModuleImports, type SkipSetupModuleImport } from './script-setup-modules.js'
@@ -170,6 +170,7 @@ export class ScriptParser {
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename, isPage)
+      validateNativeToRefsSpread(ast, filename)
       const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
         ...lowerCompositionApiHelpers(ast, shallowRefs, filename, attrs.supported)]
       validateWatcherCalls(ast, filename)

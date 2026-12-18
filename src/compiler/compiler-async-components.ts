@@ -7,6 +7,28 @@ import { nativeComponentPlaceholders } from '@/transformer/vue-template-refs.js'
 import type { TransformContext } from '@/types/index.js'
 import { scanVueFiles } from '@/utils/index.js'
 import { InlineSfcError } from './compiler-result-utils.js'
+import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
+
+const defaultPlaceholders = new WeakMap<TransformContext, Array<{ file: string; line: number }>>()
+
+export function validateDefaultPlaceholderCycles(
+  records: ReadonlyMap<string, CompiledRuntimeRecord>
+): void {
+  for (const [caller, { context }] of records) {
+    for (const { file, line } of defaultPlaceholders.get(context) ?? []) {
+      const seen = new Set<string>()
+      const pending = [file]
+      while (pending.length) {
+        const next = pending.pop()!
+        if (next === caller) throw new InlineSfcError(context.filename, line,
+          'crossPackagePlaceholder 不能间接引用自身；请移除占位组件到调用方的组件引用，或使用不同的占位组件')
+        if (seen.has(next)) continue
+        seen.add(next)
+        for (const child of records.get(next)?.context.components.values() ?? []) pending.push(child)
+      }
+    }
+  }
+}
 
 export async function resolveCrossPackagePlaceholder(
   input: string, importer: string, line: number, explicit: string | undefined, configured: unknown,
@@ -58,6 +80,7 @@ export async function registerCrossPackageComponent(context: TransformContext, i
     const loadingRoute = route(loading)
     const outsideProject = loadingRoute.startsWith('../') || isAbsolute(loadingRoute) || isDeclaredPage(loadingRoute, app)
     if (explicitPlaceholder) {
+      if (loadingRoute === caller) return fail('loadingComponent 不能指向调用方组件自身')
       const loadingRoot = findSubpackageRoot(loadingRoute, packages)
       if (outsideProject || loadingRoot && loadingRoot !== from?.root) {
         return fail('loadingComponent 必须是主包或调用方所在包内的原生组件')
@@ -68,6 +91,9 @@ export async function registerCrossPackageComponent(context: TransformContext, i
         knownPackages && !loadingRoute.startsWith('pages/') && findSubpackageRoot(loadingRoute, await inferPackages())) {
         return fail('crossPackagePlaceholder 必须是主包内的原生组件')
       }
+      const sites = defaultPlaceholders.get(context) ?? []
+      sites.push({ file: loading, line })
+      defaultPlaceholders.set(context, sites)
     }
     tag = 'fmp-package-placeholder-' + toKebabCase(name)
     context.components.set(tag, loading)

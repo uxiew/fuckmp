@@ -306,6 +306,49 @@ watch(card, (next, prev) => {
   expect(JSON.parse(await readFile(join(output, 'other/components/Card.json'), 'utf8')).component).toBe(true)
 })
 
+it.each(['explicit', 'configured'] as const)('rejects recursive %s loading at the component reference line', async mode => {
+  await writeSources({
+    'app.json': JSON.stringify({ subpackages: [{ root: 'other', pages: ['pages/index'] }] }),
+    ...(mode === 'configured' && { 'vue3mp.config.json': JSON.stringify({ crossPackagePlaceholder: 'components/Loading.vue' }) }),
+    'pages/index.vue': '<template><Loading /></template><script setup>import Loading from "../components/Loading.vue"</script>',
+    'components/Loading.vue': mode === 'explicit' ? `<template><Card /></template>
+<script setup>
+import { defineAsyncComponent } from 'vue'
+import Loading from './Loading.vue'
+const Card = defineAsyncComponent({ loader: () => import('../other/components/Card.vue'), loadingComponent: Loading })
+</script>` : '<template><Inner /></template><script setup>import Inner from "./Inner.vue"</script>',
+    'components/Inner.vue': `<template><Card /></template>
+<script setup>
+import Card from '../other/components/Card.vue'
+</script>`,
+    'other/pages/index.vue': '<template><view /></template>',
+    'other/components/Card.vue': '<template><view /></template>'
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(mode === 'explicit' ?
+    /components\/Loading\.vue:5:.*loadingComponent 不能指向调用方组件自身/ :
+    /components\/Inner\.vue:3:.*crossPackagePlaceholder 不能间接引用自身/)
+})
+
+it.each([
+  ['const props = defineProps(["amount"])\nconst x = { ...toRefs(props) }', /index\.vue:5:.*toRefs\(\) 不支持展开/],
+  ['const { amount, ...x } = defineProps(["amount", "extra"])', /index\.vue:4:.*defineProps\(\) 解构暂不支持 rest/]
+] as const)('diagnoses unsupported props expansion at its source line', async (script, diagnostic) => {
+  await writeSources({
+    'pages/index.vue': '<template><Card /></template><script setup>import Card from "../components/index.vue"</script>',
+    'components/index.vue': `<template><view /></template>
+<script setup>
+import { toRefs } from 'vue'
+${script}
+function read() { return x }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(diagnostic)
+})
+
 it('reports a static import into an independent subpackage at the import line', async () => {
   await writeSources({
     'app.json': JSON.stringify({ pages: ['pages/index'], subpackages: [{ root: 'other', independent: true, pages: ['pages/index'] }] }),
@@ -901,6 +944,37 @@ function switchBranch() { flag.value = true }
   child.switchBranch()
   await flushWeChatWatchers()
   expect(counts()).toEqual([1, 1, 1, 1, 0])
+})
+
+it('compares fresh nested containers and each multi-source getter without recursive updates', async () => {
+  await writeSources({
+    'pages/index.vue': '<template><Card /></template><script setup>import Card from "../components/Card.vue"</script>',
+    'components/Card.vue': `<template><view>{{ calls }}</view></template>
+<script setup>
+import { ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const list = ref([{ n: 1 }])
+const calls = ref(0)
+watch([() => props.amount, () => ({ ...props })], () => { calls.value++ })
+watch(() => [{ ...props }], () => { calls.value++ }, { deep: false })
+watch(() => list.value.map(x => ({ ...x })), () => { calls.value++ })
+function change() { list.value[0].n++ }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  child.properties = child.data
+  runWeChatLifecycle(child, 'attached')
+  await flushWeChatWatchers()
+  expect(child.data.calls).toBe(0)
+  setWeChatProperties(child, { amount: 2 })
+  await flushWeChatWatchers()
+  expect(child.data.calls).toBe(2)
+  child.change()
+  await flushWeChatWatchers()
+  expect(child.data.calls).toBe(3)
 })
 
 it.each([

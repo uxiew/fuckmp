@@ -197,11 +197,12 @@ Vue 3.5 `useId` 用于生成应用内唯一、SSR 与客户端渲染稳定一致
 
 静态 `ref="target"` 可绑定 `const target = ref(null)` 或 `const handle = useTemplateRef('target')`。编译器保留用户的 id 和 class，并添加供微信原生查询使用的 class：
 
-- 对独立小程序组件，`.value` 是 `selectComponent` 的返回值，不是 Vue 公开实例；跨组件数据流优先用 props/emits。
+- 对独立小程序组件，`.value` 是 `selectComponent` 的返回值；`v-for` 中的静态 ref 则返回 `selectAllComponents` 查询得到的数组。跨组件数据流优先用 props/emits。
 - 对微信原生元素，`.value` 是带 `selector` 和 `query()` 的句柄。比如用 `handle.value?.query()?.boundingClientRect(callback).exec()` 查询布局，不能调用 DOM API。
 - 初次查询在原生 ready 时执行，有模板 ref 的 SFC 会在查询完成后执行 `onMounted`；`await nextTick()` 等待本批渲染及查询。被 `v-if` 移除的引用及卸载后的引用为 `null`。
 - 跨分包占位不是模板 ref 的值。真实组件 ready 后通知父级重新查询，在值变化时更新依赖它的 computed 和 watcher，不轮询。未加载时读到 `null`；已有原生节点的 ref 仍通过原生查询读取。不要手动给绑定模板的 ref 写 `.value`：ready 后的查询结果优先。
-- 句柄只用于脚本，不同步至 WXML data。动态 key、动态或函数引用、`v-for` 引用数组及无独立原生节点的标签会产生带行号的降级诊断；需要这些形态时可直接使用原生选择器。
+- `v-for` 中的静态 ref（包括 `useTemplateRef`）在 ready 后按原生查询顺序返回数组；条件节点消失、列表变更或跨分包组件替换后会重新查询，没有匹配项时返回空数组。原生元素的句柄按渲染位置查询。嵌套循环请使用互不遮蔽的索引变量。
+- 句柄只用于脚本，不同步至 WXML data。动态 key、动态或函数引用及无独立原生节点的标签会产生带行号的降级诊断；需要这些形态时可直接使用原生选择器。
 
 验证测试：`tests/e2e/use-template-ref-native.test.ts`。
 
