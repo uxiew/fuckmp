@@ -10,6 +10,7 @@ import { getSetupFunctionPath, getVueCallName, isSetupDeclaration } from './scri
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
 import { directWatchProp, projectWatchProps, usesShallowWatchResult } from './script-watcher-result.js'
 import { NativeFunctionCodegenError, printNativeFunction } from './native-function-codegen.js'
+import { isNativeProps, isProjectedProps, isStaticPropsMemberObject } from './script-native-props.js'
 
 export interface NativeWatcherSpec {
   kind: 'watch' | 'watchEffect'
@@ -274,6 +275,7 @@ function parseWatchEffectCall(
         path.skip()
         return
       }
+      if (isProjectedProps(path.node)) observedProps.add('*')
       const callee = path.node.callee
       if (t.isMemberExpression(callee) && !callee.computed && t.isThisExpression(callee.object) &&
         t.isIdentifier(callee.property) && !scanned.has(callee.property.name)) {
@@ -297,6 +299,8 @@ function parseWatchEffectCall(
       ) {
         return
       }
+
+      if (isNativeProps(path.node) && !isStaticPropsMemberObject(path)) observedProps.add('*')
 
       // this.properties.<prop>
       if (
@@ -362,14 +366,16 @@ function parseWatchEffectCall(
   }
   scan(normalizedEffect)
 
-  if (deps.length === 0 && !(t.isBlockStatement(effectNode.body) && effectNode.body.body.length === 0)) {
+  const allProps = observedProps.has('*')
+  if (!allProps && deps.length === 0 && !(t.isBlockStatement(effectNode.body) && effectNode.body.body.length === 0)) {
     return fail('无法静态追踪回调的响应式依赖；请在内联回调中直接读取依赖')
   }
 
   const clonedEffect = cloneAndRewriteCleanup(effectNode, callPath.scope, refLikeNames)
   const printedEffect = printNativeFunction(clonedEffect, filename)
   const callbackCode = `function(__onCleanup) { return (${printedEffect}).call(this, __onCleanup); }`
-  const sourceGetterCode = `function() { return [${deps.join(', ')}]; }`
+  const sources = allProps ? ['...Object.values(props)', ...deps] : deps
+  const sourceGetterCode = `function(${allProps ? 'props' : ''}) { return [${sources.join(', ')}]; }`
 
   return {
     kind: 'watchEffect',
@@ -383,6 +389,7 @@ function parseWatchEffectCall(
     shallowResult: false,
     flush: apiName === 'watchSyncEffect' ? 'sync' : apiName === 'watchPostEffect' ? 'post' : opts.flush,
     observedProps: Array.from(observedProps),
+    ...(allProps && { allProps }),
     triggerRefs: [...triggerRefs],
     ...(stopHandle && { stopHandle })
   }
@@ -398,8 +405,7 @@ function buildWatchSourceGetter(
   triggerRefs: Set<string>
 ): { getterCode: string; implicitDeep: boolean; isMultiSource: boolean; reactiveSources?: boolean[]; directProp?: string } | null {
   sourceNode = unwrapSetupLiteral(sourceNode)!
-  if (t.isMemberExpression(sourceNode) && !sourceNode.computed && t.isThisExpression(sourceNode.object) &&
-    t.isIdentifier(sourceNode.property, { name: 'properties' })) {
+  if (isNativeProps(sourceNode) || isProjectedProps(sourceNode)) {
     observedProps.add('*')
     return { getterCode: 'function(props) { return props; }', implicitDeep: true, isMultiSource: false }
   }
@@ -464,6 +470,9 @@ function buildWatchSourceGetter(
 function collectObservedPropsFromNode(node: t.Node, observedProps: Set<string>, modelProps: Set<string>): void {
   const isolated = t.file(t.program([t.expressionStatement(t.cloneNode(node as t.Expression, true))]))
   traverseAST(isolated, {
+    CallExpression(path) {
+      if (isProjectedProps(path.node)) observedProps.add('*')
+    },
     MemberExpression(path) {
       const { object, property, computed } = path.node
       if (!computed && t.isThisExpression(object) && t.isIdentifier(property, { name: 'properties' })) {

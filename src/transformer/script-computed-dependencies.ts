@@ -5,6 +5,7 @@ import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
 import { nativeAttrProperty } from '@/utils/native-attrs.js'
 import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
+import { isProjectedProps, isStaticPropsMemberObject, staticPropsMemberKey } from '@/parser/script-native-props.js'
 
 const globals = new Set([
   '__fmpComposition',
@@ -13,23 +14,12 @@ const globals = new Set([
   'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'Intl'
 ])
 
-function memberKey(node: t.MemberExpression | t.OptionalMemberExpression): string | undefined {
-  if (!node.computed && t.isIdentifier(node.property)) return node.property.name
-  if (node.computed && (t.isStringLiteral(node.property) || t.isNumericLiteral(node.property))) {
-    return String(node.property.value)
-  }
-  return undefined
-}
+type WholePropsAccess = NodePath<t.CallExpression | t.MemberExpression | t.OptionalMemberExpression>
 
-function isWholePropsAccess(access: NodePath): boolean {
-  const next = access.parentPath
-  return !((next?.isMemberExpression() || next?.isOptionalMemberExpression()) &&
-    next.node.object === access.node && memberKey(next.node) !== undefined)
-}
-
-function replaceWholeProps(access: NodePath<t.MemberExpression | t.OptionalMemberExpression>, props: string[]): void {
+function replaceWholeProps(access: WholePropsAccess, props: string[]): void {
+  const instance = t.isCallExpression(access.node) ? access.node.arguments[0] : access.node.object
   access.replaceWith(t.callExpression(t.memberExpression(t.identifier('__fmpComposition'), t.identifier('snapshotProps')), [
-    t.cloneNode(access.node.object as t.Expression), t.arrayExpression(props.map(prop => t.stringLiteral(prop)))
+    t.cloneNode(instance as t.Expression), t.arrayExpression(props.map(prop => t.stringLiteral(prop)))
   ]))
 }
 
@@ -37,11 +27,15 @@ function projectSetupComputed(getter: string, props: string[]): string {
   const ast = parseScript(`(${getter})`)
   const statement = ast.program.body[0] as t.ExpressionStatement
   const visit = (access: NodePath<t.MemberExpression | t.OptionalMemberExpression>) => {
-    if (t.isThisExpression(access.node.object) && memberKey(access.node) === 'properties' && isWholePropsAccess(access)) {
+    if (t.isThisExpression(access.node.object) && staticPropsMemberKey(access.node) === 'properties' && !isStaticPropsMemberObject(access)) {
       replaceWholeProps(access, props)
     }
   }
-  traverseAST(ast, { MemberExpression: visit, OptionalMemberExpression: visit })
+  traverseAST(ast, {
+    MemberExpression: visit,
+    OptionalMemberExpression: visit,
+    CallExpression(path) { if (isProjectedProps(path.node)) replaceWholeProps(path, props) }
+  })
   return generateCode(statement.expression).code
 }
 
@@ -52,21 +46,24 @@ export function applyComputedDependencies(context: TransformContext, variables: 
   const observedProps = new Set<string>()
   for (const [name, computed] of Object.entries(context.computed)) {
     const dependencies = { paths: new Set<string>(), computed: new Set<string>(), unknown: false, dynamicInject: false }
-    const wholeProps: Array<NodePath<t.MemberExpression | t.OptionalMemberExpression>> = []
+    const wholeProps: WholePropsAccess[] = []
     direct.set(name, dependencies)
+    function readWholeProps(access: WholePropsAccess): void {
+      declaredProps.forEach(prop => dependencies.paths.add(prop))
+      wholeProps.push(access)
+    }
     function readInstanceAccess(access: NodePath | null): void {
       if (!access || (!access.isMemberExpression() && !access.isOptionalMemberExpression())) {
         dependencies.unknown = true
         return
       }
-      const key = memberKey(access.node)
+      const key = staticPropsMemberKey(access.node)
       const next = access.parentPath
       const field = (next.isMemberExpression() || next.isOptionalMemberExpression()) &&
-        next.node.object === access.node ? memberKey(next.node) : undefined
+        next.node.object === access.node ? staticPropsMemberKey(next.node) : undefined
       if (key === 'properties' || key === 'data') {
         if (key === 'properties' && field === undefined) {
-          declaredProps.forEach(prop => dependencies.paths.add(prop))
-          wholeProps.push(access)
+          readWholeProps(access)
         } else if (field === undefined) {
           dependencies.unknown = true
         } else if (key === 'data' && Object.hasOwn(context.computed, field)) {
@@ -90,6 +87,11 @@ export function applyComputedDependencies(context: TransformContext, variables: 
     try {
       const ast = parseScript(`function getter() { ${computed.getter ?? ''} }`)
       traverseAST(ast, {
+        CallExpression(path) {
+          if (!isProjectedProps(path.node)) return
+          readWholeProps(path)
+          path.skip()
+        },
         ReferencedIdentifier(path) {
           if (!path.scope.getBinding(path.node.name) && !globals.has(path.node.name)) dependencies.unknown = true
         },

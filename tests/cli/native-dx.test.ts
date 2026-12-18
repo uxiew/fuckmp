@@ -951,6 +951,138 @@ watch(${source}, () => { calls.value++ }, { flush: 'sync'${deep} })
   }
 })
 
+it.each([
+  ['watchEffect', 'Object.keys(props)', ['amount', 'label'], ['amount', 'label']],
+  ['watchPostEffect', '({ ...props })', { amount: 1, label: 'start' }, { amount: 2, label: 'next' }],
+  ['watchSyncEffect', '({ ...props })', { amount: 1, label: 'start' }, { amount: 2, label: 'next' }]
+] as const)('%s tracks standalone whole props without reacting to native data', async (api, read, initial, updated) => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/card-props.ts': 'export interface Props { amount: number; label?: string }',
+    'components/Card.vue': `<template><view>{{ captured }} {{ runs }} {{ marker }}</view></template>
+<script setup>
+import { inject, ref, ${api} } from 'vue'
+import type { Props } from './card-props'
+const props = withDefaults(defineProps<Props>(), { label: 'start' })
+const marker = inject('marker', 0)
+const captured = ref(null)
+const runs = ref(0)
+${api}(() => {
+  captured.value = ${read}
+  runs.value++
+})
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options, { amount: 1 })
+  expect(child.properties).toHaveProperty('fmpInject')
+  child.properties = child.data
+  runWeChatLifecycle(child, 'attached')
+  await flushWeChatWatchers()
+  expect(child.data).toMatchObject({ captured: initial, runs: 1 })
+
+  child.setData({ nativeOnly: 10 })
+  setWeChatProperties(child, { amount: 1 })
+  await flushWeChatWatchers()
+  expect(child.data.runs).toBe(1)
+
+  setWeChatProperties(child, { amount: 2 })
+  await flushWeChatWatchers()
+  expect(child.data.runs).toBe(2)
+  setWeChatProperties(child, { label: 'next' })
+  await flushWeChatWatchers()
+  expect(child.data).toMatchObject({ captured: updated, runs: 3 })
+  expect(child.data.captured).toEqual(updated)
+})
+
+it('projects whole props from setup initializers, hooks, methods, watcher callbacks, and computed setters', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card :amount="1" /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><button id="inspect" @tap="tap">{{ dataOnly }} {{ marker }}</button></template>
+<script setup>
+import { computed, inject, onMounted, ref, watch } from 'vue'
+const props = defineProps({ amount: Number })
+const marker = inject('marker', 0)
+const dataOnly = ref(9)
+const alias = props
+const copy = { ...props }
+const mounted = ref(null)
+const watched = ref(null)
+const written = ref(null)
+const tapped = ref(null)
+const nested = computed(() => [0].map(function () { return { ...props } })[0])
+const writable = computed({
+  get() { return props.amount },
+  set(value) { written.value = { value, props: { ...props } } }
+})
+onMounted(() => { mounted.value = { ...props } })
+watch(() => props.amount, () => { watched.value = JSON.stringify(props) }, { flush: 'sync' })
+function inspect(key) {
+  return { keys: Object.keys(props), copy: { ...props }, dynamic: props[key] ?? null,
+    direct: [props.amount, props?.amount, props['amount']] }
+}
+function tap() { tapped.value = [inspect('dataOnly'), inspect('amount')] }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const card = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(card.options, { amount: 1 })
+  expect(child.properties).toHaveProperty('fmpInject')
+  child.properties = child.data
+  runWeChatLifecycle(child, 'attached')
+  runWeChatLifecycle(child, 'ready')
+  await flushWeChatWatchers()
+  expect(child.data.alias).toEqual({ amount: 1 })
+  expect(child.data.copy).toEqual({ amount: 1 })
+  expect(child.data.mounted).toEqual({ amount: 1 })
+  expect(child.data.nested).toEqual({ amount: 1 })
+
+  setWeChatProperties(child, { amount: 2 })
+  child.writable.value = 42
+  dispatchWeChatEvent(child, card.wxml, '#inspect', 'tap')
+  await flushWeChatWatchers()
+  expect({ ...child.alias }).toEqual({ amount: 2 })
+  expect(child.data.copy).toEqual({ amount: 1 })
+  expect(child.data.watched).toBe('{"amount":2}')
+  expect(child.data.nested).toEqual({ amount: 2 })
+  expect(child.data.written).toEqual({ value: 42, props: { amount: 2 } })
+  expect(child.data.tapped).toEqual([
+    { keys: ['amount'], copy: { amount: 2 }, dynamic: null, direct: [2, 2, 2] },
+    { keys: ['amount'], copy: { amount: 2 }, dynamic: 2, direct: [2, 2, 2] }
+  ])
+})
+
+it('projects an empty props declaration without picking up native fields', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><Card /></template>
+<script setup>import Card from '../components/Card.vue'</script>`,
+    'components/Card.vue': `<template><view>{{ captured }}</view></template>
+<script setup>
+import { ref, watchEffect } from 'vue'
+const props = defineProps({})
+const captured = ref(null)
+watchEffect(() => { captured.value = { ...props } })
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'components/Card', 'Component')
+  const child = createWeChatInstance(options)
+  child.properties = child.data
+  runWeChatLifecycle(child, 'attached')
+  await flushWeChatWatchers()
+  expect(child.data.captured).toEqual({})
+  const callback = vi.spyOn(child.__watcherEntries[0], 'cb')
+  child.setData({ nativeOnly: 1 })
+  await flushWeChatWatchers()
+  expect(callback).not.toHaveBeenCalled()
+})
+
 it.each(['pre', 'sync', 'post'])('observes defineModel through native property and child writes (flush: %s)', async flush => {
   await writeSources({
     'pages/index.vue': `<template><Card v-model="value" /><button id="parent" @tap="inc" /></template>
