@@ -120,7 +120,8 @@ export function extractWxmlTemplateExpression(exp: VueTemplateExpression | strin
 export function resolveVueTemplateForKeyExpression(
   node: VueTemplateFor,
   valueAlias: string,
-  context?: TransformContext
+  context?: TransformContext,
+  bindings?: ReadonlyMap<string, string>
 ): string | undefined {
   const firstChild = node.children?.[0]
   const keyProp = firstChild && 'props' in firstChild
@@ -136,6 +137,7 @@ export function resolveVueTemplateForKeyExpression(
   if (!key) return undefined
 
   const fullKeyExpression = extractVueTemplateExpression(key, context)
+  if (!keyProp && bindings?.has(fullKeyExpression)) return bindings.get(fullKeyExpression)
 
   if (fullKeyExpression === valueAlias) return '*this'
 

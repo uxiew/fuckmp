@@ -17,6 +17,7 @@ import { finalizeWxmlLiterals } from './wxml-literals.js'
 import { getInlineSfc } from './sfc-inline.js'
 import { renderBindingNormalizer } from './wxml-binding-normalization.js'
 import { isDynamicComponentTag } from './vue-template-dynamic-components.js'
+import { StaticTemplateLoweringError } from './vue-template-static-lowering.js'
 
 // 导入标准的转换结果类型
 import type { TemplateTransformResult } from './template-transformer.js'
@@ -104,6 +105,7 @@ export class VueTemplateTransformer {
       return result
 
     } catch (error) {
+      if (error instanceof StaticTemplateLoweringError) throw error
       logger.error(`Vue AST 模板转换失败: ${context.filename}`, error instanceof Error ? error : undefined)
       recordUnsupportedTemplateFeatures(context, 'Vue AST 转换异常，已回退到模板字符串转换')
       // 回退到字符串处理

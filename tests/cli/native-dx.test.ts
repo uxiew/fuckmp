@@ -997,6 +997,29 @@ function change() { list.value[0].n++ }
   expect(child.data.calls).toBe(3)
 })
 
+it('compares a filtered array nested in a watcher result', async () => {
+  await writeSources({
+    'pages/index.vue': `<template><button @tap="change">{{ calls }}</button></template>
+<script setup>
+import { ref, watch } from 'vue'
+const list = ref([{ active: true }])
+const calls = ref(0)
+watch(() => ({ l: list.value.filter(item => item.active) }), () => { calls.value++ })
+function change() { list.value.push({ active: true }) }
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  const { options } = await loadWeChatRegistration(join(root, 'dist'), 'pages/index', 'Page')
+  const page = createWeChatInstance(options)
+  runWeChatLifecycle(page, 'onLoad')
+  await flushWeChatWatchers()
+  expect(page.data.calls).toBe(0)
+  page.change()
+  await flushWeChatWatchers()
+  expect(page.data.calls).toBe(1)
+})
+
 it.each([
   ['', 'props', ''],
   ['', '() => ({ ...props })', ', deep: true'],

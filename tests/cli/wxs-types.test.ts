@@ -39,11 +39,25 @@ it('generates members and updates the companion when static exports change', asy
   expect(updated).not.toContain('amount')
 })
 
+it('generates declarations for unconditional named member assignments', async () => {
+  await writeFile(source, "function amount(n) { return n; }\nmodule.exports.amount = amount;\nmodule['exports']['digits'] = 2;")
+  await generate()
+  const output = await readFile(companion, 'utf8')
+  expect(output).toContain('"amount": (...args: any[]) => any;')
+  expect(output).toContain('"digits": number;')
+  await writeFile(source, "module.exports.digits = 'two';")
+  await createWxsTypesCommand().parseAsync(['--check', source], { from: 'user' })
+  expect(process.exitCode).toBe(1)
+  expect(await readFile(companion, 'utf8')).toBe(output)
+})
+
 it.each([
   "module.exports = require('./dep.wxs');",
   'module.exports = { amount: function (n) { return n; } }; module.exports.extra = 2;',
   'module.exports = { amount: function (n) { return n; } }; exports.extra = 2;',
-  'var module = {}; module.exports = { digits: 2 };'
+  'var module = {}; module.exports = { digits: 2 };',
+  'module.exports.digits = 2; if (true) module.exports.extra = 2;',
+  'module.exports.digits = 2; var alias = module.exports; alias.extra = 2;'
 ])('falls back and removes a stale generated declaration for %s', async code => {
   await writeFile(source, 'module.exports = { digits: 2 };')
   await generate()

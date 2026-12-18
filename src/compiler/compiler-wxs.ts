@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { parse } from '@babel/parser'
+import type { NodePath } from '@babel/traverse'
 import type { Node } from '@babel/types'
 import { WxsError, type WxsDeclaration } from '@/parser/wxs-declarations.js'
 import type { TransformContext } from '@/types/index.js'
@@ -213,11 +214,14 @@ function inspectWxs(code: string, file: string, firstLine: number, methods: Read
       }
       if (methods && callee.type === 'MemberExpression' && callee.object.type === 'Identifier' &&
         memberName(callee) === 'callMethod') {
-        const receiver = path.scope.getBinding(callee.object.name)
-        const fn = receiver?.scope.path.node
-        if (callee.object.name === 'ownerInstance' || receiver?.kind === 'param' &&
-          (fn?.type === 'FunctionDeclaration' || fn?.type === 'FunctionExpression') && fn.params[1] === receiver.identifier) {
-          const method = node.arguments[0]
+        const scope = path.getFunctionParent()
+        const receiver = readWxsLocal(path, callee.object.name, scope) ?? callee.object
+        const binding = receiver.type === 'Identifier' ? path.scope.getBinding(receiver.name) : undefined
+        const fn = binding?.scope.path.node
+        if (receiver.type === 'Identifier' && (receiver.name === 'ownerInstance' && !binding || binding?.kind === 'param' &&
+          (fn?.type === 'FunctionDeclaration' || fn?.type === 'FunctionExpression') && fn.params[1] === binding.identifier)) {
+          const target = node.arguments[0]
+          const method = target?.type === 'Identifier' ? readWxsLocal(path, target.name, scope) : target
           if (method?.type === 'StringLiteral' && !Object.hasOwn(methods, method.value)) {
             warn(file, firstLine + (node.loc?.start.line ?? 1) - 1, `WXS: callMethod 找不到逻辑层方法 ${JSON.stringify(method.value)}`)
           }
@@ -233,6 +237,18 @@ function inspectWxs(code: string, file: string, firstLine: number, methods: Read
     }
   })
   return { dependencies, terminators }
+}
+
+function readWxsLocal(path: NodePath, name: string, fn: NodePath | null) {
+  if (!fn) return undefined
+  const binding = path.scope.getBinding(name)
+  const declaration = binding?.path
+  if (!binding?.constant || !declaration?.isVariableDeclarator() || declaration.parentPath?.parentPath?.node !==
+      (fn.node.type === 'FunctionDeclaration' || fn.node.type === 'FunctionExpression' ? fn.node.body : undefined) ||
+      (declaration.node.end ?? Infinity) >= (path.node.start ?? 0)) return undefined
+  const init = declaration.node.init
+  if (init?.type === 'Identifier' && declaration.scope.getBinding(init.name) !== path.scope.getBinding(init.name)) return undefined
+  return init
 }
 
 function memberName({ property, computed }: Extract<Node, { type: 'MemberExpression' }>): string | undefined {

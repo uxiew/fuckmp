@@ -217,16 +217,19 @@ function rewriteCode(code: string, scope: SlotScope, shadow: ReadonlySet<string>
       if (shadow.has(name) || !path.isReferencedIdentifier() || path.scope.hasBinding(name)) return
       if (name === scope.objectName) {
         const parent = path.parentPath
-        if (parent?.isMemberExpression() && parent.node.object === path.node && !parent.node.computed &&
-          t.isIdentifier(parent.node.property)) {
-          const replacement = scope.resolveMember(parent.node.property.name)
-          if (replacement === null) scope.problems.add(`"${name}.${parent.node.property.name}" 无法静态解析`)
+        const key = parent?.isMemberExpression() && parent.node.object === path.node
+          ? parent.node.computed ? (t.isStringLiteral(parent.node.property) ? parent.node.property.value : undefined)
+            : (t.isIdentifier(parent.node.property) ? parent.node.property.name : undefined)
+          : undefined
+        if (key !== undefined && parent) {
+          const replacement = scope.resolveMember(key)
+          if (replacement === null) scope.problems.add(`"${name}.${key}" 无法静态解析`)
           else {
             parent.replaceWith(parseExpression(replacement))
             parent.skip()
           }
         } else {
-          scope.problems.add(`"${name}" 只能以 ${name}.属性 的形式静态解析`)
+          scope.problems.add(`"${name}" 只能用点语法或字符串字面量键静态读取`)
         }
         return
       }

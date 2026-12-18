@@ -1,5 +1,6 @@
 import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { parse } from '@babel/parser'
+import type { MemberExpression, Node } from '@babel/types'
 import { Command } from 'commander'
 import { traverseAST } from '@/utils/ast-utils.js'
 import { logger } from '@/utils/index.js'
@@ -110,7 +111,45 @@ function inferExports(code: string, file: string): Map<string, string> | undefin
     })
     return stable ? shape : undefined
   }
-  return undefined
+  return inferNamedExports(ast)
+}
+
+function memberKey(node: MemberExpression): string | undefined {
+  return node.computed ? node.property.type === 'StringLiteral' ? node.property.value : undefined :
+    node.property.type === 'Identifier' ? node.property.name : undefined
+}
+
+function inferNamedExports(ast: ReturnType<typeof parse>): Map<string, string> | undefined {
+  const modules = new Set<Node>()
+  const shape = new Map<string, string>()
+  let stable = true
+  traverseAST(ast, {
+    Program(path) {
+      for (const statement of ast.program.body) {
+        if (statement.type !== 'ExpressionStatement' || statement.expression.type !== 'AssignmentExpression') continue
+        const { operator, left, right } = statement.expression
+        if (operator !== '=' || left.type !== 'MemberExpression' || left.object.type !== 'MemberExpression' ||
+          memberKey(left.object) !== 'exports' || left.object.object.type !== 'Identifier' ||
+          left.object.object.name !== 'module' || path.scope.hasBinding('module')) continue
+        const key = memberKey(left)
+        const binding = right.type === 'Identifier' ? path.scope.getBinding(right.name) : undefined
+        const local = binding?.constant ? binding.path.node : undefined
+        const declared = local?.type === 'VariableDeclarator' && (local.start ?? Infinity) < (left.start ?? -1) &&
+          binding?.path.parentPath?.parentPath?.isProgram()
+        const type = local?.type === 'FunctionDeclaration' && binding?.path.parentPath?.isProgram() ? callable :
+          valueType(declared ? local.init : right)
+        if (!key || key === '__proto__' || !type) { stable = false; return }
+        modules.add(left.object.object)
+        shape.set(key, type)
+      }
+    },
+    Identifier(path) {
+      const { name } = path.node
+      if ((name === 'module' || name === 'exports') && !modules.has(path.node) && !path.scope.getBinding(name) &&
+        (path.parent.type === 'AssignmentExpression' && path.key === 'left' || path.isReferencedIdentifier())) stable = false
+    }
+  })
+  return stable && shape.size ? shape : undefined
 }
 
 const callable = '(...args: any[]) => any'

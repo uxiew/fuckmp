@@ -27,6 +27,50 @@ describe('Vue 模板指令转换测试', () => {
     testFiles = []
   })
 
+  it('lowers static object bindings and shallow loop aliases into native attributes and event data', async () => {
+    const file = 'pages/static-bind-loop.vue'
+    testFiles.push(file)
+    const path = await createTestFile(file, `<template>
+  <button v-for="({ id, label: title }, i) in rows" :key="id"
+    id="old" v-bind="{ id: 'row', title, disabled: busy }" @tap="pick(id)">
+    {{i}}: {{title}}<text v-for="title in labels">{{title}}</text>
+  </button>
+</template>
+<script setup>
+const rows = [{ id: 1, label: 'A' }]
+const busy = false
+const labels = ['B']
+function pick(id) { console.log(id) }
+</script>`)
+    await compiler.compileFile(path)
+    const wxml = await readTestFile('output/pages/static-bind-loop.wxml')
+    expect(wxml).toMatch(/wx:for-item="(\w+)"[^>]*wx:key="id"/)
+    const row = /wx:for-item="(\w+)"/.exec(wxml)![1]
+    expect(wxml).toContain('id="{{\'row\'}}"')
+    expect(wxml).not.toContain('id="old"')
+    expect(wxml).toContain(`title="{{${row}.label}}"`)
+    expect(wxml).toContain('disabled="{{busy}}"')
+    expect(wxml).toContain(`{{${row}.label}}`)
+    expect(wxml).toContain(`{{${row}.id}}`)
+    expect(wxml).toContain('{{title}}')
+  })
+
+  it.each([
+    ['<view v-bind="{ [key]: value }" />', 'v-bind'],
+    ['<view v-for="({ id = 0 }) in rows">{{id}}</view>', 'v-for']
+  ])('rejects unsupported static lowering at the SFC source line: %s', async (markup, directive) => {
+    const file = 'pages/unsupported-lowering.vue'
+    testFiles.push(file)
+    const path = await createTestFile(file, `<!-- probe -->
+<template>
+  ${markup}
+</template>
+<script setup>
+const key = 'title', value = 'Hi', rows = []
+</script>`)
+    await expect(compiler.compileFile(path)).rejects.toThrow(new RegExp(`unsupported-lowering\\.vue:3:.*${directive}`))
+  })
+
   it('combines inline Vue listeners with v-model and runs once and prevent handlers', async () => {
     const path = await createTestFile('pages/event-probe.vue', `<template>
 <view>
