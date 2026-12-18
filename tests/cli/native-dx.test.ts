@@ -332,14 +332,15 @@ import Card from '../other/components/Card.vue'
 })
 
 it.each([
-  ['const props = defineProps(["amount"])\nconst x = { ...toRefs(props) }', /index\.vue:5:.*toRefs\(\) 不支持展开/],
+  ['const props = defineProps(["amount"])\nconst x = { ...toRefs(props) }', /index\.vue:5:.*toRefs\(\) 不支持展开.*直接读取 props\.key/],
+  ['const state = reactive({ key: 1 })\nconst x = { ...toRefs(state) }', /index\.vue:5:.*toRefs\(\) 不支持展开.*const \{ key \} = toRefs\(state\)/],
   ['const { amount, ...x } = defineProps(["amount", "extra"])', /index\.vue:4:.*defineProps\(\) 解构暂不支持 rest/]
 ] as const)('diagnoses unsupported props expansion at its source line', async (script, diagnostic) => {
   await writeSources({
     'pages/index.vue': '<template><Card /></template><script setup>import Card from "../components/index.vue"</script>',
     'components/index.vue': `<template><view /></template>
 <script setup>
-import { toRefs } from 'vue'
+import { reactive, toRefs } from 'vue'
 ${script}
 function read() { return x }
 </script>`
@@ -347,6 +348,25 @@ function read() { return x }
   const result = build()
   expect(result.status, result.stdout + result.stderr).toBe(1)
   expect(result.stdout + result.stderr).toMatch(diagnostic)
+})
+
+it('suggests template bindings instead of spreading toRefs in a setup return', async () => {
+  await writeSources({
+    'pages/index.vue': '<template><Card /></template><script setup>import Card from "../components/index.vue"</script>',
+    'components/index.vue': `<template><view>{{ key }}</view></template>
+<script>
+import { defineComponent, reactive, toRefs } from 'vue'
+export default defineComponent({
+  setup() {
+    const state = reactive({ key: 1 })
+    return { ...toRefs(state) }
+  }
+})
+</script>`
+  })
+  const result = build()
+  expect(result.status, result.stdout + result.stderr).toBe(1)
+  expect(result.stdout + result.stderr).toMatch(/components\/index\.vue:7:.*toRefs\(\) 不支持展开.*<script setup> 顶层.*模板直接使用/)
 })
 
 it('reports a static import into an independent subpackage at the import line', async () => {

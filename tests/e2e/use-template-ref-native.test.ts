@@ -163,6 +163,22 @@ onMounted(() => { status.value = dynamic.value === null ? 'fallback' : 'unexpect
   expect(page.data.status).toBe('fallback')
 })
 
+it.each([true, false])('warns at the conflicting template ref when the loop comes first: %s', async loopFirst => {
+  const nodes = ['<view v-for="i in 2" ref="rows" />', '<view ref="rows" />']
+  const { result } = await compile({
+    'pages/index.vue': `<template>
+${(loopFirst ? nodes : nodes.reverse()).join('\n')}
+</template>
+<script setup>
+import { useTemplateRef } from 'vue'
+const rows = useTemplateRef('rows')
+</script>`
+  })
+  expect(result.warnings).toEqual(expect.arrayContaining([
+    expect.objectContaining({ line: 3, message: expect.stringContaining('同名 ref "rows" 同时用于 v-for 内外') })
+  ]))
+})
+
 it.each(['Page', 'Component'] as const)('refreshes ordered nested v-for template refs in a %s host', async kind => {
   const host = kind === 'Page' ? 'pages/index' : 'components/Outer'
   const { output } = await compile({

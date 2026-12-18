@@ -47,6 +47,10 @@ export function registerNativeTemplateRef(
     warnTemplateRef(result, prop, '嵌套 v-for 引用需要不同的索引变量；请显式声明各层索引')
     return
   }
+  if (refs.some(entry => Boolean(entry.multiple) !== Boolean(indices.length) &&
+    entry.names.some(binding => names.includes(binding)))) {
+    warnTemplateRef(result, prop, `同名 ref "${name}" 同时用于 v-for 内外；仅保留循环内的引用，请为循环外节点使用不同名称`)
+  }
   refs.push({ names, selector: '.' + marker, component, ...(indices.length && { multiple: true }), ...(placeholder && {
     deferred: true, ...(placeholder.tag !== 'view' && { loading: true }), ...(indices.length && { route: placeholder.route })
   }) })
