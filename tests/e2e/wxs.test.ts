@@ -220,6 +220,19 @@ it('warns at the WXS call site when a logic-layer callback is missing', async ()
   expect(await readFile(join(output, 'pages/index.wxml'), 'utf8')).toContain('bindtap="{{fmt.tap}}"')
 })
 
+it('checks a stable WXS callback name through a local owner alias without rewriting the WXS', async () => {
+  const code = "function tap(event, owner) {\n  var host = owner;\n  var method = 'missing';\n  host.callMethod(method);\n}\nmodule.exports = { tap: tap };"
+  const { result, input, output } = await project({
+    ['src/' + page]: moduleTag + '\n<template><view @tap="fmt.tap" /></template>',
+    'src/utils/fmt.wxs': code
+  })
+  expect(result.errors).toEqual([])
+  expect(result.warnings).toContainEqual({
+    file: join(input, 'utils/fmt.wxs'), line: 4, message: 'WXS: callMethod 找不到逻辑层方法 "missing"'
+  })
+  expect(await readFile(join(output, 'utils/fmt.wxs'), 'utf8')).toBe(code)
+})
+
 it('warns on camelCase WXS style keys at the authored property line without rewriting the object', async () => {
   const { result, input, output } = await project({
     ['src/' + page]: `<wxs module="fmt">

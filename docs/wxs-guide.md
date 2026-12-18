@@ -79,7 +79,7 @@ export default wxs
 ```
 
 - TypeScript 脚手架已开启 `compilerOptions.allowArbitraryExtensions`；已有项目请设为 `true`。生成的声明检查成员名和简单值类型，但不推断函数参数或返回类型。
-- 只支持可静态推断的单次顶层对象导出（如 `module.exports = { ... }`）。无法推断时，生成模式会移除旧的生成声明，可继续用 `src/env.d.ts` 加载的 `fuckmp/wxs` 兜底。
+- 支持可静态推断的单次顶层对象导出（如 `module.exports = { ... }`），或独立的顶层静态成员赋值（如 `module.exports.digits = 2`）。不混用两种形式；条件写入、动态键和导出对象的别名无法推断。生成模式会移除旧的生成声明，可继续用 `src/env.d.ts` 加载的 `fuckmp/wxs` 兜底。
 - 从含 `tsconfig.json` 的目录运行 `build` 或 `dev` 会同步声明并清理已删除源文件的生成声明；同步失败只告警。`dev` 还会更新 WXS 产物，并重编直接或间接引用它的页面和组件。
 - 建议提交生成的 `.d.wxs.ts`，让新克隆的项目无需先构建即可做类型检查，并在 CI 中运行 `fuckmp wxs-types --check src/utils/fmt.wxs`。检查不写文件；应生成的声明缺失或内容过期时，会提示重新运行生成命令并以状态码 1 退出。
 - 自动同步和 `--check` 跳过手写声明；手动生成会报错，不覆盖。手动命令遇到错误仍继续处理后续文件，语法错误会标出文件名和行号。
@@ -134,7 +134,7 @@ module.exports = { tap: tap };
 </wxs>
 ```
 
-- **`callMethod`**：在实际承载 WXML 的页面或原生组件里定义可被调用的逻辑层方法。对名为 `ownerInstance` 的接收者或普通函数第二个参数上的直接调用（也支持 `owner['callMethod']('onTap')`），编译器检查第一个实参是字符串字面量时能否找到对应方法。找不到会在 WXS 调用处标注源文件和行号，例如 `WXS: callMethod 找不到逻辑层方法 "onTap"`。动态方法名、间接调用不做此检查。
+- **`callMethod`**：在实际承载 WXML 的页面或原生组件里定义可被调用的逻辑层方法。编译器识别 `ownerInstance` 或普通函数第二个参数上的调用，也支持在同一函数体顶层声明且未重赋值的 owner 别名和字符串方法名。找不到方法会在 WXS 调用处标注源文件和行号，例如 `WXS: callMethod 找不到逻辑层方法 "onTap"`。动态方法名或经其他函数转发的调用不做此检查。
 - **`setStyle`**：微信 WXS 样式键用连字符，如 `background-color`。如果把对象字面量直接传给 `setStyle`，编译器会在驼峰键所在行警告，例如 `WXS: setStyle 样式键 backgroundColor 请使用连字符形式 'background-color'`，但不自动改写。变量传入的样式对象要自行检查。
 
 ## 内联组件中的模块名

@@ -29,6 +29,7 @@ import {
   transformVueComponentTagsInTemplate
 } from './template-transformer-utils.js'
 import { VueTemplateTransformer } from './vue-template-transformer.js'
+import { StaticTemplateLoweringError } from './vue-template-static-lowering.js'
 
 /**
  * 模板转换结果
@@ -109,6 +110,7 @@ export class TemplateTransformer {
         try {
           return await this.vueTransformer.transformTemplate(parseResult, context)
         } catch (error) {
+          if (error instanceof StaticTemplateLoweringError) throw error
           logger.warn(`AST 转换器失败，回退到旧模板转换器: ${context.filename}`, error)
           recordUnsupportedTemplateFeatures(context, 'Vue AST 转换异常，已回退到旧模板转换器')
         }

@@ -40,8 +40,8 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 | Vue 能力 | 目标输出 | Runtime 边界 |
 |---|---|---|
 | `v-if / v-else-if / v-else` | `wx:if / wx:elif / wx:else` | 不注入 template runtime |
-| `v-for` | `wx:for / wx:for-item / wx:key` | 不注入 template runtime |
-| `v-bind / :prop` | 原生属性与 Mustache 表达式 | 不注入 bind runtime |
+| `v-for` | `wx:for / wx:for-item / wx:key`；数组浅层对象解构静态改写为行字段读取 | 不注入 template runtime；解构的默认值、rest 和计算键请改用普通行别名 |
+| `v-bind / :prop` | 原生属性与 Mustache 表达式；静态键的对象字面量可展开 | 不注入 bind runtime；动态键、对象展开及保留键请用显式属性 |
 | `v-on / @event` | `bind:*` 或 `catch:*` | 不注入 event runtime |
 | `v-model` | 属性 + 事件 handler | 不注入 v-model runtime |
 | `defineProps` | 内联类型、本地 interface/type alias、相对 import type 到 `Component.properties`；`props.xxx` 模板 / computed / setup 方法访问静态改写为原生 property 访问 | 不注入 component runtime |
@@ -110,7 +110,7 @@ FuckMP 的目标是把 Vue3 SFC 编译为原生微信小程序工程，而不是
 
 Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynamic slots 依赖动态指令参数选择 slot 名。微信原生 slot 只提供基础和具名 slot，不能把子组件数据传回调用方，也不提供动态 slot 名。
 
-**可静态解析的作用域插槽**在编译期改写：编译调用方时读取子组件 SFC 的 `<slot>` 声明，若 slot 参数（解构 `#item="{ row, count: n }"` 或 `#item="props"` 后的 `props.row`）对应的子组件 slot 属性是字面量，或是透传子组件 prop 且调用方已在组件标签上绑定该 prop，则把插槽内容中的参数替换为调用方作用域中的等价表达式，然后按普通具名 slot 输出。`v-for` 别名遮蔽同名参数时不替换。
+**可静态解析的作用域插槽**在编译期改写：编译调用方时读取子组件 SFC 的 `<slot>` 声明，若 slot 参数（解构 `#item="{ row, count: n }"` 或 `#item="props"` 后的 `props.row`、`props['row']`）对应的子组件 slot 属性是字面量，或是透传子组件 prop 且调用方已在组件标签上绑定该 prop，则把插槽内容中的参数替换为调用方作用域中的等价表达式，然后按普通具名 slot 输出。`v-for` 别名遮蔽同名参数时不替换。
 
 其余情况保持**明确降级**：
 

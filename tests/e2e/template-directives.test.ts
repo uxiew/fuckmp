@@ -27,6 +27,77 @@ describe('Vue 模板指令转换测试', () => {
     testFiles = []
   })
 
+  it('lowers static object bindings and shallow loop aliases into native attributes and event data', async () => {
+    const file = 'pages/static-bind-loop.vue'
+    testFiles.push(file)
+    const path = await createTestFile(file, `<template>
+  <button v-for="({ id, label: title }, i) in rows" :key="id"
+    id="old" v-bind="{ id: 'row', title, disabled: busy }" @tap="pick(id)">
+    {{i}}: {{title}}<text v-for="title in labels">{{title}}</text>
+  </button>
+</template>
+<script setup>
+const rows = [{ id: 1, label: 'A' }]
+const busy = false
+const labels = ['B']
+function pick(id) { console.log(id) }
+</script>`)
+    await compiler.compileFile(path)
+    const wxml = await readTestFile('output/pages/static-bind-loop.wxml')
+    expect(wxml).toMatch(/wx:for-item="(\w+)"[^>]*wx:key="id"/)
+    const row = /wx:for-item="(\w+)"/.exec(wxml)![1]
+    expect(wxml).toContain('id="{{\'row\'}}"')
+    expect(wxml).not.toContain('id="old"')
+    expect(wxml).toContain(`title="{{${row}.label}}"`)
+    expect(wxml).toContain('disabled="{{busy}}"')
+    expect(wxml).toContain(`{{${row}.label}}`)
+    expect(wxml).toContain(`{{${row}.id}}`)
+    expect(wxml).toContain('{{title}}')
+  })
+
+  it('merges static style and object v-bind style in source order', async () => {
+    const file = 'pages/static-bind-style.vue'
+    testFiles.push(file)
+    const path = await createTestFile(file, `<template>
+  <view style="color: red" v-bind="{ style: { width: '1px' } }">first</view>
+  <view v-bind="{ style: { width: '1px' } }" style="color: red">second</view>
+  <view style="color: red" v-bind="{ style: 'color: blue' }">string style spread wins</view>
+  <view style="color: red" v-bind="{ style: makeStyle() }">unsupported style</view>
+  <view v-bind="{ style: { width: id + 'px' } }" style="color: red">dynamic width</view>
+</template>
+<script setup>
+import { ref } from 'vue'
+const id = ref(1)
+</script>`)
+    const warnings: NonNullable<Parameters<typeof compiler.compileFile>[1]> = []
+    await compiler.compileFile(path, warnings)
+    const wxml = await readTestFile('output/pages/static-bind-style.wxml')
+    expect(wxml).toMatch(/style="color:\s*red;\s*width:\s*1px;?">first/)
+    expect(wxml).toMatch(/style="width:\s*1px;\s*color:\s*red;?">second/)
+    expect(wxml).toMatch(/style="color:\s*blue;?">string style spread wins/)
+    expect(wxml).toContain(`style="{{fmpBindings.styles([1, [[2, [['width', id + 'px']]], [0, 'color: red']]], true)}}">dynamic width`)
+    expect(warnings.filter(warning => warning.message.includes('non-native WXML expression'))).toEqual([
+      expect.objectContaining({ line: 5, message: '模板降级: non-native WXML expression' })
+    ])
+  })
+
+  it.each([
+    ['<view v-show="true" v-bind="{ hidden: true }" />', 'v-show'],
+    ['<view v-bind="{ [key]: value }" />', 'v-bind'],
+    ['<view v-for="({ id = 0 }) in rows">{{id}}</view>', 'v-for']
+  ])('rejects unsupported static lowering at the SFC source line: %s', async (markup, directive) => {
+    const file = 'pages/unsupported-lowering.vue'
+    testFiles.push(file)
+    const path = await createTestFile(file, `<!-- probe -->
+<template>
+  ${markup}
+</template>
+<script setup>
+const key = 'title', value = 'Hi', rows = []
+</script>`)
+    await expect(compiler.compileFile(path)).rejects.toThrow(new RegExp(`unsupported-lowering\\.vue:3:.*${directive}`))
+  })
+
   it('combines inline Vue listeners with v-model and runs once and prevent handlers', async () => {
     const path = await createTestFile('pages/event-probe.vue', `<template>
 <view>
