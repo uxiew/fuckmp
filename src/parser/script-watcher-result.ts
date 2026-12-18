@@ -42,6 +42,13 @@ function isExistingReference(path: NodePath, getter: NodePath): boolean {
   if (path.isThisExpression() || isProjectedProps(path.node)) return true
   if (path.isIdentifier()) {
     const binding = path.scope.getBinding(path.node.name)
+    if (binding?.constant && binding.path.isVariableDeclarator() &&
+      binding.scope.path === getter && binding.path.node.init &&
+      (t.isMemberExpression(binding.path.node.init) || t.isOptionalMemberExpression(binding.path.node.init))) {
+      const object = binding.path.get('init').get('object') as NodePath
+      if (object.isIdentifier() && object.scope.getBinding(object.node.name)?.scope.path === getter) return false
+      return isExistingReference(object, getter)
+    }
     return !binding || (binding.scope.path !== getter && !binding.scope.path.findParent(parent => parent === getter))
   }
   if (path.isMemberExpression() || path.isOptionalMemberExpression()) {
@@ -50,7 +57,47 @@ function isExistingReference(path: NodePath, getter: NodePath): boolean {
   if (path.isConditionalExpression()) {
     return isExistingReference(path.get('consequent'), getter) && isExistingReference(path.get('alternate'), getter)
   }
+  if (path.isLogicalExpression() && (path.node.operator === '||' || path.node.operator === '??') && path.get('right').isNullLiteral()) {
+    return isExistingReference(path.get('left'), getter)
+  }
   return false
+}
+
+function resultDepth(path: NodePath): number {
+  path = unwrap(path)
+  if (path.isArrayExpression()) return 1 + Math.max(0, ...path.get('elements').map(item => item.node ? resultDepth(item as NodePath) : 0))
+  if (path.isObjectExpression()) return 1 + Math.max(0, ...path.get('properties').map(prop =>
+    prop.isObjectProperty() ? resultDepth(prop.get('value') as NodePath) : 0))
+  if (path.isCallExpression()) {
+    const callee = path.get('callee')
+    const [callback] = path.get('arguments')
+    if (callee.isMemberExpression() && !callee.node.computed && callee.get('property').isIdentifier({ name: 'map' }) &&
+        callback && (callback.isArrowFunctionExpression() || callback.isFunctionExpression())) return 1 + getterDepth(callback)
+  }
+  if (path.isConditionalExpression()) return Math.max(resultDepth(path.get('consequent')), resultDepth(path.get('alternate')))
+  return 0
+}
+
+function getterDepth(source: NodePath): number {
+  const getter = unwrap(source)
+  if (!getter.isArrowFunctionExpression() && !getter.isFunctionExpression()) return 0
+  const body = getter.get('body') as NodePath
+  if (!body.isBlockStatement()) return resultDepth(body)
+  let depth = 0
+  body.traverse({
+    Function(path) { path.skip() },
+    ReturnStatement(path) {
+      if (path.node.argument) depth = Math.max(depth, resultDepth(path.get('argument') as NodePath))
+    }
+  })
+  return depth
+}
+
+export function readWatchResultMode(source: NodePath): number | number[] {
+  const depth = (getter: NodePath) => usesShallowWatchResult(getter) ? Math.max(1, getterDepth(getter)) : 0
+  const path = unwrap(source)
+  if (path.isArrayExpression()) return path.get('elements').map(element => element.node ? depth(element as NodePath) : 0)
+  return depth(path)
 }
 
 export function usesShallowWatchResult(source: NodePath): boolean {

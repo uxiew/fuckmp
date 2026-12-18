@@ -15,6 +15,7 @@ const consumerLinks = new WeakMap();
 const consumerProviders = new WeakMap();
 const providedObjects = new WeakSet();
 const componentExports = new WeakMap();
+const exportedComponentInstances = new WeakMap();
 const declaredPropsViews = new WeakMap();
 let appProvider;
 let nextProviderId = 0;
@@ -152,6 +153,7 @@ const __fmpComposition = {
       });
     }
     componentExports.set(instance, exposed);
+    exportedComponentInstances.set(exposed, instance);
     return exposed;
   },
   ref(value) {

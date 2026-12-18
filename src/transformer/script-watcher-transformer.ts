@@ -29,6 +29,7 @@ export function applyNativeWatchers(
       once: ${spec.once},
       isMultiSource: ${spec.isMultiSource},
       shallowResult: ${spec.shallowResult},
+      ${spec.containerDepth ? `containerDepth: ${spec.containerDepth},\n      ` : ''}${spec.containerSources ? `containerSources: ${JSON.stringify(spec.containerSources)},\n      ` : ''}
       ${spec.allProps ? `propsKeys: ${JSON.stringify(declaredProps)},\n      ` : ''}${spec.directProp && !spec.deep ? `directProp: ${JSON.stringify(spec.directProp)},\n      ` : ''}flush: ${JSON.stringify(spec.flush)},
       active: true,
       cleanups: [],

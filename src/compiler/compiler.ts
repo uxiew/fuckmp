@@ -28,7 +28,7 @@ import { removeFileFromCompilationState, resetCompilationState } from './compile
 import { generateTargetCode } from './compiler-generate-utils.js'
 import { pruneMissingImplicitComponents } from './compiler-config-utils.js'
 import { collectLocalComponents } from './compiler-local-components.js'
-import { registerCrossPackageComponent, resolveCrossPackagePlaceholder } from './compiler-async-components.js'
+import { registerCrossPackageComponent, resolveCrossPackagePlaceholder, validateDefaultPlaceholderCycles } from './compiler-async-components.js'
 import { nativeAsyncLoaders } from '@/parser/script-native-async-component.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
@@ -120,6 +120,7 @@ export class Vue3MiniprogramCompiler {
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     const previousPackages = this.packageCompilations.size
     await this.compileSourceFile(filePath, warnings, filePath, true)
+    validateDefaultPlaceholderCycles(this.compiledComponents)
     const { input, output } = this.configManager.getOptions()
     await refreshDeepStyles(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     const changedAttrs = refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings, filePath)
@@ -280,17 +281,15 @@ export class Vue3MiniprogramCompiler {
 
       // 编译每个文件
       await compileFilesWithResult(vueFiles, result, filePath => this.compileSourceFile(filePath, result.warnings))
-
       try {
         await this.refreshProjectOutputs(result.warnings)
       } catch (error) {
-        if (!(error instanceof RuntimeInjectionError || error instanceof ReadonlyInjectWriteError)) throw error
+        if (!(error instanceof RuntimeInjectionError || error instanceof ReadonlyInjectWriteError || error instanceof InlineSfcError)) throw error
         result.errors.push(createCompileError(options.output, error))
         result.stats.duration = Date.now() - startTime
         logger.error('项目输出生成失败', error)
         return result
       }
-
       result.stats.duration = Date.now() - startTime
 
       logger.success(`项目编译完成! 成功: ${result.stats.success}, 失败: ${result.stats.failed}, 耗时: ${result.stats.duration}ms`)
@@ -306,6 +305,7 @@ export class Vue3MiniprogramCompiler {
   /** 刷新依赖全局编译状态的项目级输出文件。 */
   async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
     const options = this.configManager.getOptions()
+    validateDefaultPlaceholderCycles(this.compiledComponents)
     await refreshDeepStyles(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
     refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings)
     await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings, undefined, this.appConfig)

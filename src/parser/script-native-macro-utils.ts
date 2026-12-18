@@ -2,13 +2,34 @@ import type { Binding, NodePath } from '@babel/traverse'
 import * as t from '@babel/types'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName, isInjectRefDefault, isSetupDeclaration, loweredComposableApis } from './script-binding-utils.js'
-import { getStaticPropertyKey, isSetupContainerLiteral, readStaticScriptValue } from './script-static-value.js'
+import { getStaticPropertyKey, isSetupContainerLiteral, readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
 import type { CompositionApiWarning } from './script-composition-api-utils.js'
 import { createValidatedEmit } from './script-native-emit-validator.js'
 import { modelModifiersProperty, transformedModelBindings } from './script-macro-utils.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { loweredSetupCalls } from './script-injected-write-utils.js'
 import { isStaticPropsMemberObject, projectNativeProps } from './script-native-props.js'
+
+export function validateNativeToRefsSpread(ast: t.File, filename: string): void {
+  traverseAST(ast, {
+    SpreadElement(path) {
+      const call = unwrapSetupLiteral(path.node.argument)
+      if (!t.isCallExpression(call) || getVueCallName(call, path.scope) !== 'toRefs') return
+      const source = unwrapSetupLiteral(call.arguments[0])
+      const binding = t.isIdentifier(source) ? path.scope.getBinding(source.name) : undefined
+      const init = binding?.path.isVariableDeclarator() ? unwrapSetupLiteral(binding.path.node.init) : undefined
+      const api = t.isCallExpression(init) && binding ? getVueCallName(init, binding.path.scope) : null
+      const name = t.isIdentifier(source) ? source.name : 'state'
+      const inReturn = path.parentPath.isObjectExpression() && path.parentPath.parentPath.isReturnStatement()
+      const alternative = inReturn
+        ? '请在 <script setup> 顶层使用 toRef(state, "key") 声明需要的绑定，供模板直接使用'
+        : api === 'defineProps' || api === 'withDefaults'
+          ? `请直接读取 ${name}.key，或在 <script setup> 顶层使用 toRef(${name}, "key")`
+          : `请在 <script setup> 顶层静态解构 const { key } = toRefs(${name})，或逐个声明 toRef(${name}, "key")`
+      throw new NativeFunctionCodegenError(call.loc?.start.line, `原生 toRefs() 不支持展开；${alternative}`, filename)
+    }
+  })
+}
 
 export function lowerMacroReferences(ast: t.File, filename: string, writableSetup = new Set<string>(),
   validateEmitPayloads = false): CompositionApiWarning[] {
@@ -108,6 +129,8 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
           if (binding) propBindings.set(binding, {})
         } else if (macro === 'defineProps' && t.isObjectPattern(id)) {
           for (const prop of id.properties) {
+            if (t.isRestElement(prop)) throw new NativeFunctionCodegenError(prop.loc?.start.line,
+              'defineProps() 解构暂不支持 rest；请保留 props 对象并显式读取需要的属性', filename)
             if (!t.isObjectProperty(prop)) continue
             const property = getStaticPropertyKey(prop)
             const target = t.isAssignmentPattern(prop.value) ? prop.value.left : prop.value

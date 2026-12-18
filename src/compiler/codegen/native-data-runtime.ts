@@ -23,7 +23,7 @@ function initializeNativeTemplateRefs(instance, entries, isPage) {
   const state = nativeDataBatches.get(instance);
   const refs = { entries, isPage, ready, resolveReady, started: false, values: new Map(), loaded: new Set() };
   state.templateRefs = refs;
-  for (const name of new Set(entries.filter(entry => entry.deferred).flatMap(entry => entry.names))) {
+  for (const name of new Set(entries.filter(entry => entry.deferred && !entry.multiple).flatMap(entry => entry.names))) {
     const candidates = entries.filter(entry => entry.names.includes(name)).reverse();
     instance[name] = new Proxy(instance[name], {
       get(target, prop, receiver) {
@@ -65,15 +65,40 @@ function createNativeRefQuery(instance, isPage) {
 function refreshNativeTemplateRefs(instance, refs) {
   const values = new Map();
   const elements = refs.entries.filter(entry => !entry.component);
-  for (const { selector, component, loading } of refs.entries) {
-    const child = component && (!loading || refs.loaded.has(selector)) ? instance.selectComponent?.(selector) : null;
+  for (const { selector, component, loading, multiple, route } of refs.entries) {
+    if (!component) continue;
+    if (multiple) {
+      const children = instance.selectAllComponents?.(selector) ?? [];
+      values.set(selector, route ? Array.from(children).filter(child => {
+        const native = exportedComponentInstances.get(child) ?? child;
+        return String(native?.is ?? '').replace(/^[/]/, '') === route;
+      }) : Array.from(children));
+      continue;
+    }
+    const child = (!loading || refs.loaded.has(selector)) ? instance.selectComponent?.(selector) : null;
     if (child != null) values.set(selector, child);
   }
   const query = elements.length ? createNativeRefQuery(instance, refs.isPage) : undefined;
   const pending = query ? new Promise(resolve => {
-    for (const { selector } of elements) query.select(selector).boundingClientRect();
+    for (const { selector, multiple } of elements) {
+      if (multiple) query.selectAll(selector).fields({ id: true, dataset: true });
+      else query.select(selector).boundingClientRect();
+    }
     query.exec(results => {
-      elements.forEach(({ selector }, index) => {
+      elements.forEach(({ selector, multiple }, index) => {
+        if (multiple) {
+          const previous = new Map((refs.values.get(selector) ?? []).map(handle => [handle.selector, handle]));
+          values.set(selector, (results?.[index] ?? []).flatMap(row => {
+            const rowIndex = row.dataset?.fmpRefIndex;
+            if (rowIndex == null) return [];
+            const rowSelector = selector + '-row-' + rowIndex;
+            return [previous.get(rowSelector) ?? {
+              selector: rowSelector,
+              query: () => createNativeRefQuery(instance, refs.isPage)?.select(rowSelector)
+            }];
+          }));
+          return;
+        }
         if (results?.[index]) {
           values.set(selector, refs.values.get(selector) ?? {
             selector,
@@ -89,16 +114,21 @@ function refreshNativeTemplateRefs(instance, refs) {
     if (state.disposed || state.templateRefs !== refs) return;
     if (refs.refresh !== update) return refs.refresh;
     const bindings = new Map();
-    for (const { names, selector } of refs.entries) {
+    for (const { names, selector, multiple } of refs.entries) {
       for (const name of names) {
-        if (values.has(selector) || !bindings.has(name)) bindings.set(name, values.get(selector) ?? null);
+        if (multiple) bindings.set(name, [...(Array.isArray(bindings.get(name)) ? bindings.get(name) : []), ...(values.get(selector) ?? [])]);
+        else if (!Array.isArray(bindings.get(name)) && (values.has(selector) || !bindings.has(name))) {
+          bindings.set(name, values.get(selector) ?? null);
+        }
       }
     }
     refs.values = values;
-    const deferred = new Set(refs.entries.filter(entry => entry.deferred).flatMap(entry => entry.names));
     const changed = [];
     for (const [name, value] of bindings) {
-      if (deferred.has(name) && !Object.is(instance[name]._value, value)) changed.push(name);
+      const previous = instance[name]._value;
+      if (Object.is(previous, value) || (Array.isArray(previous) && Array.isArray(value) &&
+        previous.length === value.length && previous.every((item, index) => Object.is(item, value[index])))) continue;
+      changed.push(name);
       instance[name].value = value;
     }
     if (changed.length) {
