@@ -61,11 +61,24 @@ function pick(id) { console.log(id) }
     const path = await createTestFile(file, `<template>
   <view style="color: red" v-bind="{ style: { width: '1px' } }">first</view>
   <view v-bind="{ style: { width: '1px' } }" style="color: red">second</view>
-</template>`)
-    await compiler.compileFile(path)
+  <view style="color: red" v-bind="{ style: 'color: blue' }">string style spread wins</view>
+  <view style="color: red" v-bind="{ style: makeStyle() }">unsupported style</view>
+  <view v-bind="{ style: { width: id + 'px' } }" style="color: red">dynamic width</view>
+</template>
+<script setup>
+import { ref } from 'vue'
+const id = ref(1)
+</script>`)
+    const warnings: NonNullable<Parameters<typeof compiler.compileFile>[1]> = []
+    await compiler.compileFile(path, warnings)
     const wxml = await readTestFile('output/pages/static-bind-style.wxml')
     expect(wxml).toMatch(/style="color:\s*red;\s*width:\s*1px;?">first/)
     expect(wxml).toMatch(/style="width:\s*1px;\s*color:\s*red;?">second/)
+    expect(wxml).toMatch(/style="color:\s*blue;?">string style spread wins/)
+    expect(wxml).toContain(`style="{{fmpBindings.styles([1, [[2, [['width', id + 'px']]], [0, 'color: red']]], true)}}">dynamic width`)
+    expect(warnings.filter(warning => warning.message.includes('non-native WXML expression'))).toEqual([
+      expect.objectContaining({ line: 5, message: '模板降级: non-native WXML expression' })
+    ])
   })
 
   it.each([

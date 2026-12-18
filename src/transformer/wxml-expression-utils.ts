@@ -11,7 +11,7 @@ const WXML_NODES = new Set([
   'CallExpression'
 ])
 
-export function validateWxmlExpression(expression: string, context?: TransformContext, line?: number): string {
+export function validateWxmlExpression(expression: string, context?: TransformContext, line?: number, locateUnsupported = false): string {
   if (!context || !expression.trim()) return expression
   let containsNativeAttr = false
   try {
@@ -40,7 +40,7 @@ export function validateWxmlExpression(expression: string, context?: TransformCo
     // Invalid JavaScript cannot be emitted as a native expression.
   }
   const capability = 'non-native WXML expression'
-  recordUnsupportedTemplateFeatures(context, containsNativeAttr && line !== undefined ? { capability, line } : capability)
+  recordUnsupportedTemplateFeatures(context, (locateUnsupported || containsNativeAttr) && line !== undefined ? { capability, line } : capability)
   return 'null'
 }
 

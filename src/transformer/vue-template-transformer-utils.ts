@@ -337,7 +337,7 @@ export function transformVueTemplateElementProps(
         if (legacyStaticStyle !== null) {
           staticStyle = legacyStaticStyle
         } else {
-          dynamicStyle = extractWxmlTemplateExpression(prop.exp, context)
+          dynamicStyle = extractWxmlTemplateExpression(prop.exp, context, prop.loc?.start?.line, true)
         }
         return
       }

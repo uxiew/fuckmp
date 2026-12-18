@@ -108,10 +108,10 @@ export function extractVueTemplateExpression(exp: VueExpressionSource | string |
   return expression
 }
 
-export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext, line?: number): string {
+export function extractWxmlTemplateExpression(exp: VueTemplateExpression | string | undefined, context?: TransformContext, line?: number, locateUnsupported = false): string {
   const resolvedLine = line ?? (typeof exp === 'string' ? undefined : exp?.loc?.start?.line)
   return validateWxmlExpression(extractVueTemplateExpression((typeof exp === 'string' ? exp : exp?.loc?.source || exp), context, resolvedLine),
-    context, resolvedLine)
+    context, resolvedLine, locateUnsupported)
 }
 
 /**
