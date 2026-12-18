@@ -73,7 +73,9 @@ function resultDepth(path: NodePath): number {
     const [callback] = path.get('arguments')
     if (callee.isMemberExpression() && !callee.node.computed) {
       const method = callee.get('property')
-      if (method.isIdentifier({ name: 'filter' })) return 1
+      if (method.isIdentifier({ name: 'filter' }) || method.isIdentifier({ name: 'slice' })) {
+        return Math.max(1, resultDepth(callee.get('object')))
+      }
       if (method.isIdentifier({ name: 'map' }) && callback &&
           (callback.isArrowFunctionExpression() || callback.isFunctionExpression())) return 1 + getterDepth(callback)
     }

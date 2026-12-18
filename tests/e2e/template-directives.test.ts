@@ -55,7 +55,21 @@ function pick(id) { console.log(id) }
     expect(wxml).toContain('{{title}}')
   })
 
+  it('merges static style and object v-bind style in source order', async () => {
+    const file = 'pages/static-bind-style.vue'
+    testFiles.push(file)
+    const path = await createTestFile(file, `<template>
+  <view style="color: red" v-bind="{ style: { width: '1px' } }">first</view>
+  <view v-bind="{ style: { width: '1px' } }" style="color: red">second</view>
+</template>`)
+    await compiler.compileFile(path)
+    const wxml = await readTestFile('output/pages/static-bind-style.wxml')
+    expect(wxml).toMatch(/style="color:\s*red;\s*width:\s*1px;?">first/)
+    expect(wxml).toMatch(/style="width:\s*1px;\s*color:\s*red;?">second/)
+  })
+
   it.each([
+    ['<view v-show="true" v-bind="{ hidden: true }" />', 'v-show'],
     ['<view v-bind="{ [key]: value }" />', 'v-bind'],
     ['<view v-for="({ id = 0 }) in rows">{{id}}</view>', 'v-for']
   ])('rejects unsupported static lowering at the SFC source line: %s', async (markup, directive) => {

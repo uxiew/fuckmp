@@ -997,14 +997,18 @@ function change() { list.value[0].n++ }
   expect(child.data.calls).toBe(3)
 })
 
-it('compares a filtered array nested in a watcher result', async () => {
+it.each([
+  'list.value.filter(item => item.active)',
+  'list.value.slice(0, 2)',
+  'list.value.map(item => ({ active: item.active })).filter(item => item.active)'
+])('compares %s nested in a watcher result', async source => {
   await writeSources({
     'pages/index.vue': `<template><button @tap="change">{{ calls }}</button></template>
 <script setup>
 import { ref, watch } from 'vue'
 const list = ref([{ active: true }])
 const calls = ref(0)
-watch(() => ({ l: list.value.filter(item => item.active) }), () => { calls.value++ })
+watch(() => ({ l: ${source} }), () => { calls.value++ })
 function change() { list.value.push({ active: true }) }
 </script>`
   })

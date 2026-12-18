@@ -4,6 +4,7 @@ import { getStaticPropertyKey } from '@/parser/script-static-value.js'
 import { getSimpleVueExpression, type VueTemplateExpression, type VueTemplateFor, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
 import { traverseAST } from '@/utils/index.js'
 import type { TransformContext } from '@/types/index.js'
+import { restoreLegacyStaticStyleBinding } from './template-transformer-attribute-utils.js'
 
 export class StaticTemplateLoweringError extends Error {
   constructor(readonly line: number, message: string) { super(message) }
@@ -19,6 +20,7 @@ function parse(source: string) {
 
 export function expandStaticObjectBindings(props: VueTemplateProp[], normalize: (name: string) => string): VueTemplateProp[] {
   const expanded = new Map<VueTemplateProp, VueTemplateProp[]>()
+  const hasShow = props.some(prop => prop.type === 7 && prop.name === 'show')
   for (const prop of props) {
     if (prop.type !== 7 || prop.name !== 'bind' || prop.arg || !prop.exp) continue
     const source = prop.exp.loc.source
@@ -32,6 +34,8 @@ export function expandStaticObjectBindings(props: VueTemplateProp[], normalize: 
       if (!key || !/^[a-zA-Z_][\w-]*$/.test(key) || !t.isObjectProperty(entry) ||
         !t.isExpression(entry.value) || /^(?:key$|ref(?:$|_)|is$|slot$|on[A-Z]|bind|catch)/.test(key) || key === '__proto__') throw fail()
       if (key !== 'class' && key !== 'style' && prop.modifiers.length) throw fail()
+      if (key === 'hidden' && hasShow) throw new StaticTemplateLoweringError(prop.loc.start.line,
+        'v-show 与 v-bind 对象中的 hidden 冲突；请把显示条件合并到 v-show')
       entries.set(key, { ...prop, arg: { ...simple(prop.exp, key), isStatic: true },
         exp: simple(prop.exp, source.slice(entry.value.start!, entry.value.end!)) })
     }
@@ -50,7 +54,8 @@ export function expandStaticObjectBindings(props: VueTemplateProp[], normalize: 
       const seed = [...expanded.values()].flat().find(entry => entry.type === 7 && getSimpleVueExpression(entry.arg) === name)
       if (seed?.type !== 7 || !seed.exp) continue
       const entry = merged.get(name) ?? { prop: seed, sources: [] }
-      entry.sources.push(prop.type === 6 ? JSON.stringify(prop.value?.content ?? '') : prop.exp?.loc.source ?? name)
+      const literal = prop.type === 6 ? prop.value?.content ?? '' : restoreLegacyStaticStyleBinding(prop)
+      entry.sources.push(literal !== null ? JSON.stringify(literal) : prop.type === 7 ? prop.exp?.loc.source ?? name : name)
       merged.set(name, entry)
       continue
     }
