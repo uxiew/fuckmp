@@ -42,6 +42,7 @@ import { restoreLegacyStaticStyleBinding } from './template-transformer-attribut
 import { getSfcCssBindings } from './sfc-css-bindings.js'
 import { addTemplateRefClass, isTemplateRefProp, registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
 import { getDynamicSelectorEvent, isDynamicComponentTag, renderDynamicComponent } from './vue-template-dynamic-components.js'
+import { expandStaticObjectBindings, readLoopPattern, rewriteLoopChild } from './vue-template-static-lowering.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -96,14 +97,13 @@ export function transformVueTemplateASTNode(
         renderItem
       )
     case 11: { // FOR
-      const { item, index } = getForAliases(node)
+      const pattern = readLoopPattern(node, context)
+      const loop = pattern ? { ...node, children: node.children.map(child => rewriteLoopChild(child, pattern.item, pattern.bindings)) as typeof node.children } : node
+      const { item, index } = getForAliases(loop, pattern?.item)
       const source = extractWxmlTemplateExpression(node.source, context)
       const nestedLoops = [...loops, createModelLoop(item, index, source, loops)]
-      return transformVueTemplateForNode(
-        node,
-        context,
-        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection, itemClass, root)
-      )
+      return transformVueTemplateForNode(loop, context,
+        child => transformVueTemplateASTNode(child, result, context, nestedLoops, selection, itemClass, root), pattern)
     }
     case 3: // COMMENT
       return ''
@@ -158,15 +158,16 @@ export function transformVueTemplateIfNode(
 export function transformVueTemplateForNode(
   node: VueTemplateFor,
   context: TransformContext,
-  renderChild: VueTemplateChildRenderer
+  renderChild: VueTemplateChildRenderer,
+  pattern = readLoopPattern(node, context)
 ): string {
   const source = extractWxmlTemplateExpression(node.source, context)
-  const { item: valueAlias, index: keyAlias } = getForAliases(node)
+  const { item: valueAlias, index: keyAlias } = getForAliases(node, pattern?.item)
   if (!/^[\w$]+$/.test(valueAlias) || !/^[\w$]+$/.test(keyAlias)) {
     recordUnsupportedTemplateFeatures(context, 'v-for destructured alias')
     return ''
   }
-  const keyExpression = resolveVueTemplateForKeyExpression(node, valueAlias, context)
+  const keyExpression = resolveVueTemplateForKeyExpression(node, valueAlias, context, pattern?.bindings)
   const data = context.data?.[source]
   if (node.objectIndexAlias || source.trimStart().startsWith('{') ||
       (data !== null && typeof data === 'object' && !Array.isArray(data))) {
@@ -189,16 +190,13 @@ export function transformVueTemplateForNode(
   return `<block ${forAttrs}>${childrenWxml}</block>`
 }
 
-function getForAliases(node: VueTemplateFor) {
+function getForAliases(node: VueTemplateFor, item?: string) {
   return {
-    item: node.valueAlias?.loc?.source ?? getSimpleVueExpression(node.valueAlias) ?? 'item',
+    item: item ?? node.valueAlias?.loc?.source ?? getSimpleVueExpression(node.valueAlias) ?? 'item',
     index: node.keyAlias?.loc?.source ?? getSimpleVueExpression(node.keyAlias) ?? `__fmpIndex${node.loc?.start?.offset ?? 0}`
   }
 }
 
-/**
- * 在已渲染的 WXML 字符串的第一个开标签中注入属性。
- */
 function injectAttributeToOpenTag(wxml: string, attributes: string): string {
   const match = wxml.match(/^(<[\w-]+)/)
   if (match) {
@@ -220,6 +218,8 @@ export function transformVueTemplateElementNode(
   root = false
 ): string {
   let inline = getInlineSfc(context, node)
+  const props = expandStaticObjectBindings(node.props, name => mapVueTemplateAttributeName(node.tag, name))
+  if (props !== node.props) node = { ...node, props }
   const isVirtual = /^(?:block|slot|template|component|teleport|router-view|routerview|transition|keep-alive|keepalive|suspense)$/i.test(node.tag) ||
     Boolean(inline) || resolveUiTag(node.tag, context) !== undefined
   if (isVirtual) node = stripVirtualTemplateRefs(node, result, isTemplateRefProp)
@@ -337,7 +337,7 @@ export function transformVueTemplateElementProps(
         if (legacyStaticStyle !== null) {
           staticStyle = legacyStaticStyle
         } else {
-          dynamicStyle = extractWxmlTemplateExpression(prop.exp, context)
+          dynamicStyle = extractWxmlTemplateExpression(prop.exp, context, prop.loc?.start?.line, true)
         }
         return
       }

@@ -189,6 +189,7 @@ const state = ref(1)
     <template #default="{ internal }">{{ internal }}</template>
   </ScopedCard>
   <ScopedCard :row="current" v-slot="props">{{ props.internal }}</ScopedCard>
+  <ScopedCard :row="current"><template #item="props">{{ props['row'].title }}</template></ScopedCard>
 </template>
 
 <script setup lang="ts">
@@ -215,6 +216,7 @@ const extra = ref(['x'])
     const wxml = await readTestFile('output/pages/ScopedCardPage.wxml')
     expect(wxml).toMatch(/<view slot="item"><view [^>]*data-label="\{\{'Row'\}\}"[^>]*>\{\{current\.title\}\} \{\{'Row'\}\} \{\{3\}\}<\/view>/)
     expect(wxml).toMatch(/<view wx:for="\{\{extra\}\}"[^>]*>\{\{row\}\}<\/view>/)
+    expect(wxml).toContain('<view slot="item">{{current.title}}</view>')
     expect(wxml).not.toContain('<template')
     expect(wxml).not.toMatch(/\{\{(?:internal|props\.internal)\}\}/)
     expect(wxml).not.toContain('&quot;')

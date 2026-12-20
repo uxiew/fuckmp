@@ -17,6 +17,7 @@ import {
 } from './compiler-style-utils.js'
 import type { ScriptParser, ScriptParseResult, TemplateParser } from '@/parser/index.js'
 import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
+import { StaticTemplateLoweringError } from '@/transformer/vue-template-static-lowering.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import { validateEmittedExpose } from '@/parser/script-native-expose.js'
 import type { ScriptTransformResult, ScriptTransformer, StyleTransformResult, TemplateTransformResult, TemplateTransformer } from '@/transformer/index.js'
@@ -244,10 +245,13 @@ export async function parseAndTransformSfcSections(
       context.filename
     )
     const localComponents = options.globalComponentTags && new Set([...context.components.keys()].map(toKebabCase))
-    results.template = await dependencies.templateTransformer.transformTemplate(
-      templateParseResult,
-      context
-    )
+    try {
+      results.template = await dependencies.templateTransformer.transformTemplate(templateParseResult, context)
+    } catch (error) {
+      if (!(error instanceof StaticTemplateLoweringError)) throw error
+      throw new NativeFunctionCodegenError((parseResult.descriptor.template?.loc.start.line ?? 1) + error.line - 1,
+        error.message, context.filename, error)
+    }
     if (options.globalComponentTags) {
       for (const name of context.components.keys()) {
         const tag = toKebabCase(name)

@@ -263,7 +263,7 @@ describe('阶段一：脚本原生输出契约', () => {
     expect(instance.data.watched).toBe(10)
   })
 
-  it('omits unsafe destructuring and reports native template degradations', async () => {
+  it('lowers shallow destructuring and reports other native template degradations', async () => {
     const path = 'pages/index/index'
     const { result, output } = await compile(path, `
       <view v-for="{ id, name } in list" :key="id">{{ name }}</view>
@@ -279,13 +279,13 @@ describe('阶段一：脚本原生输出契约', () => {
     `)
     expect(result.errors).toEqual([])
     for (const capability of [
-      'v-for destructured alias', 'complex v-on handler',
-      'non-native WXML expression'
+      'complex v-on handler', 'non-native WXML expression'
     ]) {
       expect(result.warnings).toContainEqual({ file: join(root, 'src', path + '.vue'), message: `模板降级: ${capability}` })
     }
     const wxml = await readFile(join(output, path + '.wxml'), 'utf8')
-    expect(wxml).not.toMatch(/wx:for|\{\{name\}\}|\{\{base\}\}/)
+    expect(wxml).toMatch(/wx:for="{{list}}"[^>]*wx:key="id"/)
+    expect(wxml).not.toMatch(/\{\{name\}\}|\{\{base\}\}/)
     expect(wxml.match(/bind:tap/g)).toHaveLength(2)
     expect(result.warnings).toContainEqual(expect.objectContaining({
       file: join(root, 'src', path + '.vue'), line: expect.any(Number), message: expect.stringContaining('v-on.prevent')
