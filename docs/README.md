@@ -30,6 +30,7 @@ CLI 未显式配置 `mode` 时，单次 `build` 默认是 `production`，`dev` �
 | [Native-first 运行时边界](native-first-runtime-boundary.md) | 解释哪些能力留在产物中，哪些必须在编译期处理。 |
 | [computed / watch 变更判定](native-computed-watch-semantics.md) | 说明引用身份、视图更新和回调何时触发。 |
 | [Phase 1 产物验收记录](phase-1-p-acceptance.md) | 示例项目编译验收过程及修复记录。 |
+| [软件工程整改与演进计划](remediation-plan.md) | R1–R5 五阶段工程标准化、微信 3.x 样式合规与 2.0 架构收敛路线。 |
 | [TODO 与开发记录](TODO.md) | 内部交付记录和后续计划，不替代用户特性说明。 |
 | [插件架构设计](plugin-architecture.md) | 历史架构提案，不作为当前公开 API 指南。 |
 | [运行时增强方案](runtime_enhancement_plan.md) | 历史运行时调研与推进计划。 |

@@ -17,31 +17,12 @@ import {
   transpileRuntimeTypeScript
 } from './runtime-integration-utils.js'
 
-/**
- * 运行时集成配置
- */
-export interface RuntimeIntegrationConfig {
-  /** 是否启用运行时库 */
-  enableRuntime: boolean
-  /** 运行时库路径 */
-  runtimePath: string
-  /** 是否自动注入 */
-  autoInject: boolean
-  /** 运行时配置 */
-  runtimeConfig: {
-    debug: boolean
-    performance: boolean
-  }
-  /** 插件配置 */
-  plugins: {
-    enableAll: boolean
-    include: string[]
-    exclude: string[]
-  }
-}
+export type { RuntimeBaseConfig as RuntimeIntegrationConfig } from './runtime-injector-utils.js'
+import type { RuntimeBaseConfig as RuntimeIntegrationConfig } from './runtime-injector-utils.js'
 
 /**
  * 运行时集成器
+ * @deprecated 未接入真实编译主链路（实际注入由 RuntimeInjector + RuntimeBundler 完成），将在 v2.0 移除。
  */
 export class RuntimeIntegration {
   private config: RuntimeIntegrationConfig

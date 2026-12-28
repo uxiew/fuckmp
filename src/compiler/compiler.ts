@@ -33,7 +33,6 @@ import { nativeAsyncLoaders } from '@/parser/script-native-async-component.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
 import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
-import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
 import { RuntimeInjector } from './runtime-injector'
 import { createHash } from 'node:crypto'
@@ -55,7 +54,6 @@ import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPa
  */
 export class Vue3MiniprogramCompiler {
   private configManager: ConfigManager
-  private pluginManager: PluginManager
   private userConfigManager: UserConfigManager
   private runtimeInjector: RuntimeInjector
   private sfcParser: SFCParser
@@ -84,7 +82,6 @@ export class Vue3MiniprogramCompiler {
 
   constructor(options: Partial<CompilerOptions> = {}) {
     this.configManager = new ConfigManager(options)
-    this.pluginManager = createDefaultPluginManager()
 
     // 初始化路径解析器
     const projectRoot = this.configManager.getOptions().input
@@ -116,7 +113,6 @@ export class Vue3MiniprogramCompiler {
     this.pageGenerator = new PageGenerator(injectionOptions)
     this.configGenerator = new ConfigGenerator(this.configManager.getOptions(), this.userConfigManager)
   }
-
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     const previousPackages = this.packageCompilations.size
     await this.compileSourceFile(filePath, warnings, filePath, true)
@@ -550,7 +546,6 @@ export class Vue3MiniprogramCompiler {
       sourceFiles: () => this.sourceFiles
     })
   }
-
   /**
    * 获取编译器版本
    */

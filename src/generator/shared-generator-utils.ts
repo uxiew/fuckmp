@@ -85,7 +85,7 @@ export function addScopeAttributes(wxml: string, scopeId: string, deep = false):
 }
 
 /**
- * 基于源文件名生成稳定的 scoped 样式 ID。
+ * 基于源文件名生成稳定的 scoped 样式 ID（与 StyleTransformer 统一采用 6 位哈希，避免后备分支长度失配）。
  */
 export function generateScopeId(filename: string): string {
   let hash = 0
@@ -94,7 +94,7 @@ export function generateScopeId(filename: string): string {
     hash = ((hash << 5) - hash) + char
     hash = hash & hash
   }
-  return Math.abs(hash).toString(36).substring(0, 8)
+  return Math.abs(hash).toString(36).substring(0, 6)
 }
 
 /**

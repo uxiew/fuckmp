@@ -21,18 +21,36 @@ export * from './parser/index.js'
 export {
   ScriptTransformer,
   TemplateTransformer,
-  StyleTransformer,
-  EnhancedScriptTransformer
+  StyleTransformer
 } from './transformer/index.js'
+
+export {
+  /**
+   * @deprecated 历史实验性转换器，未接入真实编译主链路，将在 v2.0 移除；请使用 ScriptTransformer 或 createCompiler。
+   */
+  EnhancedScriptTransformer
+} from './transformer/enhanced-script-transformer.js'
 
 // 导出生成器
 export * from './generator/index.js'
 
-// 导出运行时（避免类型冲突）
+// 导出遗留运行时兼容符号（已脱离 Thin Runtime 注入主链路，保留 1.x 符号兼容）
 export {
+  /**
+   * @deprecated 未接入真实编译主链路（实际产物由 RuntimeInjector 生成 runtime-injection.js），将在 v2.0 移除。
+   */
   Vue3MiniRuntime,
+  /**
+   * @deprecated 未接入真实编译主链路，将在 v2.0 移除。
+   */
   initVue3Runtime,
+  /**
+   * @deprecated 未接入真实编译主链路，将在 v2.0 移除。
+   */
   definePage,
+  /**
+   * @deprecated 未接入真实编译主链路，将在 v2.0 移除。
+   */
   defineComponent
 } from './runtime/index.js'
 

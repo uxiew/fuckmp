@@ -13,7 +13,6 @@ import {
   analyzeStyleCss,
   createMiniprogramStylePlugin,
   createStyleParseResult,
-  createStyleUnitPlugin,
   getStyleComplexityScore,
   shouldCompileStylePreprocessor
 } from './style-parser-utils.js'
@@ -56,7 +55,7 @@ export interface CSSFeature {
  * Style 解析器类
  */
 export class StyleParser {
-  constructor(private readonly pxToRpx = false) {}
+  constructor(_pxToRpx = false) {}
 
   /**
    * 解析样式内容
@@ -261,8 +260,7 @@ export class StyleParser {
     try {
       const plugins = [
         autoprefixer(preserveKeyframes ? { remove: false } : undefined),
-        createMiniprogramStylePlugin(scoped),
-        createStyleUnitPlugin(this.pxToRpx)
+        createMiniprogramStylePlugin(scoped)
       ]
 
       const result = await postcss(plugins).process(css, {

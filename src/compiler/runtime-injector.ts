@@ -8,20 +8,20 @@ import type { BundleResult } from './runtime-bundler.js'
 import type { GeneratedFile } from './code-generator.js'
 import type { CompilerOptions } from '../types/compiler'
 import { logger } from '@/utils/logger'
-import { RuntimeIntegration } from './runtime-integration'
 import {
   buildRuntimeInjectionReportLines,
   getUsedRuntimeFeatureNames
 } from './runtime-injector-report-utils.js'
-import type { RuntimeIntegrationConfig } from './runtime-integration'
 import {
   analyzeFeatureUsageFromContent,
   countUsedRuntimeFeatures,
   createEmptyFeatureUsage
 } from './runtime-injector-usage-utils.js'
 import {
+  createDefaultRuntimeBaseConfig,
   createRuntimeInjectionConfig,
-  writeRuntimeGeneratedFiles
+  writeRuntimeGeneratedFiles,
+  type RuntimeBaseConfig
 } from './runtime-injector-utils.js'
 
 /**
@@ -76,7 +76,7 @@ export interface Vue3FeatureUsage {
 /**
  * 运行时注入配置
  */
-export interface RuntimeInjectionConfig extends RuntimeIntegrationConfig {
+export interface RuntimeInjectionConfig extends RuntimeBaseConfig {
   /** 是否启用按需注入 */
   treeshaking: boolean
   /** 是否启用代码压缩 */
@@ -97,12 +97,10 @@ export interface RuntimeInjectionConfig extends RuntimeIntegrationConfig {
 export class RuntimeInjector {
   private config: RuntimeInjectionConfig
   private compilerOptions: CompilerOptions
-  private runtimeIntegration: RuntimeIntegration
   private featureUsage: Vue3FeatureUsage
 
   constructor(compilerOptions: CompilerOptions) {
     this.compilerOptions = compilerOptions
-    this.runtimeIntegration = new RuntimeIntegration(compilerOptions)
     this.config = this.createDefaultConfig()
     this.featureUsage = this.createEmptyFeatureUsage()
   }
@@ -111,8 +109,10 @@ export class RuntimeInjector {
    * 创建默认配置
    */
   private createDefaultConfig(): RuntimeInjectionConfig {
-    const baseConfig = this.runtimeIntegration.getRuntimeConfig()
-    return createRuntimeInjectionConfig(baseConfig, this.compilerOptions)
+    return createRuntimeInjectionConfig(
+      createDefaultRuntimeBaseConfig(this.compilerOptions),
+      this.compilerOptions
+    )
   }
 
   /**
@@ -127,7 +127,6 @@ export class RuntimeInjector {
    */
   updateConfig(config: Partial<RuntimeInjectionConfig>): void {
     this.config = { ...this.config, ...config }
-    this.runtimeIntegration.updateConfig(config)
   }
 
   /**
@@ -138,7 +137,7 @@ export class RuntimeInjector {
 
     const usage = this.createEmptyFeatureUsage()
 
-    for (const [filePath, content] of sourceFiles) {
+    for (const [_filePath, content] of sourceFiles) {
       this.analyzeFileFeatures(content, usage)
     }
 

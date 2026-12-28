@@ -79,6 +79,8 @@ const handleChange = () => {
 </template>
 
 <style lang="scss" scoped>
+@use 'sass:color';
+
 $theme-color: #3399ff !default;
 $disabled-color: #eff2f7 !default;
 $segment-item-border: 1px solid $theme-color;
@@ -117,7 +119,7 @@ ui-segment-item  {
   }
 
   &:active:not(.active) {
-    background-color: lighten($theme-color, 30%);
+    background-color: color.adjust($theme-color, $lightness: 30%);
   }
 
   &.ui-segment-item-first {

@@ -1,0 +1,84 @@
+# 软件工程全量整改与架构演进计划
+
+更新日期：2026-12-28
+
+本文档用于固化 `fuckmp` 编译器与 `fuckmp-ui` 组件库的软件工程整改基准与后续演进顺序。所有改动严格遵循两个核心前提：
+
+1. **Native-first + Thin Runtime 边界不可退化**：模板、样式、事件和组件优先静态编译为微信原生产物（WXML / WXSS / JS / JSON），`runtime-injection.js` 仅允许包含 `core` 与 `reactivity`，绝不引入伪运行时兼容层或 VDOM 模拟。
+2. **现代纯 ESM 工具链契约**：编译器主包、配置加载器与脚手架全面采用纯 ESM（`"type": "module"`、显式 `"exports"`、原生 TypeScript 配置解析），Node 侧源码严禁回退使用 CommonJS `require()`、`module.exports`、`__dirname` 或 `__filename`（目标产物面向微信小程序原生运行时的 `require('./runtime-injection.js')` 与 WXS `module.exports` 属于微信宿主平台规范，不受此限）。
+
+## 总体阶段矩阵
+
+| 阶段 | 核心目标 | 状态 | 关键验收指标与实测口径 |
+| :--- | :--- | :--- | :--- |
+| **R1** | 工程基线、纯 ESM 发布契约、工具链止血与原生 TS 配置打通 | 已完成 | `eslint src` 在当前规则集下 0 错误 0 警告；全量测试耗时 451s → 118s 且 0 失败；tarball 解包体积 7.55 MB → 3.95 MB |
+| **R2** | 主编译链路与 CLI 传递依赖图彻底解耦遗留模块、样式重复遍历消除、废弃 API 契约与依赖图门禁固化 | 已完成 | `esbuild` `metafile` 校验 CLI 与 `compiler.ts` 传递依赖图遗留模块数 `16 → 0`（削减约 85 KB 遗留源码 / ~72 KB 打包体积）；Sass 弃用警告 0 条 |
+| **R3** | 微信基础库 3.x / `glass-easel` / Skyline 样式合规化与 UI 视觉还原 | 下一阶段 | 模拟器+真机双端实测确认后：`<style scoped>` 统一为 `.fmp-scope-*` 类选择器；保留合法 `@media` / `box-shadow` / `filter` / `@keyframes` 与原生 `vh`/`vw` |
+| **R4** | `v2.0` 架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI | 待执行 | 删除 `src/plugins/`（17 文件）、`src/runtime/`（21 文件）及 3 个桥接文件（共 7,717 行，约占 `src/` 18%）；合并双配置管理器 |
+| **R5** | 现代纯 ESM 工具链与发布类型契约门禁升级 | 待执行 | 升级 `tsup@^9.0.0`（或评估 `tsdown`）、ESLint 10 + `typescript-eslint@^8`、Vitest `5.1+`、`chokidar@^6`、`@babel/*@^7.29.0`（或 Babel 8）；CI 接入 `publint` + `attw` |
+| **R6** | 可选低优维护项：平铺源码目录按编译阶段子目录分层 | 低优可选 | 仅在 R4 删减死代码与配置合并稳定后按需推进，不与功能或架构删减捆绑 |
+
+## R1：工程基线、纯 ESM 发布契约与工具链止血（已完成）
+
+### 已落地项与验证口径说明
+- **开源合规与包导出契约**：补齐根目录 `LICENSE`（MIT）与 `.github/workflows/ci.yml`（Node 24 LTS + pnpm 10）；在根 `package.json` 与 `packages/ui/package.json`（含 `packages/ui/scripts/generate.mjs`）补齐显式 `"exports"`（`.`、`./wxs`、`./wxs.d.ts`、`./package.json`）、`"sideEffects": false` 与 `"engines": { "node": ">=22.0.0" }`。
+- **构建产物去重与防污染**：`tsup.config.ts` 启用 `splitting: true` 与 `target: 'node22'`，`build` 前强制清理 `dist/`，消除 CLI 与库入口重复打包及 `dist/fuckmp-inject-dump-*` 残留目录；`scripts/package-smoke.ts` 增加 `LICENSE` 与 `dist/` 嵌套目录强校验。
+- **纯 ESM 运行期崩溃暗雷清除**：移除 `src/utils/path-resolver.ts` 中的 `require('fs')` 并支持带注释/尾逗号的 JSONC `tsconfig.json` 解析；修复 `src/compiler/runtime-integration.ts` 的 `__dirname` 崩溃与 `src/optimization/performance.ts` Worker 线程的 `require('worker_threads')` / 未定义 `compileFile` 缺陷；将 `MiniProgramOptionsGenerator.generateDataFunction` 改为确定性 `ExecutableOptionValue`，消除对打包器 `Function.prototype.toString()` 缩进的隐式耦合。
+- **Lint 口径说明与监听/并发测试加固**：
+  - 修复 `eslint.config.js` 与 `lint` 脚本，加入 `no-restricted-globals` 强制拦截 `src/**/*.ts` 中的 `__dirname`、`__filename`、`require`。**当前 Lint 口径说明**：`0 错误 0 警告` 的检查范围为 `src/**/*.ts`，其中 `@typescript-eslint/no-explicit-any`、`ban-types`、`no-non-null-assertion` 等历史宽松规则当前处于关闭状态，`tests/` 与 `packages/ui/` 尚未纳入根 ESLint（避免一次性大面积改动存量 AST 代码，后续在 R5 随 ESLint 升级分阶段收紧）。
+  - `chokidar` 显式设置 `useFsEvents: false` 规避 macOS `fsevents` 静默丢事件，修复 `syncSetupModules` 版本号同步时序；测试临时目录按 Worker 进程隔离并开启 `fileParallelism: true`。
+- **配置、Sass、脚手架与基础库默认值**：公开导出 `defineConfig`，通过 `esbuild.transformSync` 原生支持 `fuckmp.config.ts` / `vue3mp.config.ts` 同步加载；修复 `ConfigManager.isDevelopment()` 误用 `!minify` 的判定缺陷；`StyleParser` 支持 `<style lang="sass">` 缩进语法、`@use` `_partial` 解析及安全 `$` 文本替换；修复 `create` 纯 JS 模板输出非法 TS 泛型语法；`project.config.json` 默认 `libVersion` 升级至 `3.8.12` 并支持深度合并 `setting` / `packOptions` / `condition`；修正 `README.md`（完整列出 18 个 `fuckmp-ui` 组件）与 `docs/config-guide.md`。
+
+## R2：主编译链路与 CLI 传递依赖图彻底解耦遗留模块（已完成）
+
+### 根因诊断
+1. **三处耦合点导致 CLI 与主编译器仍拖带 16 个遗留模块**：除 `src/compiler/compiler.ts` 直接导入并实例化从未调用的 `createDefaultPluginManager()` 外，还存在两处隐式传递依赖：一是 `src/compiler/runtime-injector.ts` 仅为读取默认基础配置对象导入了 `RuntimeIntegration`（`src/compiler/runtime-integration.ts`）；二是 `src/transformer/index.ts` 桶文件 `export * from './enhanced-script-transformer.js'`，导致任何导入 `@/transformer` 的主链路模块都会把 `EnhancedScriptTransformer` 与 `@/plugins/registry`（共 **16 个遗留模块、85,436 字节源码、约 72 KB 打包代码**）拖入 CLI 与主编译器包体。若不全部切断，R4 删除遗留目录时主编译链路会直接编译断裂。
+2. **样式重复单位遍历与作用域哈希不一致**：`StyleParser.processPostCSS` 在 `v-bind()` 降级前已经跑了一遍 `createStyleUnitPlugin(pxToRpx)`，`StyleTransformer.transformMiniprogramStyles` 在 `lowerSfcCssBindings` 后又跑了一遍 `transformStyleUnits`；同时 `shared-generator-utils.ts` 后备 `generateScopeId` 截取 8 位哈希，而 `style-transformer-utils.ts` 的 `generateStyleScopeId` 截取 6 位哈希。
+3. **Dart Sass 3.0 弃用函数残留**：TouchWX 两个迁移示例中的 `ui-segment-item.vue` 仍使用全局 `lighten()` 函数，每次跑测试触发两条 Dart Sass 弃用告警。
+
+### 已落地项
+- **彻底切断三处遗留依赖链**：移除 `src/compiler/compiler.ts` 对 `@/plugins` 的导入与 `pluginManager` 字段；在 `src/compiler/runtime-injector-utils.ts` 内联自包含的 `RuntimeBaseConfig` 与 `createDefaultRuntimeBaseConfig()`，彻底移除 `src/compiler/runtime-injector.ts` 对 `RuntimeIntegration` 的引用（`runtime-integration.ts` 改为复用 `RuntimeBaseConfig` 类型并标注 `@deprecated`）；同时从 `src/transformer/index.ts` 桶文件中移除 `enhanced-script-transformer.js` 重导出，仅在根库入口 `src/index.ts` 为兼容 `1.x` 外部 API 保留带 `@deprecated` 标注的直接重导出，使 CLI 入口与主编译器实现真正的 **0 遗留模块依赖**。
+- **完整传递依赖图自动化门禁（`tests/quality/architecture-boundaries.test.ts`）**：直接调用 `esbuild.build(..., { metafile: true })` 解析 `src/cli/index.ts` 与 `src/compiler/compiler.ts` 的**完整传递依赖图**，断言 `src/plugins/**`、`src/runtime/**`、`runtime-integration*.ts` 与 `enhanced-script-transformer.ts` 的命中数为 `0`；同时校验 `StyleParser` 不重复挂载 `createStyleUnitPlugin` 以及 WXML/WXSS `scopeId` 哈希输出一致。
+- **消除重复遍历与 Sass 告警**：移除 `StyleParser.processPostCSS` 中重复的 `createStyleUnitPlugin`；将 `generateScopeId` 统一为 6 位哈希；将两套 TouchWX 示例中的 `lighten()` 替换为 `@use 'sass:color'` + `color.adjust()`。
+
+## R3：微信基础库 3.x / `glass-easel` / Skyline 样式合规化（下一阶段）
+
+### 根因诊断与规范依据
+- **属性选择器限制**：微信自定义组件 WXSS 与 [Skyline WXSS 样式支持规范](https://developers.weixin.qq.com/miniprogram/dev/framework/runtime/skyline/wxss.html?lang=en) 均明确不支持属性选择器 `[attr]` 与通配符 `*`。当前 `<style scoped>` 默认输出 `.cls[data-v-xxxxxx]` 与 `<view data-v-xxxxxx>`，在 Skyline 模式下不生效；而 `:deep()` 路径已验证 `.fmp-scope-xxxxxx` 类选择器方案可行。
+- **`@media` 媒体查询被一刀切误删**：`src/transformer/style-transformer-cleanup-utils.ts` 当前用正则直接删除所有 `@media` 规则，但微信官方 [DarkMode 深色模式适配指南](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/darkmode.html?lang=en) 明确支持在 WXSS 中使用 `@media (prefers-color-scheme: dark)` 适配主题，WebView WXSS 亦支持常规媒体查询。
+- **视觉属性与关键帧动画剥离**：`style-transformer-cleanup-utils.ts` 目前无条件剥离 `box-shadow`、`text-shadow`、`filter` 及非 CSS Modules 的 `@keyframes`。微信 WebView 与 [Skyline WXSS 文档](https://developers.weixin.qq.com/miniprogram/dev/framework/runtime/skyline/wxss.html?lang=en) 均已列出 `box-shadow`、`filter`（注：Skyline 当前不支持多函数组合 `filter`）及关键帧动画支持；剥离逻辑导致 `fuckmp-ui` 中 `Input` 聚焦光环、`Switch` 阴影丢失，`Spin` 与 `Button` 旋转加载动画静止。
+- **视口单位硬编码强转**：`transformStyleUnits` 将 `vh` / `vw` 按固定 `667px` / `375px` 屏幕写死换算为 `rpx`，破坏不同宽高比设备的真实视口比例。
+
+### 实施步骤（含前置真机/模拟器验证要求）
+1. **前置模拟器与真机实测**：在修改默认清理规则前，先编写包含 `.fmp-scope-*` 类隔离、`@media (prefers-color-scheme: dark)`、`box-shadow`、单函数/多函数 `filter`、`text-shadow` 与 `@keyframes` 的最小原生对照页，在微信开发者工具（WebView 与 Skyline 双渲染引擎）及真机实测确认支持边界与降级诊断策略。
+2. **统一 `.fmp-scope-<id>` 类选择器隔离**：将 `addScopedStyles` 与 `addScopeAttributes` 收敛到 `.fmp-scope-<id>` 类注入（兼容静态 `class="foo"` 与动态 `class="{{expr}}"`，不产生重复 `class` 属性），淘汰 `data-v-<id>`。
+3. **精细化 WXSS 规则保留与诊断**：保留 `@media`（含 `prefers-color-scheme`）、`@keyframes` / `@-webkit-keyframes`、`box-shadow`、`text-shadow` 与受支持的 `filter`（对 Skyline 多函数 `filter` 等确有平台限制的写法改为输出行号警告而非静默吞掉）；合并 `transformStyleProperties` 与 `removeUnsupportedStyleRules` 为单次 PostCSS AST 遍历；保持 `vh` / `vw` 原生透传。
+4. **同步快照与测试**：统一刷新 `packages/ui/src/*/output.snap`（18 个组件快照）、`scripts/package-smoke.ts` 及样式单测/端到端测试。
+
+## R4：`v2.0` 架构收敛（删除 41 个遗留文件与合并单一配置源）
+
+### 实测数据与实施清单
+1. **物理删除未接入主链路的遗留子系统（约占 `src/` 总行数的 18%）**：
+   经全仓源码统计，`src/` 共 **276 个 `.ts` 文件、43,198 行**；其中脱离主编译链路的遗留文件共 **41 个文件、7,717 行（占比 17.86%）**，具体包括：
+   - `src/plugins/`：**17 个文件**（两套未接入主链路的 `PluginManager` 与指令/组合式插件原型）；
+   - `src/runtime/`：**21 个文件**（旧版 `Vue3MiniRuntime` / `DI` / `TemplateEngine` 类体系，已被 `RuntimeInjector` 生成的按需 `runtime-injection.js` 取代）；
+   - 关联桥接文件：**3 个文件**（`src/compiler/runtime-integration.ts`、`src/compiler/runtime-integration-utils.ts`、`src/transformer/enhanced-script-transformer.ts`）。
+   由于 R2 已确保 CLI 与主编译器对上述 41 个文件零传递依赖，进入 `v2.0` 时可直接移除 `src/index.ts` 中对应的 `@deprecated` 导出并物理删除这 41 个文件及其专属旧测试。
+2. **合并单一冻结配置源**：废弃 `ConfigManager`（`src/compiler/options.ts`）与 `UserConfigManager`（`src/config/user-config.ts`）双轨制，合并为单一 `resolveProjectConfig()`，一次性加载并产出只读的 `{ compiler, css, app, pages, components, project, pageTitles }`，消除编译中途重复读盘。
+3. **收敛双 UI 体系**：冻结编译器内置虚拟模块 `src/transformer/ui/`（`fuckmp/ui`），新组件与新需求统一演进在独立 SFC 包 `packages/ui`（`fuckmp-ui`），后续大版本逐步移出内置 UI 样式生成。
+
+## R5：现代纯 ESM 工具链与发布校验门禁升级
+
+### 实施清单（独立依赖升级分支更新锁文件）
+1. **构建打包器**：`tsup` 于 2026-10-14 发布了 **`9.0.0`**（要求 Node `>= 22.18`，升级了 `esbuild` 与 `chokidar`），可优先平滑升级至 `tsup@^9.0.0`；后续仅在需要向 Rolldown 生态统一时再按需评估 `tsdown`。
+2. **测试、Lint 与基础依赖升级**：
+   - **Vitest**：从 `1.6.1` 升级至最新稳定版 **Vitest `5.1+`**（`5.1.2`）；
+   - **ESLint**：从 `eslint@8` + `@typescript-eslint/*@6` 升级至 **ESLint `10.x`** + 统一包 **`typescript-eslint@^8`**，并逐步将 `packages/ui`、`tests/` 纳入检查、分批收紧 `no-explicit-any`；
+   - **监听与 CLI**：`chokidar@^3.5.3` 升级至纯 ESM **`chokidar@^6`**，`commander@^11` 升级至纯 ESM **`commander@^15`**，`vue` 核心包补丁拉齐至 `^3.5.48`；
+   - **Babel 版本区间避坑**：停留在 Babel 7.x 时统一使用 **`^7.29.0`**（切勿写成 `>=7.29.21`，因为 `@babel/traverse` 的 `7.x` 分支最高版本为 `7.29.20`，写 `>=7.29.21` 会跨主版本装入 `8.x`）；若整体迁移至纯 ESM 的 **Babel `^8.1.8`**，需同步将 AST 中的 `typeParameters` 适配为 `typeArguments`；
+   - **TypeScript 版本红线**：保持在 `typescript@5.9.x` 或过渡版 `6.0.x`，待 `vue-tsc` 正式支持 TypeScript 7（Go 原生重写版）Compiler API 后再评估 TS 7。
+3. **发布契约自动化校验**：在 CI 与发包前检查中接入 `publint` 与 `@arethetypeswrong/cli`（`attw --pack`），强制校验根包与 `packages/ui` 的 `exports` 子路径及类型声明解析。
+
+## R6：可选低优维护项——平铺目录分层
+
+`src/compiler/`、`src/transformer/`、`src/parser/` 当前单层文件较多，但移动文件路径改动面大且无直接运行时收益。该项单独剥离为最低优先级可选维护项，仅在 R3–R5 全部稳定且无并行分支冲突时按需按子领域收敛，严禁与功能迭代或死代码清理混合提交。
