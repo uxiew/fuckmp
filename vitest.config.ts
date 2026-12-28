@@ -1,5 +1,7 @@
 import { defineConfig } from 'vitest/config'
-import { resolve } from 'path'
+import { resolve } from 'node:path'
+
+const rootDir = import.meta.dirname
 
 export default defineConfig({
   test: {
@@ -20,35 +22,28 @@ export default defineConfig({
         '**/index.ts'
       ],
       thresholds: {
-        global: {
-          branches: 80,
-          functions: 80,
-          lines: 80,
-          statements: 80
-        }
+        branches: 80,
+        functions: 80,
+        lines: 80,
+        statements: 80
       }
     },
-    testTimeout: 30000, // 增加超时时间，因为端到端测试需要更多时间
+    testTimeout: 30000,
     hookTimeout: 30000,
-    // 端到端测试配置
     pool: 'threads',
-    poolOptions: {
-      threads: {
-        singleThread: true // 端到端测试使用单线程避免文件冲突
-      }
-    }
+    fileParallelism: true
   },
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src'),
-      '@/parser': resolve(__dirname, 'src/parser'),
-      '@/transformer': resolve(__dirname, 'src/transformer'),
-      '@/generator': resolve(__dirname, 'src/generator'),
-      '@/runtime': resolve(__dirname, 'src/runtime'),
-      '@/compiler': resolve(__dirname, 'src/compiler'),
-      '@/cli': resolve(__dirname, 'src/cli'),
-      '@/utils': resolve(__dirname, 'src/utils'),
-      '@/types': resolve(__dirname, 'src/types')
+      '@': resolve(rootDir, 'src'),
+      '@/parser': resolve(rootDir, 'src/parser'),
+      '@/transformer': resolve(rootDir, 'src/transformer'),
+      '@/generator': resolve(rootDir, 'src/generator'),
+      '@/runtime': resolve(rootDir, 'src/runtime'),
+      '@/compiler': resolve(rootDir, 'src/compiler'),
+      '@/cli': resolve(rootDir, 'src/cli'),
+      '@/utils': resolve(rootDir, 'src/utils'),
+      '@/types': resolve(rootDir, 'src/types')
     }
   }
 })

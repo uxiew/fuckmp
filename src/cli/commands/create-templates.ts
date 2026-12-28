@@ -66,10 +66,10 @@ function createAdvancedTemplate(features: CreateTemplateFeatures): ProjectTempla
     ...basicTemplate,
     name: 'advanced',
     description: '高级 Vue3 小程序模板',
-    features: [...basicTemplate.features, 'Pinia', 'Router', 'Utils'],
+    features: [...basicTemplate.features, 'Reactive Store', 'Request Wrapper', 'Utils'],
     files: {
       ...basicTemplate.files,
-      ...createAdvancedTemplateFiles()
+      ...createAdvancedTemplateFiles(features)
     }
   }
 }
@@ -87,7 +87,7 @@ function createEcommerceTemplate(features: CreateTemplateFeatures): ProjectTempl
     features: [...advancedTemplate.features, 'Product List', 'Shopping Cart', 'Order'],
     files: {
       ...advancedTemplate.files,
-      ...createEcommerceTemplateFiles()
+      ...createEcommerceTemplateFiles(features)
     }
   }
 }

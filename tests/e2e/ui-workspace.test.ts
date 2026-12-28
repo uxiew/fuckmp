@@ -55,10 +55,13 @@ const inside = (root: string, path: string) => {
 it('keeps compiler and UI source independent and directs consumers to public SFC exports', async () => {
   const { exports } = JSON.parse(await readFile(join(ui, 'package.json'), 'utf8'))
   const directories = (await readdir(join(ui, 'src'), { withFileTypes: true })).filter(entry => entry.isDirectory())
-  expect(exports).toEqual(Object.fromEntries(directories.flatMap(({ name }) => [
-    ['./' + name, './src/' + name + '/Comp.vue'],
-    ['./' + name + '/types', { types: './src/' + name + '/types.ts' }]
-  ])))
+  expect(exports).toEqual({
+    './package.json': './package.json',
+    ...Object.fromEntries(directories.flatMap(({ name }) => [
+      ['./' + name, './src/' + name + '/Comp.vue'],
+      ['./' + name + '/types', { types: './src/' + name + '/types.ts' }]
+    ]))
+  })
   const violations: string[] = []
   for (const [root, isUi] of [[join(ui, 'src'), true], [join(repo, 'src'), false], [join(repo, 'examples'), false]] as const) {
     for (const path of await sourceFiles(root)) {

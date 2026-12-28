@@ -13,7 +13,7 @@ FuckMP 采用 **Native-first + Thin Runtime**：模板、样式、事件和组�
 
 ## 快速开始
 
-准备 Node.js 18+、pnpm 8+（源码仓库使用 pnpm 10）和微信开发者工具。目前可从源码打包安装。在 `fuckmp` 仓库根目录运行：
+准备 Node.js 22+、pnpm 10+ 和微信开发者工具。目前可从源码打包安装。在 `fuckmp` 仓库根目录运行：
 
 ```bash
 pnpm install --frozen-lockfile
@@ -26,7 +26,7 @@ npm install --save-dev ../fuckmp/fuckmp-1.0.0.tgz
 npm run build
 ```
 
-把项目的 `dist/` 目录导入微信开发者工具。模板中的 `appId` 是占位值；有自己的小程序时，在 `vue3mp.config.js` 中换成实际 AppID，再重新构建。平时编辑页面可运行 `npm run dev`，它会监听 `.vue` 文件并更新产物。已有项目请看[真实项目迁移指南](docs/migration-guide.md)。
+把项目的 `dist/` 目录导入微信开发者工具。模板中的 `appId` 是占位值；有自己的小程序时，在 `fuckmp.config.ts` 或 `vue3mp.config.js` 中换成实际 AppID，再重新构建。平时编辑页面可运行 `npm run dev`，它会监听 `.vue` 文件并更新产物。已有项目请看[真实项目迁移指南](docs/migration-guide.md)。
 
 ### 写个计数器
 
@@ -51,7 +51,7 @@ function increment() {
 
 ## UI 组件与展示页
 
-[`fuckmp-ui`](packages/ui/README.md) 是独立的 Vue SFC 源码包，提供 Button、Input、Space、Checkbox 和 CheckboxGroup。它借鉴 Naive UI 的基础 API，不是 Naive UI 的直接替代品。组件从各自的公开子路径导入，例如 `import NButton from 'fuckmp-ui/button'`。
+[`fuckmp-ui`](packages/ui/README.md) 是独立的 Vue SFC 源码包，提供 18 个组件（Button、Input、Space、Divider、Checkbox、CheckboxGroup、Radio、RadioGroup、Switch、Tag、Card、Alert、Badge、Avatar、Empty、Progress、Spin 和 Tabs）。它借鉴 Naive UI 的基础 API，不是 Naive UI 的直接替代品。组件从各自的公开子路径导入，例如 `import NButton from 'fuckmp-ui/button'`。
 
 想先看效果？在仓库根目录执行以下命令，再用微信开发者工具导入 `examples/ui-showcase/dist`：
 
@@ -77,8 +77,8 @@ node ../../dist/cli/index.js build --app-id touristappid --clean
 ## 配置、API 与文档
 
 - **CLI**：`fuckmp` 也可写成 `fmp`；运行 `fuckmp --help` 查看命令。
-- **配置**：用 `fuckmp build --config vue3mp.config.js` 指定配置文件，设置源码目录、输出目录、AppID 和页面／组件选项。详见[配置指南](docs/config-guide.md)。
-- **Node.js API**：`import { FuckMPCompiler } from 'fuckmp'`，或使用 `createCompiler()` 创建实例，在脚本里调用 `compile()`、`compileFile()` 或 `watch()`。
+- **配置**：原生支持 TypeScript（`fuckmp.config.ts` / `vue3mp.config.ts`）、ESM JavaScript 与 JSON 配置，可从根入口导入 `defineConfig`；用 `fuckmp build --config vue3mp.config.js`（或 `--config fuckmp.config.ts`）指定配置文件，设置源码目录、输出目录、AppID 和页面／组件选项。详见[配置指南](docs/config-guide.md)。
+- **Node.js API**：`import { FuckMPCompiler } from 'fuckmp'`，也可配合 `createCompiler()` 或 `defineConfig()` 在脚本里调用 `compile()`、`compileFile()` 或 `watch()`。
 - **常见构建失败排查**：先看 CLI 输出中的「诊断建议」，再按[特性与限制](docs/features.md#遇到编译降级)检查路径、SFC 写法和 AppID。
 
 [文档索引](docs/README.md) · [特性与限制](docs/features.md) · [Vue 写法转换示例](docs/vue3_to_miniprogram_guide.md)

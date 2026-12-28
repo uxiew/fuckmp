@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, Typecheck, Lint, Test & Package Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build compiler
+        run: pnpm run build
+
+      - name: Type-check workspace
+        run: pnpm run type-check
+
+      - name: Lint source code
+        run: pnpm run lint:check
+
+      - name: Check generated UI exports & showcase
+        run: pnpm run check:ui-generated
+
+      - name: Run full test suite
+        run: pnpm run test:run
+
+      - name: Build UI showcase
+        run: pnpm run build:ui-showcase
+
+      - name: Run npm tarball install smoke
+        env:
+          FUCKMP_PACKAGE_SMOKE: '1'
+        run: pnpm run test:package-smoke

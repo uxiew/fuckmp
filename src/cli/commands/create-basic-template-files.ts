@@ -18,7 +18,7 @@ export function createBasicTemplateFiles(features: CreateTemplateFeatures): Reco
   const styleExt = features.scss ? 'scss' : 'css'
   const files: Record<string, string> = {
     'package.json': createPackageJson(features),
-    'src/app.vue': createAppVue(styleExt),
+    'src/app.vue': createAppVue(ext, styleExt),
     'src/pages/index/index.vue': createIndexPage(ext, styleExt),
     'src/components/HelloWorld.vue': createHelloWorldComponent(ext, styleExt),
     'vue3mp.config.js': createConfig(features),
@@ -39,18 +39,19 @@ export function createBasicTemplateFiles(features: CreateTemplateFeatures): Reco
  */
 function createPackageJson(features: CreateTemplateFeatures): string {
   const dependencies = {
-    vue: '^3.4.0'
+    vue: '^3.5.35'
   }
 
   const devDependencies = {
     fuckmp: '^1.0.0',
-    ...(features.typescript ? { typescript: '^5.6.0' } : {}),
+    ...(features.typescript ? { typescript: '^5.6.2' } : {}),
     ...(features.scss ? { sass: '^1.69.0' } : {})
   }
 
   return JSON.stringify({
     name: '{{PROJECT_NAME}}',
     version: '1.0.0',
+    type: 'module',
     description: 'Vue3 微信小程序项目',
     scripts: {
       dev: 'fuckmp build --config vue3mp.config.js --watch',
@@ -65,14 +66,14 @@ function createPackageJson(features: CreateTemplateFeatures): string {
 /**
  * 创建 App.vue
  */
-function createAppVue(styleExt: string): string {
+function createAppVue(ext: string, styleExt: string): string {
   return `<template>
   <view class="app">
     <!-- 应用根组件 -->
   </view>
 </template>
 
-<script setup lang="ts">
+<script setup lang="${ext}">
 // 应用初始化逻辑
 </script>
 
@@ -112,9 +113,26 @@ const handleClick = () => {
 }
 
 /**
- * 创建 HelloWorld 组件
+ * 创建 HelloWorld 组件（区分 TS 类型声明与纯 JS 运行时宏声明）
  */
 function createHelloWorldComponent(ext: string, styleExt: string): string {
+  const macroBlock = ext === 'ts'
+    ? `defineProps<{
+  msg: string
+}>()
+
+defineEmits<{
+  click: []
+}>()`
+    : `defineProps({
+  msg: {
+    type: String,
+    required: true
+  }
+})
+
+defineEmits(['click'])`
+
   return `<template>
   <view class="hello-world" @tap="$emit('click')">
     <text class="message">{{ msg }}</text>
@@ -122,13 +140,7 @@ function createHelloWorldComponent(ext: string, styleExt: string): string {
 </template>
 
 <script setup lang="${ext}">
-defineProps<{
-  msg: string
-}>()
-
-defineEmits<{
-  click: []
-}>()
+${macroBlock}
 </script>
 
 <style lang="${styleExt}" scoped>
@@ -147,10 +159,10 @@ defineEmits<{
 }
 
 /**
- * 创建配置文件
+ * 创建纯 ESM 配置文件
  */
 function createConfig(features: CreateTemplateFeatures): string {
-  return `module.exports = {
+  return `export default {
   input: 'src',
   output: 'dist',
   appId: 'your-app-id',
@@ -164,7 +176,8 @@ function createConfig(features: CreateTemplateFeatures): string {
     minify: false,
     sourcemap: true
   }
-}`
+}
+`
 }
 
 /**
@@ -221,7 +234,7 @@ src/
 function createTSConfig(): string {
   return JSON.stringify({
     compilerOptions: {
-      target: 'ES2020',
+      target: 'ES2022',
       module: 'ESNext',
       moduleResolution: 'bundler',
       allowArbitraryExtensions: true,

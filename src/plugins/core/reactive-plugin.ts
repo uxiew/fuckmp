@@ -264,16 +264,18 @@ export class ReactivePlugin extends BaseTransformPlugin {
   private transformExpression(node: ASTNode | undefined): string {
     if (!node) return '/* 未知表达式 */'
     switch (node.type) {
-      case 'BinaryExpression':
+      case 'BinaryExpression': {
         const left = this.transformExpression(node.left)
         const right = this.transformExpression(node.right)
         return `${left} ${node.operator} ${right}`
-      case 'MemberExpression':
+      }
+      case 'MemberExpression': {
         const object = this.transformExpression(node.object)
         const property = node.computed ?
           `[${this.transformExpression(node.property)}]` :
           `.${node.property?.name}`
         return `${object}${property}`
+      }
       case 'Identifier':
         return node.name ?? ''
       case 'Literal':

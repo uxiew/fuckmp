@@ -2,7 +2,8 @@
  * 路径解析工具
  */
 
-import { resolve, dirname, join, isAbsolute } from 'path'
+import { readFileSync } from 'node:fs'
+import { resolve, dirname, join, isAbsolute } from 'node:path'
 import { logger } from './logger.js'
 import { projectRelativePath } from './path-utils.js'
 
@@ -228,10 +229,15 @@ export function createPathResolver(projectRoot: string, aliases?: PathAliasConfi
 /**
  * 解析 TypeScript/JavaScript 路径配置
  */
+function stripJsonComments(raw: string): string {
+  return raw
+    .replace(/\/\*[\s\S]*?\*\/|(?<=^|[^:\\])\/\/.*$/gm, '')
+    .replace(/,\s*([}\]])/g, '$1')
+}
+
 export function parseTSConfigPaths(tsConfigPath: string): PathAliasConfig {
   try {
-    const fs = require('fs')
-    const tsConfig = JSON.parse(fs.readFileSync(tsConfigPath, 'utf-8'))
+    const tsConfig = JSON.parse(stripJsonComments(readFileSync(tsConfigPath, 'utf-8')))
     const paths = tsConfig.compilerOptions?.paths || {}
     const baseUrl = tsConfig.compilerOptions?.baseUrl || '.'
 
@@ -239,7 +245,6 @@ export function parseTSConfigPaths(tsConfigPath: string): PathAliasConfig {
 
     Object.entries(paths).forEach(([alias, targets]) => {
       if (Array.isArray(targets) && targets.length > 0) {
-        // 移除通配符
         const cleanAlias = alias.replace(/\/\*$/, '')
         const cleanTarget = (targets[0] as string).replace(/\/\*$/, '')
 
@@ -257,8 +262,6 @@ export function parseTSConfigPaths(tsConfigPath: string): PathAliasConfig {
 /**
  * 解析 Vite 路径配置
  */
-export function parseViteConfigPaths(viteConfigPath: string): PathAliasConfig {
-  // TODO: 实现 Vite 配置解析
-  // 这需要动态导入 Vite 配置文件，比较复杂
+export function parseViteConfigPaths(_viteConfigPath: string): PathAliasConfig {
   return {}
 }

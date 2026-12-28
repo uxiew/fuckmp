@@ -2,20 +2,24 @@
  * 真实项目编译测试 - 使用实际的测试项目
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 import { PerformanceTest } from '../setup.js'
 import { parse } from '@babel/parser'
-import { join } from 'path'
+import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 describe('真实项目编译测试', () => {
   let compiler: Vue3MiniprogramCompiler
   let performanceTest: PerformanceTest
+  let outputDir: string
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    outputDir = await fs.mkdtemp(join(tmpdir(), 'fuckmp-real-project-'))
     compiler = new Vue3MiniprogramCompiler({
       input: join(process.cwd(), 'test-project'),
-      output: join(process.cwd(), 'test-output'),
+      output: outputDir,
       appId: 'test-miniprogram',
       features: {
         scriptSetup: true,
@@ -34,6 +38,12 @@ describe('真实项目编译测试', () => {
       }
     })
     performanceTest = new PerformanceTest()
+  })
+
+  afterEach(async () => {
+    if (outputDir) {
+      await fs.rm(outputDir, { recursive: true, force: true })
+    }
   })
 
   describe('完整项目编译', () => {
@@ -60,7 +70,7 @@ describe('真实项目编译测试', () => {
 
       // 验证生成的文件存在
       const { exists } = await import('@/utils/index.js')
-      const outputDir = join(process.cwd(), 'test-output')
+      // outputDir 由 beforeEach 创建并自动清理
       
       console.log(`📁 检查输出目录: ${outputDir}`)
 
@@ -100,7 +110,7 @@ describe('真实项目编译测试', () => {
       await compiler.compile()
       
       const { readFile } = await import('@/utils/index.js')
-      const outputDir = join(process.cwd(), 'test-output')
+      // outputDir 由 beforeEach 创建并自动清理
       
       // 验证应用配置
       const appConfigContent = await readFile(join(outputDir, 'app.json'))
@@ -118,7 +128,7 @@ describe('真实项目编译测试', () => {
       await compiler.compile()
       
       const { readFile } = await import('@/utils/index.js')
-      const outputDir = join(process.cwd(), 'test-output')
+      // outputDir 由 beforeEach 创建并自动清理
       
       // 验证首页 JS 文件
       const indexJsContent = await readFile(join(outputDir, 'pages/index/index.js'))
@@ -151,7 +161,7 @@ describe('真实项目编译测试', () => {
       await compiler.compile()
 
       const { readFile } = await import('@/utils/index.js')
-      const outputDir = join(process.cwd(), 'test-output')
+      // outputDir 由 beforeEach 创建并自动清理
       const jsFiles = [
         'app.js',
         'runtime-injection.js',
@@ -170,7 +180,7 @@ describe('真实项目编译测试', () => {
       await compiler.compile()
       
       const { readFile } = await import('@/utils/index.js')
-      const outputDir = join(process.cwd(), 'test-output')
+      // outputDir 由 beforeEach 创建并自动清理
       
       // 验证首页样式文件
       const indexWxssContent = await readFile(join(outputDir, 'pages/index/index.wxss'))
@@ -215,7 +225,7 @@ describe('真实项目编译测试', () => {
       // 创建一个有错误的编译器配置
       const errorCompiler = new Vue3MiniprogramCompiler({
         input: join(process.cwd(), 'non-existent-directory'),
-        output: join(process.cwd(), 'test-output'),
+        output: outputDir,
         appId: 'test-app'
       })
       

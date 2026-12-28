@@ -2,7 +2,6 @@
  * 响应式系统宏处理器
  */
 
-import type { CallExpression } from '@babel/types'
 import type { TransformContext } from '@/types/index.js'
 import type { ScriptMacroHandler, ScriptMacroHandlerNode } from '../script-macro-processing-utils.js'
 import { logger } from '@/utils/index.js'

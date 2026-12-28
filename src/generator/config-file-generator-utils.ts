@@ -5,96 +5,109 @@
 import type { UserConfig } from '@/config/user-config.js'
 
 /**
- * 生成 project.config.json 配置对象。
+ * 生成 project.config.json 配置对象（完整合并用户自定义的 setting / packOptions / condition 等字段）。
  */
 export function buildProjectConfig(appId: string, userProjectConfig: UserConfig['project']) {
+  const defaultIgnore = [
+    {
+      type: 'file' as const,
+      value: '.eslintrc.js'
+    },
+    {
+      type: 'file' as const,
+      value: '.gitignore'
+    },
+    {
+      type: 'file' as const,
+      value: 'README.md'
+    }
+  ]
+
+  const defaultSetting = {
+    urlCheck: false,
+    es6: true,
+    enhance: true,
+    postcss: true,
+    preloadBackgroundData: false,
+    minified: true,
+    newFeature: true,
+    coverView: true,
+    nodeModules: false,
+    autoAudits: false,
+    showShadowRootInWxmlPanel: true,
+    scopeDataCheck: false,
+    uglifyFileName: false,
+    checkInvalidKey: true,
+    checkSiteMap: true,
+    uploadWithSourceMap: true,
+    compileHotReLoad: false,
+    lazyloadPlaceholderEnable: false,
+    useMultiFrameRuntime: true,
+    useApiHook: true,
+    useApiHostProcess: true,
+    babelSetting: {
+      ignore: [] as string[],
+      disablePlugins: [] as string[],
+      outputPath: ''
+    },
+    enableEngineNative: false,
+    useIsolateContext: true,
+    userConfirmedBundleSwitch: false,
+    packNpmManually: false,
+    packNpmRelationList: [] as Array<{ packageJsonPath: string; miniprogramNpmDistDir: string }>,
+    minifyWXSS: true,
+    disableUseStrict: false,
+    minifyWXML: true,
+    showES6CompileOption: false,
+    useCompilerPlugins: false
+  }
+
+  const defaultCondition = {
+    search: { list: [] },
+    conversation: { list: [] },
+    game: { list: [] },
+    plugin: { list: [] },
+    gamePlugin: { list: [] },
+    miniprogram: { list: [] }
+  }
+
   return {
     description: userProjectConfig?.description || '由 Vue3 微信小程序编译器生成的项目',
     packOptions: {
-      ignore: [
-        {
-          type: 'file',
-          value: '.eslintrc.js'
-        },
-        {
-          type: 'file',
-          value: '.gitignore'
-        },
-        {
-          type: 'file',
-          value: 'README.md'
-        }
-      ]
+      ...userProjectConfig?.packOptions,
+      ignore: userProjectConfig?.packOptions?.ignore ?? defaultIgnore
     },
     setting: {
-      urlCheck: false,
-      es6: true,
-      enhance: true,
-      postcss: true,
-      preloadBackgroundData: false,
-      minified: true,
-      newFeature: true,
-      coverView: true,
-      nodeModules: false,
-      autoAudits: false,
-      showShadowRootInWxmlPanel: true,
-      scopeDataCheck: false,
-      uglifyFileName: false,
-      checkInvalidKey: true,
-      checkSiteMap: true,
-      uploadWithSourceMap: true,
-      compileHotReLoad: false,
-      lazyloadPlaceholderEnable: false,
-      useMultiFrameRuntime: true,
-      useApiHook: true,
-      useApiHostProcess: true,
+      ...defaultSetting,
+      ...userProjectConfig?.setting,
       babelSetting: {
-        ignore: [],
-        disablePlugins: [],
-        outputPath: ''
-      },
-      enableEngineNative: false,
-      useIsolateContext: true,
-      userConfirmedBundleSwitch: false,
-      packNpmManually: false,
-      packNpmRelationList: [],
-      minifyWXSS: true,
-      disableUseStrict: false,
-      minifyWXML: true,
-      showES6CompileOption: false,
-      useCompilerPlugins: false
+        ...defaultSetting.babelSetting,
+        ...userProjectConfig?.setting?.babelSetting
+      }
     },
     compileType: userProjectConfig?.compileType || 'miniprogram',
-    libVersion: userProjectConfig?.libVersion || '2.19.4',
-    appid: appId,
+    libVersion: userProjectConfig?.libVersion || '3.8.12',
+    appid: userProjectConfig?.appid || appId,
     projectname: userProjectConfig?.projectname || 'vue3-miniprogram',
     debugOptions: {
-      hidedInDevtools: []
+      hidedInDevtools: [] as string[],
+      ...userProjectConfig?.debugOptions
     },
-    scripts: {},
+    scripts: {
+      ...userProjectConfig?.scripts
+    },
     staticServerOptions: {
       baseURL: '',
-      servePath: ''
+      servePath: '',
+      ...userProjectConfig?.staticServerOptions
     },
     isGameTourist: false,
     condition: {
-      search: {
-        list: []
-      },
-      conversation: {
-        list: []
-      },
-      game: {
-        list: []
-      },
-      plugin: {
-        list: []
-      },
-      gamePlugin: {
-        list: []
-      },
+      ...defaultCondition,
+      ...userProjectConfig?.condition,
       miniprogram: {
-        list: []
+        ...defaultCondition.miniprogram,
+        ...userProjectConfig?.condition?.miniprogram
       }
     }
   }

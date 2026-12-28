@@ -3,6 +3,7 @@
  * 将运行时库自动注入到编译后的小程序代码中
  */
 
+import { fileURLToPath } from 'node:url'
 import type { CompilerOptions } from '../types/compiler'
 import { logger } from '@/utils/logger'
 import { createDefaultPluginRegistry } from '@/plugins/registry'
@@ -127,8 +128,8 @@ export class RuntimeIntegration {
     const fs = await import('fs/promises')
     const path = await import('path')
 
-    // 运行时库源文件路径
-    const runtimeSrcDir = path.resolve(__dirname, '../runtime')
+    // 运行时库源文件路径（纯 ESM URL 解析）
+    const runtimeSrcDir = fileURLToPath(new URL('../runtime', import.meta.url))
     const runtimeDestDir = path.join(outputDir, 'runtime')
 
     // 确保目标目录存在

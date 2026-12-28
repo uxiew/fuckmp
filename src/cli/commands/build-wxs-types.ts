@@ -32,7 +32,7 @@ export async function prepareBuildWxsTypes(input: string, output: string, watchi
   }
   for (const file of sources) await refresh(file)
   if (watching) {
-    const watcher = watch(pattern, { cwd: inputRoot, ignored: ignores, followSymlinks: false })
+    const watcher = watch(pattern, { cwd: inputRoot, ignored: ignores, followSymlinks: false, useFsEvents: false })
     let pending = Promise.resolve()
     watcher.on('all', (_event, file) => {
       if (file.endsWith('.wxs')) pending = pending.then(() => refresh(file))

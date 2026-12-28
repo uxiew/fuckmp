@@ -24,7 +24,7 @@ export class ProvideInjectPlugin extends BaseTransformPlugin {
   readonly version = '1.0.0'
   readonly priority = 70
 
-  supports(node: ASTNode, context: TransformContext): boolean {
+  supports(node: ASTNode, _context: TransformContext): boolean {
     // 检查是否为 provide 或 inject 调用
     return this.isVueMacro(node, 'provide') ||
       this.isVueMacro(node, 'inject') ||

@@ -75,16 +75,52 @@ module.exports = {
     expect(config.app?.name).toBe('from-js')
   })
 
-  it('跳过暂不支持的 TypeScript 配置并继续加载 JSON 配置', async () => {
-    const projectRoot = await createProjectRoot('skip-ts')
-    await writeProjectFile(projectRoot, 'vue3mp.config.ts', 'export default { app: { name: "from-ts" } }')
+  it('原生加载 TypeScript 配置文件（fuckmp.config.ts 与 vue3mp.config.ts）及 defineConfig', async () => {
+    const projectRoot = await createProjectRoot('native-ts')
+    await writeProjectFile(projectRoot, 'fuckmp.config.ts', `
+import type { UserConfig } from 'fuckmp'
+
+const typedConfig: UserConfig = defineConfig({
+  app: {
+    name: 'from-fuckmp-ts',
+    componentFramework: 'glass-easel',
+    lazyCodeLoading: 'requiredComponents'
+  },
+  project: {
+    libVersion: '3.8.12'
+  }
+})
+
+export default typedConfig
+`)
     await writeProjectFile(projectRoot, 'vue3mp.config.json', JSON.stringify({
       app: { name: 'from-json' }
     }))
 
     const config = new UserConfigManager().loadConfig(projectRoot)
 
-    expect(config.app?.name).toBe('from-json')
+    expect(config.app?.name).toBe('from-fuckmp-ts')
+    expect(config.app?.componentFramework).toBe('glass-easel')
+    expect(config.project?.libVersion).toBe('3.8.12')
+  })
+
+  it('支持通过显式 configPath 加载自定义路径的 TypeScript 配置文件', async () => {
+    const projectRoot = await createProjectRoot('explicit-ts')
+    await writeProjectFile(projectRoot, 'custom.config.ts', `
+export default defineConfig({
+  app: {
+    name: 'from-custom-ts'
+  }
+})
+`)
+
+    const config = new UserConfigManager().loadConfig(
+      projectRoot,
+      undefined,
+      join(projectRoot, 'custom.config.ts')
+    )
+
+    expect(config.app?.name).toBe('from-custom-ts')
   })
 
   it('重复加载不同项目时不会复用上一次配置', async () => {

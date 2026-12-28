@@ -93,10 +93,13 @@ async function generate() {
   const components = await readComponents()
   const packagePath = join(ui, 'package.json')
   const manifest = JSON.parse(await readFile(packagePath, 'utf8'))
-  manifest.exports = Object.fromEntries(components.flatMap(({ name }) => [
-    ['./' + name, './src/' + name + '/Comp.vue'],
-    ['./' + name + '/types', { types: './src/' + name + '/types.ts' }]
-  ]))
+  manifest.exports = {
+    ...Object.fromEntries(components.flatMap(({ name }) => [
+      ['./' + name, './src/' + name + '/Comp.vue'],
+      ['./' + name + '/types', { types: './src/' + name + '/types.ts' }]
+    ])),
+    './package.json': './package.json'
+  }
   const expected = new Map([[packagePath, JSON.stringify(manifest, null, 2) + '\n']])
   if (showcase) for (const [name, source] of Object.entries(showcaseFiles(components))) {
     expected.set(join(showcase, 'src', name), source)

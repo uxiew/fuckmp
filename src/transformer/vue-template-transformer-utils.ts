@@ -415,7 +415,7 @@ export function transformVueTemplateDirective(
   }
 
   switch (name) {
-    case 'bind':
+    case 'bind': {
       if (!arg) {
         warnUnsupported(context, 'v-bind object spread', directiveLine)
         return null
@@ -426,6 +426,7 @@ export function transformVueTemplateDirective(
       const binding = exp.trim()
       const padded = binding.startsWith('{') && binding.endsWith('}') && !arg.startsWith('data-') ? ` ${binding} ` : exp || arg
       return `${mapVueTemplateAttributeName(tagName, arg)}="{{${escapeAttributeExpression(padded)}}}"`
+    }
 
     case 'on': {
       if (!arg) {
@@ -434,7 +435,7 @@ export function transformVueTemplateDirective(
       }
       const source = getDynamicSelectorEvent(context, directive.loc?.start?.offset) ?? directive.exp?.loc?.source
       const raw = source ?? getSimpleVueExpression(directive.exp) ?? ''
-      const receiver = /^\s*([\w$]+)\s*[.\[]/.exec(raw)?.[1]
+      const receiver = /^\s*([\w$]+)\s*[.[]/.exec(raw)?.[1]
       const modifiers = (directive.modifiers || []).map(readModifier)
       if (receiver && context.templateWxsModules?.has(receiver)) {
         const event = eventMap?.[resolveUiEventKey(eventMap, arg)] ?? mapVueTemplateEventName(arg)

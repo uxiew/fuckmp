@@ -170,7 +170,7 @@ export class EnhancedScriptTransformer {
   ): Promise<void> {
     if (!parseResult.imports) return
 
-    for (const [source, importInfo] of parseResult.imports) {
+    for (const [source, _importInfo] of parseResult.imports) {
       // 简化处理，直接添加到上下文
       context.imports.add(source)
       stats.processedNodes++
@@ -245,7 +245,7 @@ export class EnhancedScriptTransformer {
   /**
    * 从值创建AST节点（简化版本）
    */
-  private createASTNodeFromValue<T>(value: T, type?: string): T {
+  private createASTNodeFromValue<T>(value: T, _type?: string): T {
     // 简化实现，直接返回值
     return value
   }

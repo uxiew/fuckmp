@@ -123,7 +123,11 @@ async function buildCompilerOptions(options: BuildOptions, command: Command): Pr
     try {
       const { ConfigManager } = await import('@/compiler/index.js')
       const configManager = await ConfigManager.fromFile(options.config, { mode })
-      compilerOptions = configManager.getOptions()
+      const loadedOptions = configManager.getOptions()
+      compilerOptions = {
+        ...loadedOptions,
+        configPath: loadedOptions.configPath ?? resolve(options.config)
+      }
       logger.info(`已加载配置文件: ${options.config}`)
     } catch (error) {
       logger.error(`配置文件加载失败: ${options.config}`, error as Error)

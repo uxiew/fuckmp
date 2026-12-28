@@ -19,6 +19,8 @@ export interface CompilerOptions {
   appId: string
   /** 框架版本 */
   framework: 'vue3'
+  /** 显式指定的配置文件路径（供 UserConfigManager 同步读取应用/页面/项目级配置） */
+  configPath?: string
   css?: { pxToRpx?: boolean }
   /** 功能特性配置 */
   features: {

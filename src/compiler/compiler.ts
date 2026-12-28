@@ -92,7 +92,7 @@ export class Vue3MiniprogramCompiler {
 
     // 初始化用户配置管理器
     this.userConfigManager = new UserConfigManager()
-    this.userConfigManager.loadConfig(process.cwd(), projectRoot)
+    this.userConfigManager.loadConfig(process.cwd(), projectRoot, this.configManager.getOptions().configPath)
     const pxToRpx = options.css?.pxToRpx ?? this.userConfigManager.getConfig().css?.pxToRpx ?? false
 
     // 初始化运行时注入器
@@ -546,7 +546,8 @@ export class Vue3MiniprogramCompiler {
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
       removeSourceFile: filePath => this.removeSourceFile(filePath),
       setupModuleRecords: () => [this.appConfig, ...this.compiledPages.values(), ...this.compiledComponents.values()],
-      failedSetupConsumers: () => this.failedSetupConsumers
+      failedSetupConsumers: () => this.failedSetupConsumers,
+      sourceFiles: () => this.sourceFiles
     })
   }
 

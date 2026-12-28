@@ -2,9 +2,9 @@
  * 文件操作工具
  */
 
-import { promises as fs, Stats } from 'fs'
-import { dirname, resolve, relative, extname, basename, join } from 'path'
-import { fileURLToPath } from 'url'
+import { promises as fs, Stats } from 'node:fs'
+import { dirname, extname, basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import fg from 'fast-glob'
 import fse from 'fs-extra'
 import { normalizePath } from './path-utils.js'

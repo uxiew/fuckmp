@@ -1,8 +1,14 @@
 dist
+coverage
 debug-test
 *-output
+*.tgz
+examples/*/dist
+tests/temp
 
 .augment-guidelines
+.claude/
+.codelf/
 
 node_modules
 .DS_Store
@@ -17,9 +23,9 @@ test-config*.json
 test-report.md
 
 # 规划与分析临时产物（不纳入版本库）
+.gld/
+docs/history-session/
 goal-*/
 findings.md
 task_plan.md
 progress.md
-.codelf/specs/
-.codelf/steering/

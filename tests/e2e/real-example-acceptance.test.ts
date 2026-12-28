@@ -2,18 +2,25 @@
  * 真实示例工程验收测试。
  */
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parse } from '@babel/parser'
-import { join } from 'path'
-import { promises as fs } from 'fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promises as fs } from 'node:fs'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 
 describe('真实示例工程验收', () => {
   const exampleRoot = join(process.cwd(), 'examples/real-miniprogram')
-  const outputRoot = join(process.cwd(), 'test-output/real-miniprogram')
+  let outputRoot: string
 
   beforeEach(async () => {
-    await fs.rm(outputRoot, { recursive: true, force: true })
+    outputRoot = await fs.mkdtemp(join(tmpdir(), 'fuckmp-real-example-'))
+  })
+
+  afterEach(async () => {
+    if (outputRoot) {
+      await fs.rm(outputRoot, { recursive: true, force: true })
+    }
   })
 
   it('编译真实示例并覆盖页面、组件、props/emits、v-model、v-if/v-for/v-show、slots、配置、样式与 runtime 注入', async () => {

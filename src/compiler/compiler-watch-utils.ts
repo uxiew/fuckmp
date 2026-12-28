@@ -2,8 +2,8 @@
  * 编译器监听模式辅助函数。
  */
 
-import { logger } from '@/utils/index.js'
-import { stat } from 'node:fs/promises'
+import { canonicalPath, logger } from '@/utils/index.js'
+import { readFile, stat } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import type { CompilerWxs } from './compiler-wxs.js'
 import type { AppRuntimeRecord } from './compiler-runtime-utils.js'
@@ -37,6 +37,8 @@ export interface CompilerWatchHost {
   removeSourceFile(filePath: string): Promise<string[]>
   setupModuleRecords?(): AppRuntimeRecord[]
   failedSetupConsumers?(): ReadonlyMap<string, SetupDependencyConsumer>
+  /** 上次成功编译时读到的源文件内容，用来丢掉内容没变的假 change。 */
+  sourceFiles?(): ReadonlyMap<string, string>
 }
 
 /** 编译器监听模式事件处理器集合。 */
@@ -77,7 +79,10 @@ export function createVueFileWatchOptions(): CompilerWatchOptions {
 /**
  * 创建 compiler watch 事件处理器。
  */
-export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWatchHandlers {
+export function createCompilerWatchHandlers(
+  host: CompilerWatchHost,
+  afterCompile?: () => Promise<void> | void
+): CompilerWatchHandlers {
   return {
     change: filePath => handleCompileWatchEvent({
       startMessage: `文件变更: ${filePath}`,
@@ -86,6 +91,7 @@ export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWa
       run: async () => {
         await host.compileFile(filePath)
         await host.refreshProjectOutputs()
+        await afterCompile?.()
       }
     }),
     add: filePath => handleCompileWatchEvent({
@@ -95,6 +101,7 @@ export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWa
       run: async () => {
         await host.compileFile(filePath)
         await host.refreshProjectOutputs()
+        await afterCompile?.()
       }
     }),
     unlink: filePath => handleCompileWatchEvent({
@@ -102,6 +109,7 @@ export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWa
       errorMessage: `清理输出产物失败: ${filePath}`,
       run: async () => {
         const removedFiles = await host.removeSourceFile(filePath)
+        await afterCompile?.()
         logger.success(`已清理输出产物: ${removedFiles.length} 个`)
       }
     })
@@ -111,7 +119,12 @@ export function createCompilerWatchHandlers(host: CompilerWatchHost): CompilerWa
 export async function watchCompiler(input: string, output: string, wxs: CompilerWxs, host: CompilerWatchHost) {
   const inputRoot = resolve(input)
   const outputRoot = resolve(output)
-  const options = { ...createVueFileWatchOptions(), awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 } }
+  // 使用原生 fs.watch (kqueue/inotify) 替代遗留 fsevents Mach IPC，消除受限/CI 环境静默丢事件问题（对齐 chokidar v4+ 架构）
+  const options = {
+    ...createVueFileWatchOptions(),
+    useFsEvents: false,
+    awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 }
+  }
   const ignored = outputRoot.startsWith(inputRoot + sep) ? [options.ignored, (file: string) => {
     const path = resolve(file)
     return path === outputRoot || path.startsWith(outputRoot + sep)
@@ -123,9 +136,9 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     [createVueFileWatchPattern(input), `${input}/**/*.[wW][xX][sS]`],
     { ...options, ignored }
   )
-  const handlers = createCompilerWatchHandlers(host)
   const modules = watch([], { ...options, ignoreInitial: true })
   const wxsRevisions = new Map<string, string | null>()
+  const moduleRevisions = new Map<string, string | null>()
   const close = watcher.close.bind(watcher)
   let missingCheck: ReturnType<typeof setTimeout> | undefined
   let closed = false
@@ -136,7 +149,17 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   }
   let moduleConsumers = new Map<string, Map<string, string>>()
 
-  function syncSetupModules() {
+  async function readRevision(file: string): Promise<string | null> {
+    return stat(resolve(file), { bigint: true }).then(
+      ({ ino, size, mtimeNs, ctimeNs }) => `${ino}:${size}:${mtimeNs}:${ctimeNs}`,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      }
+    )
+  }
+
+  async function syncSetupModules() {
     if (closed) return
     const next = new Map<string, Map<string, string>>()
     function register(outputSource: string, file: string, dependencies: Iterable<string>) {
@@ -156,14 +179,34 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     for (const [outputSource, { file, dependencies }] of host.failedSetupConsumers?.() ?? []) {
       register(outputSource, file, dependencies)
     }
-    for (const source of next.keys()) if (!moduleConsumers.has(source)) modules.add(source)
-    for (const source of moduleConsumers.keys()) if (!next.has(source)) void modules.unwatch(source)
+
+    const newlyAdded: string[] = []
+    for (const source of next.keys()) {
+      if (!moduleConsumers.has(source)) {
+        newlyAdded.push(source)
+        moduleRevisions.set(source, await readRevision(source))
+        modules.add(source)
+      }
+    }
+    for (const source of moduleConsumers.keys()) {
+      if (!next.has(source)) {
+        moduleRevisions.delete(source)
+        void modules.unwatch(source)
+      }
+    }
     moduleConsumers = next
+
+    if (newlyAdded.length > 0) {
+      // 确保 chokidar 完成异步 stat 与 fs.watch 句柄挂载后再输出“编译完成”日志，消除极速改写竞态
+      await new Promise(resolveReady => setTimeout(resolveReady, 15))
+    }
 
     if (missingCheck === undefined && [...(host.failedSetupConsumers?.().values() ?? [])].some(consumer => consumer.missing.size)) {
       missingCheck = setTimeout(() => enqueue(input, checkMissingSetupDependencies), 200)
     }
   }
+
+  const handlers = createCompilerWatchHandlers(host, syncSetupModules)
 
   async function checkMissingSetupDependencies() {
     try {
@@ -186,31 +229,41 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   }
 
   let ready = false
-  let pending = new Promise<void>(resolve => watcher.once('ready', () => {
+  let pending = new Promise<void>(resolveReady => watcher.once('ready', () => {
     ready = true
-    resolve()
+    resolveReady()
   }))
   function enqueue(file: string, run: () => Promise<void>) {
     pending = pending.then(async () => {
       try {
         await run()
       } finally {
-        syncSetupModules()
+        await syncSetupModules()
       }
     }).catch(error => logger.error(`监听文件变更处理失败: ${file}`, error as Error))
   }
   watcher.on('all', (event, file) => {
     if (event !== 'add' && event !== 'change' && event !== 'unlink') return
     const isWxs = /\.wxs$/i.test(file)
-    if (isWxs && event === 'add' && !ready) return
-    enqueue(file, () => isWxs
-      ? recompileWxsRevision(file)
-      : handlers[event](resolve(file)))
+    if (isWxs && event === 'add' && !ready) {
+      enqueue(file, () => rememberWxsRevision(file))
+      return
+    }
+    enqueue(file, async () => {
+      if (isWxs) return recompileWxsRevision(file)
+      const path = resolve(file)
+      if (event === 'change' && await isUnchangedSource(path, host.sourceFiles?.())) return
+      await handlers[event](path)
+    })
   })
   modules.on('all', (event, file) => {
     if (event !== 'add' && event !== 'change' && event !== 'unlink') return
     enqueue(file, async () => {
-      const consumers = moduleConsumers.get(resolve(file))
+      const resolved = resolve(file)
+      const nextRevision = await readRevision(resolved)
+      if (event === 'change' && moduleRevisions.get(resolved) === nextRevision) return
+      moduleRevisions.set(resolved, nextRevision)
+      const consumers = moduleConsumers.get(resolved)
       if (consumers) await recompileSetupConsumers(file, consumers)
     })
   })
@@ -231,22 +284,42 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     }
   }
 
+  async function rememberWxsRevision(file: string) {
+    wxsRevisions.set(resolve(file), await readRevision(file))
+  }
+
   async function recompileWxsRevision(file: string) {
     const source = resolve(file)
-    const revision = await stat(source, { bigint: true }).then(
-      ({ ino, size, mtimeNs, ctimeNs }) => `${ino}:${size}:${mtimeNs}:${ctimeNs}`,
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return null
-        throw error
-      })
+    const revision = await readRevision(file)
     if (wxsRevisions.get(source) === revision) return
     await handleWxsChange(file, revision === null, input, output, wxs, host)
     wxsRevisions.set(source, revision)
   }
 
-  syncSetupModules()
+  await syncSetupModules()
   logger.info('监听模式已启动，等待文件变更...')
   return watcher
+}
+
+async function isUnchangedSource(filePath: string, sourceFiles?: ReadonlyMap<string, string>) {
+  if (!sourceFiles) return false
+  let previous = sourceFiles.get(filePath)
+  if (previous === undefined) {
+    const canonical = canonicalPath(filePath)
+    for (const [key, content] of sourceFiles) {
+      if (canonicalPath(key) === canonical) {
+        previous = content
+        break
+      }
+    }
+  }
+  if (previous === undefined) return false
+  try {
+    const current = await readFile(filePath)
+    return Buffer.from(previous).equals(current)
+  } catch {
+    return false
+  }
 }
 
 async function handleWxsChange(file: string, deleted: boolean, input: string, output: string, wxs: CompilerWxs, host: CompilerWatchHost) {
@@ -254,9 +327,9 @@ async function handleWxsChange(file: string, deleted: boolean, input: string, ou
   if (deleted) await wxs.removeSourceFile(source, input, output)
 
   let compiled = false
-  for (const [outputSource, { file }] of wxs.getConsumers(source)) {
+  for (const [outputSource, { file: consumerFile }] of wxs.getConsumers(source)) {
     try {
-      await host.compileFile(file, outputSource)
+      await host.compileFile(consumerFile, outputSource)
       compiled = true
     } catch {
       // 编译器已记录诊断，继续处理其他引用方。

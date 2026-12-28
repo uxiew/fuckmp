@@ -181,11 +181,11 @@ export class MiniProgramOptionsGenerator {
   }
 
   /**
-   * 生成 data 初始化对象。
+   * 生成 data 初始化对象（使用确定性字符串字面量，避免依赖打包器改写 Function.prototype.toString 缩进）。
    */
-  private generateDataFunction(data: Record<string, unknown> | undefined): LiteralOptionValue | (() => object) {
+  private generateDataFunction(data: Record<string, unknown> | undefined): LiteralOptionValue | ExecutableOptionValue {
     if (!data || Object.keys(data).length === 0) {
-      return function () { return {} }
+      return new ExecutableOptionValue('function() {\n            return {};\n          }')
     }
 
     return new LiteralOptionValue(data)

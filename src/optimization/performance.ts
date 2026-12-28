@@ -2,8 +2,8 @@
  * 性能优化模块
  */
 
-import { Worker } from 'worker_threads'
-import { cpus } from 'os'
+import { Worker } from 'node:worker_threads'
+import { cpus } from 'node:os'
 import type { CompilerOptions } from '@/types/index.js'
 import { logger } from '@/utils/index.js'
 import {
@@ -36,7 +36,7 @@ export class ConcurrentCompiler {
       task.resolve = resolve
       task.reject = reject
       this.taskQueue.push(task)
-      this.processQueue()
+      void this.processQueue()
     })
   }
 
@@ -46,13 +46,11 @@ export class ConcurrentCompiler {
   private async processQueue(): Promise<void> {
     if (this.taskQueue.length === 0) return
 
-    // 创建工作线程
     while (this.workers.length < this.maxWorkers && this.taskQueue.length > 0) {
       const worker = await this.createWorker()
       this.workers.push(worker)
     }
 
-    // 分配任务
     for (const worker of this.workers) {
       if (!this.activeJobs.has(worker) && this.taskQueue.length > 0) {
         const task = this.taskQueue.shift()!
@@ -63,20 +61,26 @@ export class ConcurrentCompiler {
   }
 
   /**
-   * 创建工作线程
+   * 创建工作线程（纯 ESM 动态导入，不再使用遗留 require 或未定义标识符）
    */
   private async createWorker(): Promise<Worker> {
+    const entryUrl = new URL('../index.js', import.meta.url).href
     const worker = new Worker(`
-      const { parentPort } = require('worker_threads')
-      
-      parentPort.on('message', async (task) => {
-        try {
-          // 这里执行实际的编译任务
-          const result = await compileFile(task.filePath, task.options)
-          parentPort.postMessage({ success: true, result })
-        } catch (error) {
-          parentPort.postMessage({ success: false, error: error.message })
-        }
+      Promise.all([
+        import('node:worker_threads'),
+        import(${JSON.stringify(entryUrl)})
+      ]).then(([{ parentPort }, { compileFile }]) => {
+        parentPort.on('message', async (task) => {
+          try {
+            const result = await compileFile(task.filePath, task.options)
+            parentPort.postMessage({ success: true, result })
+          } catch (error) {
+            parentPort.postMessage({
+              success: false,
+              error: error instanceof Error ? error.message : String(error)
+            })
+          }
+        })
       })
     `, { eval: true })
 
@@ -98,15 +102,14 @@ export class ConcurrentCompiler {
 
     worker.once('message', (result) => {
       this.activeJobs.delete(worker)
-      
+
       if (result.success) {
         task.resolve!(result.result)
       } else {
         task.reject!(new Error(result.error))
       }
 
-      // 处理下一个任务
-      this.processQueue()
+      void this.processQueue()
     })
   }
 
@@ -137,7 +140,7 @@ export class MemoryOptimizer {
   private gcThreshold: number
   private lastGC: number = 0
 
-  constructor(gcThreshold: number = 100 * 1024 * 1024) { // 100MB
+  constructor(gcThreshold: number = 100 * 1024 * 1024) {
     this.gcThreshold = gcThreshold
   }
 
@@ -146,7 +149,7 @@ export class MemoryOptimizer {
    */
   checkMemory(): void {
     const usage = process.memoryUsage()
-    
+
     if (shouldTriggerGC(usage.heapUsed, this.gcThreshold, Date.now(), this.lastGC)) {
       this.forceGC()
     }
@@ -161,7 +164,7 @@ export class MemoryOptimizer {
       global.gc()
       const after = process.memoryUsage().heapUsed
       const freed = before - after
-      
+
       logger.debug(`垃圾回收完成，释放内存: ${formatBytes(freed)}`)
       this.lastGC = Date.now()
     }
@@ -172,7 +175,7 @@ export class MemoryOptimizer {
    */
   getMemoryReport(): string {
     const usage = process.memoryUsage()
-    
+
     return `内存使用报告:
 - RSS: ${formatBytes(usage.rss)}
 - Heap Total: ${formatBytes(usage.heapTotal)}
@@ -198,37 +201,22 @@ export class PerformanceOptimizer {
     this.concurrentCompiler = new ConcurrentCompiler()
   }
 
-  /**
-   * 获取性能监控器
-   */
   getMonitor(): PerformanceMonitor {
     return this.monitor
   }
 
-  /**
-   * 获取缓存管理器
-   */
   getCache(): CacheManager {
     return this.cache
   }
 
-  /**
-   * 获取内存优化器
-   */
   getMemoryOptimizer(): MemoryOptimizer {
     return this.memoryOptimizer
   }
 
-  /**
-   * 获取并发编译器
-   */
   getConcurrentCompiler(): ConcurrentCompiler {
     return this.concurrentCompiler
   }
 
-  /**
-   * 生成完整的性能报告
-   */
   generateReport(): string {
     const reports = [
       this.monitor.generateReport(),
@@ -241,9 +229,6 @@ export class PerformanceOptimizer {
     return reports.join('\n')
   }
 
-  /**
-   * 清理所有资源
-   */
   async cleanup(): Promise<void> {
     this.monitor.clear()
     this.cache.clear()

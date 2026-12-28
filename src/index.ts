@@ -65,6 +65,8 @@ export async function compile(options?: Partial<CompilerOptions>) {
   return await compiler.compile()
 }
 
+export { defineConfig, UserConfigManager, type UserConfig } from './config/user-config.js'
+
 /**
  * 版本信息
  */
@@ -74,11 +76,10 @@ export const version = '1.0.0'
  * 编译器信息
  */
 export const compilerInfo = {
-  name: 'Vue3 MiniProgram Compiler',
+  name: 'FuckMP',
   version,
   description: '将 Vue3 单文件组件编译为原生微信小程序的编译器工具',
-  author: 'Vue3 MiniProgram Compiler Team',
-  homepage: 'https://github.com/vue3-miniprogram/compiler',
-  repository: 'https://github.com/vue3-miniprogram/compiler.git',
+  author: 'uxiew',
+  repository: 'github:uxiew/fuckmp',
   license: 'MIT'
 }

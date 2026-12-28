@@ -30,7 +30,7 @@ export class PerformancePlugin implements Plugin {
   }
 
   /** 记录单文件编译耗时。 */
-  async afterCompile(context: TransformContext, result: unknown): Promise<void> {
+  async afterCompile(context: TransformContext, _result: unknown): Promise<void> {
     const startTime = this.startTimes.get(context.filename)
     if (startTime) {
       const duration = Date.now() - startTime

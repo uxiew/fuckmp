@@ -5,6 +5,8 @@
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { Script, createContext } from 'node:vm'
+import { transformSync } from 'esbuild'
 import type { CompilerOptions } from '@/types/index.js'
 import {
   createCompilerOptionsSummary,
@@ -41,7 +43,6 @@ export class ConfigManager {
   private options: CompilerOptions
 
   constructor(options: Partial<CompilerOptions> = {}) {
-    // 先用默认值补齐，再验证完整选项
     const normalizedOptions = OptionsValidator.normalize(options)
     const validation = OptionsValidator.validate(normalizedOptions)
     if (!validation.valid) {
@@ -64,7 +65,6 @@ export class ConfigManager {
   updateOptions(updates: Partial<CompilerOptions>): void {
     const newOptions = mergeCompilerOptions(this.options, updates)
 
-    // 验证新选项
     const validation = OptionsValidator.validate(newOptions)
     if (!validation.valid) {
       throw new Error(`选项更新失败: ${validation.errors.join(', ')}`)
@@ -88,17 +88,17 @@ export class ConfigManager {
   }
 
   /**
-   * 检查是否为开发模式
+   * 检查是否为开发模式（以 mode 为准，不再与 minify 混淆）
    */
   isDevelopment(): boolean {
-    return !this.options.optimization.minify
+    return this.options.mode === 'development'
   }
 
   /**
-   * 检查是否为生产模式
+   * 检查是否为生产模式（以 mode 为准，不再与 minify 混淆）
    */
   isProduction(): boolean {
-    return this.options.optimization.minify
+    return this.options.mode === 'production'
   }
 
   /**
@@ -177,7 +177,7 @@ export class ConfigManager {
   }
 
   /**
-   * 从文件加载配置
+   * 从文件加载配置（支持 .json / .ts / .mts / .js / .mjs）
    */
   static async fromFile(filePath: string, defaults: Partial<CompilerOptions> = {}): Promise<ConfigManager> {
     try {
@@ -186,42 +186,52 @@ export class ConfigManager {
       const absolutePath = resolve(filePath)
 
       if (filePath.endsWith('.json')) {
-        return ConfigManager.fromJSON(content, defaults)
-      } else if (filePath.endsWith('.ts')) {
-        // 动态导入 TS 配置文件
-        const configModule = await import(pathToFileURL(absolutePath).href)
-        const options = configModule.default || configModule
-        return new ConfigManager({ ...defaults, ...options })
-      } else if (filePath.endsWith('.cjs')) {
-        // CommonJS 配置文件
-        const require = createRequire(import.meta.url)
-        delete require.cache[require.resolve(absolutePath)]
-        const options = require(absolutePath)
-        return new ConfigManager({ ...defaults, ...options })
-      } else if (filePath.endsWith('.js')) {
-        // .js 配置：先尝试 ESM 动态导入，失败则兼容 legacy module.exports
-        try {
-          const configModule = await import(pathToFileURL(absolutePath).href)
-          const options = configModule.default || configModule
-          return new ConfigManager({ ...defaults, ...options })
-        } catch {
-          const module = { exports: {} as Partial<CompilerOptions> }
-          const exports = module.exports
-          const require = createRequire(pathToFileURL(absolutePath).href)
-          const evaluator = new Function('module', 'exports', 'require', '__dirname', '__filename', content)
-          evaluator(module, exports, require, dirname(absolutePath), absolutePath)
-          return new ConfigManager({ ...defaults, ...module.exports })
-        }
-      } else {
-        throw new Error('不支持的配置文件格式')
+        return ConfigManager.fromJSON(content, { ...defaults, configPath: absolutePath })
       }
+
+      if (filePath.endsWith('.ts') || filePath.endsWith('.mts') || filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
+        if (filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
+          try {
+            const configModule = await import(`${pathToFileURL(absolutePath).href}?t=${Date.now()}`)
+            const options = configModule.default || configModule
+            return new ConfigManager({ ...defaults, ...options, configPath: absolutePath })
+          } catch {
+            // 回退到 esbuild 同步转换以兼容无 type:module 目录下的 ESM/配置语法
+          }
+        }
+        const transpiled = transformSync(content, {
+          loader: filePath.endsWith('.ts') || filePath.endsWith('.mts') ? 'ts' : 'js',
+          format: 'cjs',
+          target: 'es2022',
+          sourcefile: absolutePath
+        })
+        const moduleObject: { exports: Record<string, unknown> } = { exports: {} }
+        const sandbox = {
+          module: moduleObject,
+          exports: moduleObject.exports,
+          require: createRequire(pathToFileURL(absolutePath).href),
+          __dirname: dirname(absolutePath),
+          __filename: absolutePath,
+          process,
+          console,
+          defineConfig: <T>(config: T): T => config
+        }
+        new Script(transpiled.code, { filename: absolutePath }).runInContext(createContext(sandbox), { timeout: 1000 })
+        const rawExports = moduleObject.exports
+        const resolved = (rawExports && typeof rawExports === 'object' && 'default' in rawExports && rawExports.default
+          ? rawExports.default
+          : rawExports) as Partial<CompilerOptions>
+        return new ConfigManager({ ...defaults, ...resolved, configPath: absolutePath })
+      }
+
+      throw new Error('不支持的配置文件格式，请使用 .ts / .mts / .js / .mjs / .json')
     } catch (error) {
       throw new Error(`配置文件加载失败: ${error}`)
     }
   }
 
   /**
-   * 保存配置到文件
+   * 保存配置到文件（纯 ESM 输出）
    */
   async saveToFile(filePath: string): Promise<void> {
     try {
@@ -229,15 +239,11 @@ export class ConfigManager {
 
       if (filePath.endsWith('.json')) {
         await writeFile(filePath, this.toJSON())
-      } else if (filePath.endsWith('.js')) {
-        const jsContent = `module.exports = ${this.toJSON()}`
+      } else if (filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
+        const jsContent = `export default ${this.toJSON()}\n`
         await writeFile(filePath, jsContent)
-      } else if (filePath.endsWith('.ts')) {
-        const tsContent = `import type { CompilerOptions } from '@vue3-miniprogram/compiler'
-
-const config: CompilerOptions = ${this.toJSON()}
-
-export default config`
+      } else if (filePath.endsWith('.ts') || filePath.endsWith('.mts')) {
+        const tsContent = `import type { CompilerOptions } from 'fuckmp'\n\nconst config: Partial<CompilerOptions> = ${this.toJSON()}\n\nexport default config\n`
         await writeFile(filePath, tsContent)
       } else {
         throw new Error('不支持的配置文件格式')

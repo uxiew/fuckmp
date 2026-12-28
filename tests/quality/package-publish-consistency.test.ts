@@ -43,8 +43,60 @@ describe('npm 发布包契约一致性', () => {
     expect(sourceEntry).toContain('createCompiler')
   })
 
-  it('ESM 根入口便捷 API 不应依赖 CommonJS require', () => {
+  it('ESM 根入口便捷 API 不应依赖 CommonJS require，并公开 defineConfig', () => {
     expect(sourceEntry).not.toContain('require(')
+    expect(sourceEntry).toContain('defineConfig')
+  })
+
+  it('仓库具备开源许可证、CI 工作流以及现代纯 ESM exports/sideEffects/engines 契约', () => {
+    expect(existsProjectFile('LICENSE')).toBe(true)
+    expect(existsProjectFile('.github/workflows/ci.yml')).toBe(true)
+    expect(packageJson.files).toContain('LICENSE')
+
+    const fullPkg = JSON.parse(readProjectFile('package.json')) as Record<string, unknown>
+    expect(fullPkg.type).toBe('module')
+    expect(fullPkg.sideEffects).toBe(false)
+    expect(fullPkg.engines).toMatchObject({
+      node: '>=22.0.0'
+    })
+    expect(fullPkg.exports).toMatchObject({
+      '.': {
+        types: './dist/index.d.ts',
+        default: './dist/index.js'
+      },
+      './wxs': {
+        types: './wxs.d.ts'
+      },
+      './package.json': './package.json'
+    })
+  })
+
+  it('parseTSConfigPaths 支持带注释与尾逗号的 JSONC tsconfig.json', async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { parseTSConfigPaths } = await import('@/utils/path-resolver.js')
+
+    const dir = mkdtempSync(join(tmpdir(), 'fuckmp-jsonc-tsconfig-'))
+    try {
+      const tsconfigPath = join(dir, 'tsconfig.json')
+      writeFileSync(tsconfigPath, `{
+        // 行注释
+        /* 块注释 */
+        "compilerOptions": {
+          "baseUrl": ".",
+          "paths": {
+            "@/*": ["src/*"],
+            "@shared/*": ["shared/*"],
+          },
+        },
+      }`, 'utf8')
+
+      const aliases = parseTSConfigPaths(tsconfigPath)
+      expect(aliases['@']).toBe(join(dir, 'src'))
+      expect(aliases['@shared']).toBe(join(dir, 'shared'))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

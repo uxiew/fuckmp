@@ -58,6 +58,20 @@ export interface UserConfig {
     subpackages?: SubPackageConfig[]
     subPackages?: SubPackageConfig[]
     usingComponents?: Record<string, string>
+    /** 微信基础库 3.x 按需注入与组件框架配置 */
+    lazyCodeLoading?: 'requiredComponents'
+    componentFramework?: 'glass-easel' | 'exparser'
+    glassEaselWebview?: boolean
+    renderer?: 'webview' | 'skyline'
+    rendererOptions?: {
+      skyline?: {
+        defaultDisplayBlock?: boolean
+        defaultContentBox?: boolean
+        tagNameStyleIsolation?: 'isolated' | 'legacy'
+        keyframeStyleIsolation?: 'isolated' | 'legacy'
+        disableABTest?: boolean
+      }
+    }
   }
 
   /** 页面配置 */
@@ -72,6 +86,9 @@ export interface UserConfig {
       onReachBottomDistance?: number
       disableScroll?: boolean
       usingComponents?: Record<string, string>
+      componentFramework?: 'glass-easel' | 'exparser'
+      glassEaselWebview?: boolean
+      renderer?: 'webview' | 'skyline'
     }
   }
 
@@ -86,11 +103,14 @@ export interface UserConfig {
       component?: boolean
       usingComponents?: Record<string, string>
       styleIsolation?: 'isolated' | 'apply-shared' | 'shared'
+      componentFramework?: 'glass-easel' | 'exparser'
+      glassEaselWebview?: boolean
       options?: {
         multipleSlots?: boolean
         addGlobalClass?: boolean
         styleIsolation?: 'isolated' | 'apply-shared' | 'shared'
         virtualHost?: boolean
+        pureDataPattern?: string
       }
     }
   }
@@ -145,6 +165,11 @@ export interface UserConfig {
       minifyWXML?: boolean
       showES6CompileOption?: boolean
       useCompilerPlugins?: boolean
+      skylineRenderEnable?: boolean
+      useGlassEaselForWxml?: boolean
+      compileWorklet?: boolean
+      swc?: boolean
+      disableSWC?: boolean
     }
     compileType?: 'miniprogram' | 'plugin'
     libVersion?: string

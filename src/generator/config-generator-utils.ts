@@ -32,7 +32,7 @@ export function buildAppConfig(
   }
 
   if (userAppConfig) {
-    const { window, tabBar, subpackages, subPackages, ...otherConfig } = userAppConfig
+    const { window: _window, tabBar: _tabBar, subpackages: _subpackages, subPackages: _subPackages, ...otherConfig } = userAppConfig
     Object.assign(appConfig, otherConfig)
   }
 
@@ -148,7 +148,7 @@ export function readProjectAppConfig(input: string, config: NonNullable<UserConf
     const previous = packages.get(pkg.root)
     packages.set(pkg.root, { ...previous, ...pkg, pages: [...new Set([...(previous?.pages ?? []), ...pkg.pages])] })
   }
-  const { subPackages, ...rest } = config
+  const { subPackages: _subPackages, ...rest } = config
   return {
     ...rest,
     pages: [...new Set([...(manifest?.pages ?? []), ...(config.pages ?? [])])],

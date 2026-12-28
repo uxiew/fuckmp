@@ -92,7 +92,7 @@ export class ComponentGenerator {
   /**
    * 生成 WXSS 样式
    */
-  private generateWXSS(styleResults: StyleTransformResult | StyleTransformResult[], context: TransformContext): string {
+  private generateWXSS(styleResults: StyleTransformResult | StyleTransformResult[], _context: TransformContext): string {
     if (!styleResults) {
       return ''
     }

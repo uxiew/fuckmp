@@ -10,9 +10,9 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   minify: false,
-  splitting: false,
+  splitting: true,
   treeshake: true,
-  target: 'node18',
+  target: 'node22',
   outDir: 'dist',
   external: [
     'vue'

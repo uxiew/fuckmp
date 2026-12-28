@@ -4,17 +4,24 @@
 
 import { parse as babelParse } from '@babel/parser'
 import { parse as parseSfc } from '@vue/compiler-sfc'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { dirname, join, resolve } from 'path'
-import { promises as fs } from 'fs'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { promises as fs } from 'node:fs'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 
 describe('TouchWX 迁移示例验收', () => {
   const exampleRoot = join(process.cwd(), 'examples/touchwx-migrated')
-  const outputRoot = join(process.cwd(), 'test-output/touchwx-migrated')
+  let outputRoot: string
 
   beforeEach(async () => {
-    await fs.rm(outputRoot, { recursive: true, force: true })
+    outputRoot = await fs.mkdtemp(join(tmpdir(), 'fuckmp-touchwx-migrated-'))
+  })
+
+  afterEach(async () => {
+    if (outputRoot) {
+      await fs.rm(outputRoot, { recursive: true, force: true })
+    }
   })
 
   it('编译迁移后的 TouchWX 示例并保证自定义组件路径可被 DevTools 解析', async () => {

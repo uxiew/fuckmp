@@ -11,7 +11,7 @@ import { DIInstance } from './di-instance.js'
 /**
  * 注入键类型
  */
-export type InjectionKey<T = unknown> = string | symbol
+export type InjectionKey<_T = unknown> = string | symbol
 
 /**
  * 提供者定义

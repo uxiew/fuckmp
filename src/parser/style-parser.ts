@@ -2,10 +2,13 @@
  * Style 解析器
  */
 
+import { existsSync } from 'node:fs'
+import { basename, dirname, extname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import * as sass from 'sass'
 import postcss from 'postcss'
 import autoprefixer from 'autoprefixer'
-import { logger } from '@/utils/index.js'
+import { logger, readFile } from '@/utils/index.js'
 import {
   analyzeStyleCss,
   createMiniprogramStylePlugin,
@@ -76,12 +79,12 @@ export class StyleParser {
       let css = content
       let map: string | undefined
 
-      // 处理 @import 语句
-      css = await this.processImports(css, filename, options.baseDir)
+      // 处理 CSS/SCSS @import 语句（对 Sass/SCSS 仅在命中本地文件时预展开，否则交由 Dart Sass loadPaths 原生解析）
+      css = await this.processImports(css, filename, options.baseDir, shouldCompileStylePreprocessor(lang))
 
-      // 预处理器编译
+      // 预处理器编译（同时支持 scss 与缩进式 sass，透传 url/loadPaths 支持 @use/@forward/_partial）
       if (shouldCompileStylePreprocessor(lang)) {
-        const result = await this.compileSCSS(css, filename, options.sourcemap)
+        const result = await this.compileSCSS(css, filename, options.sourcemap, lang, options.baseDir)
         css = result.css
         map = result.map
       }
@@ -97,15 +100,39 @@ export class StyleParser {
       const analysisResult = analyzeStyleCss(css)
       const result: StyleParseResult = createStyleParseResult(css, map, analysisResult)
 
-      // 作用域处理在样式转换器中进行，这里不处理
-
       logger.debug(`样式解析完成: ${filename}`)
       return result
-
     } catch (error) {
       logger.error(`样式解析失败: ${filename}`, error as Error)
       throw error
     }
+  }
+
+  /**
+   * 解析样式导入候选路径（兼容省略扩展名与 Sass _partial 约定）。
+   */
+  private resolveStyleImportCandidate(rawTarget: string): string | undefined {
+    if (existsSync(rawTarget)) return rawTarget
+    if (!extname(rawTarget)) {
+      const dir = dirname(rawTarget)
+      const base = basename(rawTarget)
+      for (const candidate of [
+        `${rawTarget}.scss`,
+        `${rawTarget}.sass`,
+        `${rawTarget}.css`,
+        join(dir, `_${base}.scss`),
+        join(dir, `_${base}.sass`),
+        join(dir, `_${base}.css`),
+        join(rawTarget, 'index.scss'),
+        join(rawTarget, '_index.scss')
+      ]) {
+        if (existsSync(candidate)) return candidate
+      }
+    } else {
+      const partial = join(dirname(rawTarget), `_${basename(rawTarget)}`)
+      if (existsSync(partial)) return partial
+    }
+    return undefined
   }
 
   /**
@@ -114,60 +141,65 @@ export class StyleParser {
   private async processImports(
     content: string,
     filename: string,
-    baseDir?: string
+    baseDir?: string,
+    isSassPreprocessor = false,
+    visited: Set<string> = new Set()
   ): Promise<string> {
-    const { readFile } = await import('@/utils/index.js')
-    const path = await import('path')
+    if (isSassPreprocessor) {
+      // Sass 模式下如有 @use / @forward 或缩进语法，交由 Dart Sass 原生模块解析器处理，避免破坏命名空间作用域
+      if (/@(?:use|forward)\b/.test(content)) {
+        return content
+      }
+    }
 
-    // 匹配 @import 语句
     const importRegex = /@import\s+['"]([^'"]+)['"];?/g
     let processedContent = content
-    let match
+    let match: RegExpExecArray | null
 
     while ((match = importRegex.exec(content)) !== null) {
       const importPath = match[1]
       const fullMatch = match[0]
 
-      // 检查导入路径是否有效
-      if (!importPath || typeof importPath !== 'string') {
+      if (!importPath || typeof importPath !== 'string' || importPath.startsWith('sass:')) {
+        continue
+      }
+
+      const rawBase = baseDir && typeof baseDir === 'string'
+        ? resolve(baseDir, importPath)
+        : filename && typeof filename === 'string'
+        ? join(dirname(filename), importPath)
+        : resolve(process.cwd(), importPath)
+
+      const resolvedPath = this.resolveStyleImportCandidate(rawBase)
+      if (!resolvedPath) {
+        if (!isSassPreprocessor) {
+          logger.warn(`未找到导入样式文件，保留原 @import 语句: ${importPath}`)
+        }
+        continue
+      }
+
+      if (visited.has(resolvedPath)) {
         continue
       }
 
       try {
-        // 解析导入文件路径
-        let resolvedPath: string
-
-        if (baseDir && typeof baseDir === 'string') {
-          // 如果提供了基础目录，相对于基础目录解析
-          resolvedPath = path.resolve(baseDir, importPath)
-        } else if (filename && typeof filename === 'string') {
-          // 相对于当前文件解析
-          const currentDir = path.dirname(filename)
-          resolvedPath = path.join(currentDir, importPath)
-        } else {
-          // 如果都没有，使用当前工作目录
-          resolvedPath = path.resolve(process.cwd(), importPath)
-        }
-
-        // 读取导入的文件内容
+        const nextVisited = new Set(visited)
+        nextVisited.add(resolvedPath)
         const importedContent = await readFile(resolvedPath)
-
-        // 递归处理导入文件中的 @import 语句
-        // 使用导入文件的目录作为新的 baseDir
-        const importedFileDir = path.dirname(resolvedPath)
+        const importedFileDir = dirname(resolvedPath)
         const processedImportedContent = await this.processImports(
           importedContent,
           resolvedPath,
-          importedFileDir
+          importedFileDir,
+          isSassPreprocessor,
+          nextVisited
         )
 
-        // 替换 @import 语句为文件内容
-        processedContent = processedContent.replace(fullMatch, processedImportedContent)
-
+        // 使用函数回调避免替换文本中的 $ 变量名触发 String.replace 特殊替换模式
+        processedContent = processedContent.replace(fullMatch, () => processedImportedContent)
         logger.debug(`处理样式导入: ${importPath} -> ${resolvedPath}`)
       } catch (error) {
-        logger.error(`处理样式导入失败: ${importPath}`, error as Error)
-        // 保留原始 @import 语句，让 SCSS 编译器处理
+        logger.debug(`跳过预展开样式导入，转交编译器解析: ${importPath}`, error)
       }
     }
 
@@ -175,19 +207,31 @@ export class StyleParser {
   }
 
   /**
-   * 编译 SCSS
+   * 编译 SCSS / Sass
    */
   private async compileSCSS(
     content: string,
     filename: string,
-    sourcemap: boolean = false
+    sourcemap: boolean = false,
+    lang: string = 'scss',
+    baseDir?: string
   ): Promise<{ css: string; map?: string }> {
     try {
-      const result = sass.compileString(content, {
+      const loadPaths = Array.from(new Set([
+        ...(baseDir ? [resolve(baseDir)] : []),
+        ...(filename ? [dirname(resolve(filename))] : []),
+        process.cwd()
+      ]))
+      const compileOptions: sass.StringOptions<'sync'> & { silenceDeprecations?: string[] } = {
         style: 'expanded',
+        syntax: lang === 'sass' ? 'indented' : 'scss',
+        loadPaths,
+        ...(filename && existsSync(resolve(filename)) ? { url: pathToFileURL(resolve(filename)) } : {}),
         sourceMap: sourcemap,
-        sourceMapIncludeSources: sourcemap
-      })
+        sourceMapIncludeSources: sourcemap,
+        silenceDeprecations: ['import']
+      }
+      const result = sass.compileString(content, compileOptions as sass.StringOptions<'sync'>)
 
       const returnValue: { css: string; map?: string } = {
         css: result.css

@@ -24,7 +24,7 @@ export class SlotsPlugin extends BaseTransformPlugin {
   readonly version = '1.0.0'
   readonly priority = 75
 
-  supports(node: ASTNode, context: TransformContext): boolean {
+  supports(node: ASTNode, _context: TransformContext): boolean {
     // 检查是否为插槽相关的节点
     return node.type === 'VueSlot' ||
       (node.type === 'Element' && node.tagName === 'slot') ||

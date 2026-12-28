@@ -161,6 +161,7 @@ async function packProject(cwd: string, destination: string): Promise<PackResult
 
 function assertPackFiles(files: string[]): void {
   for (const expectedFile of [
+    'LICENSE',
     'README.md',
     'package.json',
     'dist/index.js',
@@ -175,6 +176,15 @@ function assertPackFiles(files: string[]): void {
 
   if (files.some(file => file.startsWith('templates/'))) {
     throw new Error('package tarball should not include missing templates directory')
+  }
+
+  const unexpectedDistNested = files.filter(file => {
+    if (!file.startsWith('dist/')) return false
+    const rest = file.slice('dist/'.length)
+    return rest.includes('/') && !rest.startsWith('cli/')
+  })
+  if (unexpectedDistNested.length > 0) {
+    throw new Error(`package tarball contains unexpected nested dist artifacts: ${unexpectedDistNested.join(', ')}`)
   }
 }
 
@@ -192,7 +202,7 @@ async function verifyPublicApi(packageRoot: string): Promise<void> {
     '-e',
     [
       'const mod = await import("fuckmp");',
-      'if (!mod.FuckMPCompiler || !mod.Vue3MiniprogramCompiler || !mod.createCompiler) throw new Error("missing public exports");',
+      'if (!mod.FuckMPCompiler || !mod.Vue3MiniprogramCompiler || !mod.createCompiler || !mod.defineConfig) throw new Error("missing public exports");',
       'const compiler = new mod.FuckMPCompiler({ input: "src", output: "dist", appId: "test-app-id" });',
       'if (compiler.constructor.name !== "Vue3MiniprogramCompiler") throw new Error("unexpected compiler constructor");'
     ].join(' ')

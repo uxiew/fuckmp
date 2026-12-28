@@ -153,6 +153,74 @@ describe('create templates', () => {
       await rm(projectRoot, { recursive: true, force: true })
     }
   })
+
+  it('纯 JavaScript 基础模板不含 TS 泛型残留且可完整编译', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'fuckmp-create-js-template-'))
+
+    try {
+      const files = createBasicTemplateFiles({ typescript: false, scss: false })
+      expect(files['src/components/HelloWorld.vue']).not.toContain('defineProps<')
+      expect(files['vue3mp.config.js']).toContain('export default')
+      expect(files['vue3mp.config.js']).not.toContain('module.exports')
+
+      await writeTemplateProject(projectRoot, files)
+      const outputRoot = join(projectRoot, 'dist')
+      const compiler = new Vue3MiniprogramCompiler({
+        input: join(projectRoot, 'src'),
+        output: outputRoot,
+        appId: 'test-js-app-id',
+        features: {
+          scriptSetup: true,
+          typescript: false,
+          scss: false,
+          compositionApi: true,
+          emits: true,
+          slots: true,
+          provide: false
+        }
+      })
+
+      const result = await compiler.compile()
+      expect(result.errors).toEqual([])
+      expect(result.stats.failed).toBe(0)
+      expect(result.stats.success).toBe(3)
+
+      for (const jsFile of [
+        'app.js',
+        'pages/index/index.js',
+        'components/HelloWorld.js',
+        'runtime-injection.js'
+      ]) {
+        await parseJavaScriptFile(outputRoot, jsFile)
+      }
+    } finally {
+      await rm(projectRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('电商模板可完整编译为合法原生产物', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'fuckmp-create-ecom-template-'))
+
+    try {
+      const template = getProjectTemplate('ecommerce', { typescript: true, scss: true })
+      expect(template.features).not.toContain('Pinia')
+      expect(template.features).not.toContain('Router')
+      await writeTemplateProject(projectRoot, template.files)
+
+      const outputRoot = join(projectRoot, 'dist')
+      const compiler = new Vue3MiniprogramCompiler({
+        input: join(projectRoot, 'src'),
+        output: outputRoot,
+        appId: 'test-ecom-app-id'
+      })
+
+      const result = await compiler.compile()
+      expect(result.errors).toEqual([])
+      expect(result.stats.failed).toBe(0)
+    } finally {
+      await rm(projectRoot, { recursive: true, force: true })
+    }
+  })
 })
 
 async function writeTemplateProject(projectRoot: string, files: Record<string, string>): Promise<void> {

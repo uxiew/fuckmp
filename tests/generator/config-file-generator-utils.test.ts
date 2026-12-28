@@ -40,6 +40,33 @@ describe('config file generator utils', () => {
     expect(config.condition.miniprogram.list).toEqual([])
   })
 
+  it('默认采用 3.8.12 基础库并深度合并用户 setting/packOptions/condition', () => {
+    const config = buildProjectConfig('touristappid', {
+      setting: {
+        urlCheck: true,
+        compileWorklet: true
+      },
+      packOptions: {
+        ignore: [{ type: 'file', value: 'README.md' }]
+      },
+      condition: {
+        miniprogram: {
+          list: [{ name: 'home', pathName: 'pages/index/index', query: '', scene: 1001 }]
+        }
+      }
+    })
+
+    expect(config.libVersion).toBe('3.8.12')
+    expect(config.setting).toMatchObject({
+      urlCheck: true,
+      es6: true,
+      useMultiFrameRuntime: true,
+      compileWorklet: true
+    })
+    expect(config.packOptions.ignore).toEqual([{ type: 'file', value: 'README.md' }])
+    expect(config.condition.miniprogram.list).toHaveLength(1)
+  })
+
   it('构造 sitemap.json 和小程序 TypeScript 配置', () => {
     expect(buildSitemapConfig()).toEqual({
       desc: 'sitemap 配置文件',

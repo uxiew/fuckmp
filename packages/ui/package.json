@@ -4,6 +4,11 @@
   "description": "Native-first Vue 3 SFC components for WeChat mini-programs",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "repository": "github:uxiew/fuckmp",
   "scripts": {
     "test": "vitest run --config vitest.config.mjs",
     "type-check": "vue-tsc --noEmit",
@@ -89,7 +94,8 @@
     "./tag": "./src/tag/Comp.vue",
     "./tag/types": {
       "types": "./src/tag/types.ts"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "peerDependencies": {
     "fuckmp": "^1.0.0",

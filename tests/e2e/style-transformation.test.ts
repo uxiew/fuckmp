@@ -335,6 +335,49 @@ $spacing: 20rpx;
       expect(wxssContent).not.toContain('@include') // 混入调用
       expect(wxssContent).not.toContain('&') // 父选择器引用
     })
+
+    it('支持缩进式 <style lang="sass"> 与跨文件 @use partial 导入（不破坏含 $ 的样式值）', async () => {
+      await createTestFile('components/_tokens.scss', `
+$brand-accent: #18a058;
+$price-prefix: 'price-$1';
+`)
+      const sassSfc = `<template>
+  <view class="sass-box"><text class="badge">Sass</text></view>
+</template>
+<style lang="sass" scoped>
+$pad: 16rpx
+
+.sass-box
+  padding: $pad
+  .badge
+    color: #2080f0
+</style>`
+      const partialSfc = `<template>
+  <view class="token-box" />
+</template>
+<style lang="scss" scoped>
+@use './tokens' as tokens;
+
+.token-box {
+  color: tokens.$brand-accent;
+  content: tokens.$price-prefix;
+}
+</style>`
+      const sassPath = await createTestFile('components/IndentedSass.vue', sassSfc)
+      const partialPath = await createTestFile('components/PartialUse.vue', partialSfc)
+      testFiles.push('components/_tokens.scss', 'components/IndentedSass.vue', 'components/PartialUse.vue')
+
+      await compiler.compileFile(sassPath)
+      await compiler.compileFile(partialPath)
+
+      const sassWxss = await readTestFile('output/components/IndentedSass.wxss')
+      expect(sassWxss).toContain('padding: 16rpx')
+      expect(sassWxss).toContain('color: #2080f0')
+
+      const partialWxss = await readTestFile('output/components/PartialUse.wxss')
+      expect(partialWxss).toContain('color: #18a058')
+      expect(partialWxss).toContain('price-$1')
+    })
   })
 
   describe('单位转换', () => {
@@ -485,6 +528,7 @@ $spacing: 20rpx;
       expect(wxssContent).toMatch(/\.content\[data-v-[a-z0-9]{6}\]/)
       expect(wxssContent).toMatch(/\.text\[data-v-[a-z0-9]{6}\]/)
     })
+
     it('scoped 组件样式里的 :host 保持原样，注释也不能把它改成 [data-v]:host', async () => {
       const vueContent = `<template>
   <view class="host-fill">满宽</view>

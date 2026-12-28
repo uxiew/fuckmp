@@ -2,22 +2,31 @@
 
 ## 配置文件概述
 
-Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生成的小程序配置。配置文件支持 JSON 与 JavaScript 格式，提供了丰富的配置选项。
+Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生成的小程序配置。配置文件原生支持 TypeScript（`.ts` / `.mts`）、ESM JavaScript（`.mjs` / `.js`）与 JSON（`.json`）格式，推荐使用 `import { defineConfig } from 'fuckmp'` 获得完整类型提示。
 
-编译参数（如 `input`、`output`、`appId`、`optimization`）用 `fuckmp build --config vue3mp.config.js` 显式加载；`dev` 也接受相同选项。生成应用、页面、组件和项目 JSON 使用下列项目配置查找规则。
+编译参数（如 `input`、`output`、`appId`、`optimization`）与原生应用配置可在同一份 `fuckmp.config.ts`（或 `vue3mp.config.js`）中维护，用 `fuckmp build --config fuckmp.config.ts` 显式加载；`dev` 也接受相同选项。未显式传入 `--config` 时，生成应用、页面、组件和项目 JSON 按下列顺序自动查找项目配置。
 
 ## 项目配置文件查找顺序
 
 生成原生配置时，编译器按以下顺序查找项目配置文件（优先级从高到低）：
 
-1. `vue3mp.config.js` - JavaScript 配置文件 ✅
-2. `vue3mp.config.ts` - TypeScript 配置文件（暂不支持）
-3. `vue3mp.config.json` - JSON 配置文件 ✅
-4. `.vue3mprc.js` - JavaScript RC 文件 ✅
-5. `.vue3mprc.ts` - TypeScript RC 文件（暂不支持）
-6. `.vue3mprc.json` - JSON RC 文件 ✅
+1. `fuckmp.config.ts` / `fuckmp.config.mts` / `fuckmp.config.js` / `fuckmp.config.mjs` / `fuckmp.config.json` ✅
+2. `vue3mp.config.js` / `vue3mp.config.mjs` / `vue3mp.config.ts` / `vue3mp.config.mts` / `vue3mp.config.json` ✅
+3. `.vue3mprc.js` / `.vue3mprc.ts` / `.vue3mprc.json` ✅
 
-> **注意**: JavaScript 配置支持 `module.exports = {}`、`export default {}` 和 `export default defineConfig({})` 这类同步对象配置；TypeScript 配置文件暂不支持，编译器会跳过并继续查找后续 JSON 配置。
+```ts
+import { defineConfig } from 'fuckmp'
+
+export default defineConfig({
+  input: 'src',
+  output: 'dist',
+  appId: 'touristappid',
+  app: {
+    componentFramework: 'glass-easel',
+    lazyCodeLoading: 'requiredComponents'
+  }
+})
+```
 
 ## 配置文件结构
 
@@ -292,7 +301,7 @@ Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生
       "useApiHostProcess": true
     },
     "compileType": "miniprogram",
-    "libVersion": "2.19.4",
+    "libVersion": "3.8.12",
     "condition": {
       "miniprogram": {
         "list": [
@@ -338,17 +347,17 @@ Vue3 微信小程序编译器支持通过配置文件自定义编译行为和生
 ## 注意事项
 
 1. **路径格式**: 所有路径都使用相对路径，以项目根目录为基准
-2. **配置格式**: JSON 配置文件必须是有效 JSON；JavaScript 配置文件必须导出同步对象
-3. **编码格式**: 配置文件必须使用 UTF-8 编码
-4. **大小写敏感**: 所有配置项名称都是大小写敏感的
+2. **配置格式**: JSON 配置文件必须是有效 JSON；TypeScript 与 JavaScript 配置文件需通过 `export default` 或 `export default defineConfig({...})` 导出同步配置对象
+3. **项目级合并**: `project.setting`、`project.packOptions`、`project.condition` 等字段会与默认 `project.config.json` 深度合并，未指定 `libVersion` 时默认使用 `3.8.12`
+4. **编码格式与大小写**: 配置文件必须使用 UTF-8 编码，所有配置项名称大小写敏感
 
 ## 常见问题
 
 ### Q: 配置文件不生效怎么办？
 
 A: 请检查：
-1. 配置文件是否在项目根目录
-2. 配置格式是否正确（JSON 语法或 JavaScript 导出对象）
+1. 配置文件是否在项目根目录（或是否通过 `--config` 显式传入路径）
+2. 配置格式是否正确（JSON 语法，或 TS / ESM JS `export default` 对象）
 3. 配置项名称是否正确
 4. 重新编译项目
 
@@ -357,9 +366,9 @@ A: 请检查：
 A: 使用 `--verbose` 参数运行编译器，查看详细的配置加载日志：
 
 ```bash
-fuckmp build --config vue3mp.config.js --verbose
+fuckmp build --config fuckmp.config.ts --verbose
 ```
 
 ### Q: 支持哪些配置文件格式？
 
-A: 当前支持 JSON 配置和 JavaScript 同步对象配置；TypeScript 配置文件暂不支持，会被跳过并继续查找后续 JSON 配置。
+A: 原生支持 TypeScript（`.ts` / `.mts`）、ESM JavaScript（`.mjs` / `.js`）与 JSON（`.json`）同步对象配置。

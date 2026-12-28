@@ -23,7 +23,7 @@ export class VModelPlugin extends BaseTransformPlugin {
   readonly priority = 80
   override readonly dependencies = ['reactive-plugin'] // 依赖响应式插件
 
-  supports(node: ASTNode, context: TransformContext): boolean {
+  supports(node: ASTNode, _context: TransformContext): boolean {
     // 检查是否为 v-model 指令
     return node.type === 'VueDirective' && node.name === 'model'
   }
