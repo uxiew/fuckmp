@@ -2,9 +2,10 @@
  * 编译结果构造辅助函数。
  */
 
-import type { CompileResult } from '@/types/index.js'
+import type { CompileResult, TransformContext } from '@/types/index.js'
 import { WxsError } from '@/parser/wxs-declarations.js'
 import { DynamicComponentError } from './compiler-dynamic-components.js'
+import type { CompilerTransformPipelineResult } from './compiler-transform-pipeline.js'
 
 export class InlineSfcError extends Error {
   constructor(readonly file: string, readonly line: number, message: string) {
@@ -106,6 +107,50 @@ export function createCompileError(
  */
 export function createMissingInputMessage(inputPath: string): string {
   return `输入目录不存在或不可访问: ${inputPath}`
+}
+
+/**
+ * 汇总单个 SFC 编译阶段收集到的模板、样式与脚本降级/诊断警告，并换算为源文件真实行号。
+ */
+export function collectSfcDiagnostics(
+  context: TransformContext,
+  results: CompilerTransformPipelineResult,
+  templateStart: number,
+  scriptStart: number
+): NonNullable<TransformContext['scriptWarnings']> {
+  const capabilityLocations = new Map<string, number[]>()
+  for (const entry of context.templateUnsupported?.locations ?? []) {
+    const list = capabilityLocations.get(entry.capability) ?? []
+    list.push(entry.line)
+    capabilityLocations.set(entry.capability, list)
+  }
+
+  const hasScopedSlotDowngrade = Boolean(
+    results.template?.slotWarnings?.some(warning => warning.message.startsWith('作用域插槽声明降级:'))
+  )
+
+  return [
+    ...(context.templateUnsupported?.capabilities ?? [])
+      .filter(
+        (capability: string) =>
+          capability !== 'transition' &&
+          capability !== 'keep-alive' &&
+          (capability !== 'scoped slots' || !hasScopedSlotDowngrade)
+      )
+      .flatMap((capability: string) => {
+        const lines = capabilityLocations.get(capability)
+        if (!lines || lines.length === 0) return [{ message: `模板降级: ${capability}` }]
+        return lines.map(line => ({ message: `模板降级: ${capability}`, line: templateStart + line - 1 }))
+      }),
+    ...(results.template?.modelWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
+    ...(results.template?.uiWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
+    ...(results.template?.slotWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
+    ...(results.template?.eventWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
+    ...(context.templateWxsWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
+    ...(context.scriptWarnings ?? []).map(({ message, line }) =>
+      line === undefined ? { message } : { message, line: scriptStart + line - 1 }
+    )
+  ]
 }
 
 /**

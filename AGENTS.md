@@ -10,8 +10,8 @@
 | --- | --- |
 | 模板、表达式、事件、模型 | `src/parser/template-parser.ts`、`src/transformer/vue-template-*`、`src/transformer/wxml-*`；静态映射优先。 |
 | setup、宏、作用域、脚本生成 | `src/parser/script-*`、`src/transformer/script-*`、`src/transformer/macro-handlers/`。 |
-| 项目级产物与薄运行时 | `src/compiler/`、`src/generator/`、`src/runtime/`；先确认输出是否实际走到相关运行时代码。 |
-| UI | 独立 `fuckmp-ui` 在 `packages/ui/`、展示页在 `examples/ui-showcase/`；编译器内置 `fuckmp/ui` 是另一入口，不混改。 |
+| 项目级配置、产物与薄运行时 | `src/config/project-config.ts`、`src/compiler/`、`src/compiler/codegen/`、`src/generator/`；薄运行时仅保留 `core` 与 `reactivity` 注入生成。 |
+| UI | 独立 `fuckmp-ui` 在 `packages/ui/`、展示页在 `examples/ui-showcase/`；编译器内置虚拟入口 `fuckmp/ui` 已冻结（不再新增组件），不混改。 |
 
 共享 `TransformContext`（`src/types/compiler.ts`）只做增量扩展：新增字段应可选，不重命名、移除或改变既有字段契约；让不相关的调用方无需跟改。
 

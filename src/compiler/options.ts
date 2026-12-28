@@ -2,11 +2,8 @@
  * 编译器选项定义
  */
 
-import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { Script, createContext } from 'node:vm'
-import { transformSync } from 'esbuild'
+import { resolve } from 'node:path'
+import { loadProjectConfigFile } from '@/config/project-config.js'
 import type { CompilerOptions } from '@/types/index.js'
 import {
   createCompilerOptionsSummary,
@@ -37,7 +34,7 @@ export class OptionsValidator {
 }
 
 /**
- * 编译器配置管理器
+ * @deprecated 主编译流程已收敛至 `resolveProjectConfig()` 单一只读配置源；保留本类用于 CLI `config` 子命令与存量外部 API 兼容。
  */
 export class ConfigManager {
   private options: CompilerOptions
@@ -181,50 +178,9 @@ export class ConfigManager {
    */
   static async fromFile(filePath: string, defaults: Partial<CompilerOptions> = {}): Promise<ConfigManager> {
     try {
-      const { readFile } = await import('@/utils/index.js')
-      const content = await readFile(filePath)
       const absolutePath = resolve(filePath)
-
-      if (filePath.endsWith('.json')) {
-        return ConfigManager.fromJSON(content, { ...defaults, configPath: absolutePath })
-      }
-
-      if (filePath.endsWith('.ts') || filePath.endsWith('.mts') || filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
-        if (filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
-          try {
-            const configModule = await import(`${pathToFileURL(absolutePath).href}?t=${Date.now()}`)
-            const options = configModule.default || configModule
-            return new ConfigManager({ ...defaults, ...options, configPath: absolutePath })
-          } catch {
-            // 回退到 esbuild 同步转换以兼容无 type:module 目录下的 ESM/配置语法
-          }
-        }
-        const transpiled = transformSync(content, {
-          loader: filePath.endsWith('.ts') || filePath.endsWith('.mts') ? 'ts' : 'js',
-          format: 'cjs',
-          target: 'es2022',
-          sourcefile: absolutePath
-        })
-        const moduleObject: { exports: Record<string, unknown> } = { exports: {} }
-        const sandbox = {
-          module: moduleObject,
-          exports: moduleObject.exports,
-          require: createRequire(pathToFileURL(absolutePath).href),
-          __dirname: dirname(absolutePath),
-          __filename: absolutePath,
-          process,
-          console,
-          defineConfig: <T>(config: T): T => config
-        }
-        new Script(transpiled.code, { filename: absolutePath }).runInContext(createContext(sandbox), { timeout: 1000 })
-        const rawExports = moduleObject.exports
-        const resolved = (rawExports && typeof rawExports === 'object' && 'default' in rawExports && rawExports.default
-          ? rawExports.default
-          : rawExports) as Partial<CompilerOptions>
-        return new ConfigManager({ ...defaults, ...resolved, configPath: absolutePath })
-      }
-
-      throw new Error('不支持的配置文件格式，请使用 .ts / .mts / .js / .mjs / .json')
+      const loaded = loadProjectConfigFile(absolutePath) as Partial<CompilerOptions>
+      return new ConfigManager({ ...defaults, ...loaded, configPath: absolutePath })
     } catch (error) {
       throw new Error(`配置文件加载失败: ${error}`)
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { promises as fs } from 'fs'
 import { join } from 'path'
-import { UserConfigManager } from '@/config/user-config.js'
+import { UserConfigManager, defineConfig, resolveProjectConfig } from '@/config/user-config.js'
 
 describe('UserConfigManager', () => {
   it('加载 CommonJS JavaScript 配置文件', async () => {
@@ -136,6 +136,53 @@ export default defineConfig({
 
     expect(secondConfig.app?.name).toBeUndefined()
     expect(secondConfig.app?.window?.navigationBarTitleText).toBe('Vue3 小程序')
+  })
+
+  it('resolveProjectConfig 一次性合并编译器选项与用户配置并返回深度冻结快照', async () => {
+    const projectRoot = await createProjectRoot('unified-frozen')
+    const configFile = join(projectRoot, 'fuckmp.config.ts')
+    await writeProjectFile(projectRoot, 'fuckmp.config.ts', `
+export default defineConfig({
+  input: 'custom-src',
+  output: 'custom-dist',
+  appId: 'wx-unified-demo',
+  css: { pxToRpx: true },
+  optimization: { minify: true, sourcemap: false },
+  app: {
+    name: 'unified-app',
+    renderer: 'skyline',
+    componentFramework: 'glass-easel'
+  },
+  pageTitles: {
+    home: '统一首页'
+  }
+})
+`)
+
+    const resolved = resolveProjectConfig(
+      { configPath: configFile, output: 'cli-override-dist' },
+      { cwd: projectRoot, silent: true }
+    )
+
+    expect(resolved.hasLoadedUserConfig).toBe(true)
+    expect(resolved.configPath).toBe(configFile)
+    expect(resolved.compiler.input).toBe('custom-src')
+    expect(resolved.compiler.output).toBe('cli-override-dist')
+    expect(resolved.compiler.appId).toBe('wx-unified-demo')
+    expect(resolved.compiler.optimization.minify).toBe(true)
+    expect(resolved.compiler.optimization.sourcemap).toBe(false)
+    expect(resolved.css.pxToRpx).toBe(true)
+    expect(resolved.app.renderer).toBe('skyline')
+    expect(resolved.pageTitles.home).toBe('统一首页')
+    expect(Object.isFrozen(resolved)).toBe(true)
+    expect(Object.isFrozen(resolved.compiler)).toBe(true)
+    expect(Object.isFrozen(resolved.app)).toBe(true)
+    expect(() => {
+      ;(resolved.css as { pxToRpx: boolean }).pxToRpx = false
+    }).toThrow(TypeError)
+
+    const inlineTyped = defineConfig({ input: 'src', output: 'dist', appId: 'touristappid' })
+    expect(inlineTyped.input).toBe('src')
   })
 })
 

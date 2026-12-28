@@ -24,35 +24,8 @@ export {
   StyleTransformer
 } from './transformer/index.js'
 
-export {
-  /**
-   * @deprecated 历史实验性转换器，未接入真实编译主链路，将在 v2.0 移除；请使用 ScriptTransformer 或 createCompiler。
-   */
-  EnhancedScriptTransformer
-} from './transformer/enhanced-script-transformer.js'
-
 // 导出生成器
 export * from './generator/index.js'
-
-// 导出遗留运行时兼容符号（已脱离 Thin Runtime 注入主链路，保留 1.x 符号兼容）
-export {
-  /**
-   * @deprecated 未接入真实编译主链路（实际产物由 RuntimeInjector 生成 runtime-injection.js），将在 v2.0 移除。
-   */
-  Vue3MiniRuntime,
-  /**
-   * @deprecated 未接入真实编译主链路，将在 v2.0 移除。
-   */
-  initVue3Runtime,
-  /**
-   * @deprecated 未接入真实编译主链路，将在 v2.0 移除。
-   */
-  definePage,
-  /**
-   * @deprecated 未接入真实编译主链路，将在 v2.0 移除。
-   */
-  defineComponent
-} from './runtime/index.js'
 
 // 导出工具函数
 export * from './utils/index.js'
@@ -83,7 +56,17 @@ export async function compile(options?: Partial<CompilerOptions>) {
   return await compiler.compile()
 }
 
-export { defineConfig, UserConfigManager, type UserConfig } from './config/user-config.js'
+export {
+  PROJECT_CONFIG_FILES,
+  UserConfigManager,
+  defineConfig,
+  discoverProjectConfigPath,
+  loadProjectConfigFile,
+  resolveProjectConfig,
+  type ResolveProjectConfigContext,
+  type ResolvedProjectConfig,
+  type UserConfig
+} from './config/user-config.js'
 
 /**
  * 版本信息

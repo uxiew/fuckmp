@@ -53,6 +53,11 @@ const components: ReadonlyMap<string, UiComponent> = new Map<string, UiComponent
   ['RadioGroup', radioGroup]
 ])
 
+/** 已冻结的内置虚拟 `fuckmp/ui` 组件名集合（禁止在此新增组件，新组件请统一放入 `packages/ui`）。 */
+export const FROZEN_BUILTIN_UI_COMPONENT_NAMES: readonly string[] = Object.freeze([
+  ...components.keys()
+])
+
 export function collectUiBindings(ast: File): Map<string, UiComponent | null> {
   const bindings = new Map<string, UiComponent | null>()
   for (const node of ast?.program?.body ?? []) {

@@ -7,6 +7,7 @@ import { refreshNativeAttrs } from './compiler-native-attrs.js'
 import { collectDeepStyles, refreshDeepStyles } from './compiler-deep-styles.js'
 import { CompilerWxs, validateWxs } from './compiler-wxs.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
+import { createCompilerOptionsSummary, mergeCompilerOptions } from './compiler-options-utils.js'
 import { ConfigManager } from './options.js'
 import { createInitialTransformContext } from './transform-context.js'
 import { collectCompiledRuntimeRecord, type AppRuntimeRecord, type CompiledRuntimeRecord } from './compiler-runtime-utils.js'
@@ -15,6 +16,7 @@ import {
   writeGeneratedOutputFiles
 } from './compiler-output-utils.js'
 import {
+  collectSfcDiagnostics,
   compileFilesWithResult,
   createCompileError,
   createCompileResult,
@@ -33,7 +35,7 @@ import { nativeAsyncLoaders } from '@/parser/script-native-async-component.js'
 import { isGenericSfc, registerSelfComponent } from './compiler-native-template.js'
 import { configuredSubpackages, getIndependentRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
 import { createSetupDependencyConsumer, recordFailedSetupConsumer, watchCompiler, type SetupDependencyConsumer } from './compiler-watch-utils.js'
-import { UserConfigManager } from '@/config/user-config.js'
+import { resolveProjectConfig, type ResolvedProjectConfig } from '@/config/project-config.js'
 import { RuntimeInjector } from './runtime-injector'
 import { createHash } from 'node:crypto'
 import { basename, dirname, resolve } from 'node:path'
@@ -53,8 +55,7 @@ import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPa
  * 主编译器类
  */
 export class Vue3MiniprogramCompiler {
-  private configManager: ConfigManager
-  private userConfigManager: UserConfigManager
+  private projectConfig: ResolvedProjectConfig
   private runtimeInjector: RuntimeInjector
   private sfcParser: SFCParser
   private scriptParser: ScriptParser
@@ -81,23 +82,18 @@ export class Vue3MiniprogramCompiler {
   private appConfig: AppRuntimeRecord = {}
 
   constructor(options: Partial<CompilerOptions> = {}) {
-    this.configManager = new ConfigManager(options)
-
-    // 初始化路径解析器
-    const projectRoot = this.configManager.getOptions().input
+    this.projectConfig = resolveProjectConfig(options)
+    const compilerOptions = this.projectConfig.compiler
+    const projectRoot = compilerOptions.input
     this.pathResolver = createPathResolver(projectRoot)
-
-    // 初始化用户配置管理器
-    this.userConfigManager = new UserConfigManager()
-    this.userConfigManager.loadConfig(process.cwd(), projectRoot, this.configManager.getOptions().configPath)
-    const pxToRpx = options.css?.pxToRpx ?? this.userConfigManager.getConfig().css?.pxToRpx ?? false
+    const pxToRpx = this.projectConfig.css.pxToRpx
 
     // 初始化运行时注入器
-    this.runtimeInjector = new RuntimeInjector(this.configManager.getOptions())
+    this.runtimeInjector = new RuntimeInjector(compilerOptions)
 
     // 初始化解析器
-    this.sfcParser = new SFCParser(this.configManager.getOptions())
-    this.scriptParser = new ScriptParser(this.configManager.getOptions().mode === 'development')
+    this.sfcParser = new SFCParser(compilerOptions)
+    this.scriptParser = new ScriptParser(compilerOptions.mode === 'development')
     this.templateParser = new TemplateParser()
     this.styleParser = new StyleParser(pxToRpx)
 
@@ -108,17 +104,17 @@ export class Vue3MiniprogramCompiler {
     this.styleTransformer = new StyleTransformer(pxToRpx)
 
     // 初始化生成器
-    const injectionOptions = this.configManager.getInjection()
+    const injectionOptions = compilerOptions.injection
     this.componentGenerator = new ComponentGenerator(injectionOptions)
     this.pageGenerator = new PageGenerator(injectionOptions)
-    this.configGenerator = new ConfigGenerator(this.configManager.getOptions(), this.userConfigManager)
+    this.configGenerator = new ConfigGenerator(this.projectConfig)
   }
   async compileFile(filePath: string, warnings?: CompileResult['warnings']): Promise<void> {
     const previousPackages = this.packageCompilations.size
     await this.compileSourceFile(filePath, warnings, filePath, true)
     validateDefaultPlaceholderCycles(this.compiledComponents)
-    const { input, output } = this.configManager.getOptions()
-    await refreshDeepStyles(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
+    const { input, output } = this.projectConfig.compiler
+    await refreshDeepStyles(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, this.projectConfig.loadedUserConfig, warnings)
     const changedAttrs = refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings, filePath)
     const needsSharedRuntime = await refreshInjectionPackets(this.compiledPages, this.compiledComponents, input, output, this.pathResolver, warnings, filePath, this.appConfig)
     await performRuntimeInjection({
@@ -157,40 +153,18 @@ export class Vue3MiniprogramCompiler {
 
       const hasScoped = parseResult.styles.some(style => style.scoped)
       const context = createInitialTransformContext(filePath, hasScoped)
-      const { input, output } = this.configManager.getOptions()
-      const userConfig = this.userConfigManager.getLoadedConfig()
+      const { input, output } = this.projectConfig.compiler
+      const userConfig = this.projectConfig.loadedUserConfig
       const route = projectRelativePath(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
       const independentRoot = getIndependentRoot(route, this.configGenerator.projectApp)
       context.isPage = outputSource === filePath && !this.localComponents.has(canonicalPath(filePath)) && (context.isPage || isDeclaredPage(route, this.configGenerator.projectApp))
 
       const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
         this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, setupConsumer.track, independentRoot))
-      pruneMissingImplicitComponents(results.template, context, input, this.userConfigManager.getConfig())
+      pruneMissingImplicitComponents(results.template, context, input, this.projectConfig.userConfig)
       const scriptStart = (parseResult.descriptor.scriptSetup ?? parseResult.descriptor.script)?.loc.start.line ?? 1
       const templateStart = parseResult.descriptor.template?.loc.start.line ?? 1
-      const capabilityLocations = new Map<string, number[]>()
-      for (const entry of context.templateUnsupported?.locations ?? []) {
-        const list = capabilityLocations.get(entry.capability) ?? []
-        list.push(entry.line)
-        capabilityLocations.set(entry.capability, list)
-      }
-      const diagnostics: NonNullable<TransformContext['scriptWarnings']> = [
-        ...(context.templateUnsupported?.capabilities ?? [])
-          .filter((capability: string) => capability !== 'transition' && capability !== 'keep-alive' && (capability !== 'scoped slots' ||
-            !results.template?.slotWarnings?.some(warning => warning.message.startsWith('作用域插槽声明降级:'))))
-          .flatMap((capability: string) => {
-            const lines = capabilityLocations.get(capability)
-            if (!lines || lines.length === 0) return [{ message: `模板降级: ${capability}` }]
-            return lines.map(line => ({ message: `模板降级: ${capability}`, line: templateStart + line - 1 }))
-          }),
-        ...(results.template?.modelWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
-        ...(results.template?.uiWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
-        ...(results.template?.slotWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
-        ...(results.template?.eventWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
-        ...(context.templateWxsWarnings ?? []).map(({ message, line }) => ({ message, line: templateStart + line - 1 })),
-        ...(context.scriptWarnings ?? []).map(({ message, line }) =>
-          line === undefined ? { message } : { message, line: scriptStart + line - 1 })
-      ]
+      const diagnostics = collectSfcDiagnostics(context, results, templateStart, scriptStart)
       diagnostics.forEach(diagnostic => {
         warnings?.push({ file: filePath, ...diagnostic })
         logger.warn(`${filePath}${diagnostic.line === undefined ? '' : `:${diagnostic.line}`}: ${diagnostic.message}`)
@@ -251,10 +225,10 @@ export class Vue3MiniprogramCompiler {
    */
   async compile(): Promise<CompileResult> {
     const startTime = Date.now()
-    const options = this.configManager.getOptions()
+    const options = this.projectConfig.compiler
     configuredSubpackages(this.configGenerator.projectApp)
     logger.info('开始编译项目')
-    logger.info(this.configManager.getSummary())
+    logger.info(createCompilerOptionsSummary(options))
 
     const result = createCompileResult()
 
@@ -268,7 +242,7 @@ export class Vue3MiniprogramCompiler {
       this.resetCompilationState()
 
       const vueFiles = await scanVueFiles(options.input)
-      this.localComponents = await collectLocalComponents(vueFiles, options.input, this.userConfigManager.getConfig(), this.pathResolver, this.configGenerator.projectApp)
+      this.localComponents = await collectLocalComponents(vueFiles, options.input, this.projectConfig.userConfig, this.pathResolver, this.configGenerator.projectApp)
 
       logger.info(`发现 ${vueFiles.length} 个 Vue 文件`)
 
@@ -300,9 +274,9 @@ export class Vue3MiniprogramCompiler {
 
   /** 刷新依赖全局编译状态的项目级输出文件。 */
   async refreshProjectOutputs(warnings?: CompileResult['warnings']): Promise<void> {
-    const options = this.configManager.getOptions()
+    const options = this.projectConfig.compiler
     validateDefaultPlaceholderCycles(this.compiledComponents)
-    await refreshDeepStyles(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, this.userConfigManager.getLoadedConfig(), warnings)
+    await refreshDeepStyles(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, this.projectConfig.loadedUserConfig, warnings)
     refreshNativeAttrs(this.compiledPages, this.compiledComponents, this.pathResolver, warnings)
     await refreshInjectionPackets(this.compiledPages, this.compiledComponents, options.input, options.output, this.pathResolver, warnings, undefined, this.appConfig)
 
@@ -315,13 +289,13 @@ export class Vue3MiniprogramCompiler {
       compiledComponents: this.compiledComponents,
       configGenerator: this.configGenerator,
       runtimeInjector: this.runtimeInjector,
-      typescript: this.configManager.getFeature('typescript')
+      typescript: options.features.typescript
     })
   }
 
   /** 从增量编译状态中移除源文件并清理对应输出。 */
   async removeSourceFile(filePath: string): Promise<string[]> {
-    const options = this.configManager.getOptions()
+    const options = this.projectConfig.compiler
     const appFile = isAppComponent(filePath)
 
     const removal = removeFileFromCompilationState(
@@ -345,8 +319,8 @@ export class Vue3MiniprogramCompiler {
    */
   private async parseAndTransform(parseResult: ParseResult, context: TransformContext, warnings: CompileResult['warnings'] | undefined,
     outputSource: string, wxsDependencies: Set<string>, trackSetupDependency: (file: string, missing?: boolean) => void, independentRoot?: string) {
-    const { input, output } = this.configManager.getOptions()
-    const config = this.userConfigManager.getConfig()
+    const { input, output, optimization } = this.projectConfig.compiler
+    const config = this.projectConfig.userConfig
     const key = projectRelativePath(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
     const usingComponents = (context.isPage ? config.pages?.[key] : config.components?.[key])?.usingComponents
     return parseAndTransformSfcSections(
@@ -366,8 +340,8 @@ export class Vue3MiniprogramCompiler {
         trackSetupDependency,
         ...(usingComponents && { configuredComponentTags: new Set(Object.keys(usingComponents)) }),
         ...(config.app?.usingComponents && { globalComponentTags: new Set(Object.keys(config.app.usingComponents)) }),
-        minify: this.configManager.getOptimization('minify'),
-        sourcemap: this.configManager.getOptimization('sourcemap'),
+        minify: optimization.minify,
+        sourcemap: optimization.sourcemap,
         prepareComponents: (script, context, caller, dynamicCalls) =>
           this.prepareComponents(script, context, caller, outputSource, dynamicCalls, warnings),
         compileWxs: declarations => this.wxs.compile(declarations, outputSource, input, output, this.pathResolver,
@@ -392,12 +366,12 @@ export class Vue3MiniprogramCompiler {
           : binding.imported.type === 'Identifier' ? binding.imported.name : binding.imported.value
         const resolved = this.resolveSfcImport(source, imported, importer, outputSource !== context.filename)
         const loader = nativeAsyncLoaders.get(statement), importLine = ((caller.descriptor.scriptSetup ?? caller.descriptor.script)?.loc.start.line ?? 1) + (loader?.line ?? statement.loc?.start.line ?? 1) - 1
-        const input = this.configManager.getOptions().input
-        const crossPackage = await registerCrossPackageComponent(context, input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents, loader !== undefined, !!loader?.placeholder, () => resolveCrossPackagePlaceholder(input, importer, importLine, loader?.placeholder, this.userConfigManager.getConfig().crossPackagePlaceholder, path => this.resolveSfcImport(path, 'default', importer, false), async target => (await this.getInlineCandidate(target, false, warnings)).mode === 'inline'))
+        const input = this.projectConfig.compiler.input
+        const crossPackage = await registerCrossPackageComponent(context, input, outputSource, resolved, binding.local.name, importLine, this.configGenerator.projectApp, this.localComponents, loader !== undefined, !!loader?.placeholder, () => resolveCrossPackagePlaceholder(input, importer, importLine, loader?.placeholder, this.projectConfig.userConfig.crossPackagePlaceholder, path => this.resolveSfcImport(path, 'default', importer, false), async target => (await this.getInlineCandidate(target, false, warnings)).mode === 'inline'))
         if (!resolved) continue
         const { target, isPackage } = resolved
         if (target === importer && context.isPage) throw new InlineSfcError(importer, importLine, '页面不能作为原生组件引用自身；请提取为组件')
-        const route = projectRelativePath(this.configManager.getOptions().input, target).replace(/\\/g, '/').replace(/\.vue$/, '')
+        const route = projectRelativePath(input, target).replace(/\\/g, '/').replace(/\.vue$/, '')
         if (!isPackage && isDeclaredPage(route, this.configGenerator.projectApp)) throw new InlineSfcError(importer, importLine, `已声明的页面 "${route}" 不能用作组件；请提取为独立组件`)
         if (target === importer) { registerSelfComponent(context, binding.local.name, outputSource, isGenericSfc(caller)); continue }
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
@@ -451,7 +425,7 @@ export class Vue3MiniprogramCompiler {
     const localPath = !packageTarget && imported === 'default' && source.endsWith('.vue')
       ? source.startsWith('.') ? resolve(dirname(importer), source) : this.pathResolver.resolveAlias(source) : undefined
     const resolved = packageTarget ?? (localPath && existsSync(localPath) ? realpathSync(localPath) : undefined)
-    const target = resolved ? projectPath(this.configManager.getOptions().input, resolved) : undefined
+    const target = resolved ? projectPath(this.projectConfig.compiler.input, resolved) : undefined
     return target ? { target, isPackage: Boolean(packageTarget || packaged) } : undefined
   }
 
@@ -472,12 +446,13 @@ export class Vue3MiniprogramCompiler {
     let emits: readonly string[] | undefined
     const considerInline = mode === 'inline' || packaged && mode !== 'native'
     let issue = considerInline ? inlineScriptIssue(parsed) : nativeInlineDependencyIssue(parsed, mode)
+    const { input: compilerInput, output: compilerOutput, optimization: compilerOpt } = this.projectConfig.compiler
     if (considerInline && !issue) {
-      const ctx = Object.assign(createInitialTransformContext(target, false), { sourcePath: projectRelativePath(this.configManager.getOptions().input, target).replace(/\\/g, '/') })
+      const ctx = Object.assign(createInitialTransformContext(target, false), { sourcePath: projectRelativePath(compilerInput, target).replace(/\\/g, '/') })
       const children = new Map<string, InlineSfc>()
       let script: ScriptParseResult | undefined
       if (parsed.script?.setup && !parsed.descriptor.script) {
-        script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
+        script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, compilerInput)
       }
       if (script) {
         for (const statement of script.ast.program.body) {
@@ -505,19 +480,19 @@ export class Vue3MiniprogramCompiler {
         }
       }
       if (!issue) definition = await analyzeInlineSfc(parsed, ctx, { styleParser: this.styleParser, styleTransformer: this.styleTransformer }, {
-        minify: this.configManager.getOptimization('minify'),
-        sourcemap: this.configManager.getOptimization('sourcemap')
+        minify: compilerOpt.minify,
+        sourcemap: compilerOpt.sourcemap
       }, packaged, children, validateWxs(collectSfcWxs(parsed, script), ctx, script ? scriptBindingNames(script) : new Set()),
       (line, reason) => { issue = { file: target, line, reason }; return undefined })
       if (definition && packaged) {
-        const assets = new PackageSfcAssets(target, this.configManager.getOptions().output)
+        const assets = new PackageSfcAssets(target, compilerOutput)
         assets.rewriteInline(definition.root)
         definition.css = definition.css.map(css => assets.rewriteWxss(css, message => this.warnPackageAsset(target, message, warnings)))
         await assets.write()
       }
     }
     if (!packaged && !definition && parsed.script?.setup && /\bdefine(?:Emits|Model)\b/.test(parsed.script.content)) {
-      const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, this.configManager.getOptions().input)
+      const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, compilerInput)
       emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
     }
     const fallbackSlots = collectSlotFallbackNames(parsed.descriptor.template?.ast)
@@ -534,9 +509,9 @@ export class Vue3MiniprogramCompiler {
   }
 
   async watch(): Promise<FSWatcher> {
-    const { input, output } = this.configManager.getOptions()
+    const { input, output } = this.projectConfig.compiler
     configuredSubpackages(this.configGenerator.projectApp)
-    this.localComponents = await collectLocalComponents(await scanVueFiles(input), input, this.userConfigManager.getConfig(), this.pathResolver, this.configGenerator.projectApp)
+    this.localComponents = await collectLocalComponents(await scanVueFiles(input), input, this.projectConfig.userConfig, this.pathResolver, this.configGenerator.projectApp)
     return watchCompiler(input, output, this.wxs, {
       compileFile: (filePath, outputSource) => this.compileSourceFile(filePath, undefined, outputSource, true),
       refreshProjectOutputs: () => this.refreshProjectOutputs(),
@@ -554,20 +529,33 @@ export class Vue3MiniprogramCompiler {
   }
 
   /**
-   * 获取配置管理器
+   * 获取深度冻结的单一项目配置快照
+   */
+  getProjectConfig(): ResolvedProjectConfig {
+    return this.projectConfig
+  }
+
+  /**
+   * @deprecated 请使用 `getProjectConfig()` 读取只读配置快照
    */
   getConfigManager(): ConfigManager {
-    return this.configManager
+    return new ConfigManager(this.projectConfig.compiler)
   }
 
   /**
    * 更新配置
    */
   updateConfig(updates: Partial<CompilerOptions>): void {
-    this.configManager.updateOptions(updates)
+    const mergedCompiler = mergeCompilerOptions(this.projectConfig.compiler, updates)
+    this.projectConfig = resolveProjectConfig(mergedCompiler, {
+      ...(this.projectConfig.loadedUserConfig && { preloadedUserConfig: this.projectConfig.loadedUserConfig }),
+      ...(this.projectConfig.configPath && { preloadedConfigPath: this.projectConfig.configPath }),
+      silent: true
+    })
+    this.configGenerator = new ConfigGenerator(this.projectConfig)
     if (updates.css?.pxToRpx !== undefined) {
-      this.styleParser = new StyleParser(updates.css.pxToRpx)
-      this.styleTransformer = new StyleTransformer(updates.css.pxToRpx)
+      this.styleParser = new StyleParser(this.projectConfig.css.pxToRpx)
+      this.styleTransformer = new StyleTransformer(this.projectConfig.css.pxToRpx)
       this.inlineCandidates.clear()
     }
   }
@@ -576,7 +564,7 @@ export class Vue3MiniprogramCompiler {
    * 清理输出目录
    */
   async clean(): Promise<void> {
-    const options = this.configManager.getOptions()
+    const options = this.projectConfig.compiler
     const { remove } = await import('@/utils/index.js')
 
     logger.info(`清理输出目录: ${options.output}`)

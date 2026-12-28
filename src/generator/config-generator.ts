@@ -23,7 +23,11 @@
 import type { PageConfig, ComponentConfig } from '@/types/index.js'
 import type { CompilerOptions } from '@/types/index.js'
 import { logger, writeFile, joinPath } from '@/utils/index.js'
-import { UserConfigManager } from '@/config/user-config.js'
+import {
+  resolveProjectConfig,
+  type ResolvedProjectConfig,
+  type UserConfigManager
+} from '@/config/user-config.js'
 import {
   buildAppConfig,
   buildComponentConfig,
@@ -34,19 +38,42 @@ import {
   readProjectAppConfig
 } from './config-generator-utils.js'
 
+function isResolvedProjectConfig(
+  input: ResolvedProjectConfig | CompilerOptions
+): input is ResolvedProjectConfig {
+  return 'compiler' in input && 'userConfig' in input && 'defaultUserConfig' in input
+}
+
 /**
  * 配置生成器类
  */
 export class ConfigGenerator {
-  private options: CompilerOptions
-  private userConfigManager: UserConfigManager
+  private projectConfig: ResolvedProjectConfig
   readonly projectApp: ReturnType<typeof readProjectAppConfig>
 
-  constructor(options: CompilerOptions, userConfigManager?: UserConfigManager) {
-    this.options = options
-    this.userConfigManager = userConfigManager ?? new UserConfigManager()
-    if (!userConfigManager) this.userConfigManager.loadConfig(options.input)
-    this.projectApp = readProjectAppConfig(options.input, this.userConfigManager.getAppConfig() ?? {})
+  constructor(
+    configOrOptions: ResolvedProjectConfig | CompilerOptions,
+    legacyUserConfigManager?: UserConfigManager
+  ) {
+    if (isResolvedProjectConfig(configOrOptions)) {
+      this.projectConfig = configOrOptions
+    } else if (legacyUserConfigManager) {
+      const loaded = legacyUserConfigManager.getLoadedConfig()
+      this.projectConfig = resolveProjectConfig(configOrOptions, {
+        cwd: configOrOptions.input,
+        ...(loaded && { preloadedUserConfig: loaded }),
+        silent: true
+      })
+    } else {
+      this.projectConfig = resolveProjectConfig(configOrOptions, {
+        cwd: configOrOptions.input,
+        silent: true
+      })
+    }
+    this.projectApp = readProjectAppConfig(
+      this.projectConfig.compiler.input,
+      this.projectConfig.app
+    )
   }
 
   /**
@@ -63,7 +90,7 @@ export class ConfigGenerator {
       const userAppConfig = this.projectApp
 
       // 获取默认窗口配置
-      const defaultWindowConfig = this.userConfigManager.getDefaultConfigValues().app?.window || {
+      const defaultWindowConfig = this.projectConfig.defaultUserConfig.app?.window || {
         navigationBarBackgroundColor: '#ffffff',
         navigationBarTextStyle: 'black' as const,
         navigationBarTitleText: 'Vue3 小程序',
@@ -77,7 +104,7 @@ export class ConfigGenerator {
         pages,
         userAppConfig,
         defaultWindowConfig,
-        this.userConfigManager.getPageTitles()
+        this.projectConfig.pageTitles
       )
 
       const configPath = joinPath(outputDir, 'app.json')
@@ -102,7 +129,7 @@ export class ConfigGenerator {
     try {
       logger.debug(`生成页面配置文件: ${pagePath}`)
 
-      const pageConfig = buildPageConfig(pagePath, this.userConfigManager.getPageTitles(), customConfig)
+      const pageConfig = buildPageConfig(pagePath, this.projectConfig.pageTitles, customConfig)
 
       const configPath = joinPath(outputDir, `${pagePath}.json`)
       await writeFile(configPath, JSON.stringify(pageConfig, null, 2))
@@ -128,7 +155,7 @@ export class ConfigGenerator {
       logger.debug(`生成组件配置文件: ${componentPath}`)
 
       // 获取用户自定义的组件配置
-      const userComponentConfig = this.userConfigManager.getComponentConfig(componentPath)
+      const userComponentConfig = this.projectConfig.components[componentPath] || {}
 
       const componentConfig = buildComponentConfig(userComponentConfig, usingComponents, customConfig)
 
@@ -151,9 +178,9 @@ export class ConfigGenerator {
       logger.debug('生成项目配置文件')
 
       // 获取用户自定义的项目配置
-      const userProjectConfig = this.userConfigManager.getProjectConfig()
+      const userProjectConfig = this.projectConfig.project
 
-      const projectConfig = buildProjectConfig(this.options.appId, userProjectConfig)
+      const projectConfig = buildProjectConfig(this.projectConfig.compiler.appId, userProjectConfig)
 
       const configPath = joinPath(outputDir, 'project.config.json')
       await writeFile(configPath, JSON.stringify(projectConfig, null, 2))

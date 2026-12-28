@@ -31,8 +31,8 @@
       "@/parser/*": ["src/parser/*"],
       "@/transformer/*": ["src/transformer/*"],
       "@/generator/*": ["src/generator/*"],
-      "@/runtime/*": ["src/runtime/*"],
       "@/compiler/*": ["src/compiler/*"],
+      "@/config/*": ["src/config/*"],
       "@/cli/*": ["src/cli/*"],
       "@/utils/*": ["src/utils/*"],
       "@/types/*": ["src/types/*"]

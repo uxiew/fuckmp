@@ -14,8 +14,8 @@
 | **R1** | 工程基线、纯 ESM 发布契约、工具链止血与原生 TS 配置打通 | 已完成 | `eslint src` 在当前规则集下 0 错误 0 警告；全量测试耗时 451s → 118s 且 0 失败；tarball 解包体积 7.55 MB → 3.95 MB |
 | **R2** | 主编译链路与 CLI 传递依赖图彻底解耦遗留模块、样式重复遍历消除、废弃 API 契约与依赖图门禁固化 | 已完成 | `esbuild` `metafile` 校验 CLI 与 `compiler.ts` 传递依赖图遗留模块数 `16 → 0`（削减约 85 KB 遗留源码 / ~72 KB 打包体积）；Sass 弃用警告 0 条 |
 | **R3** | 微信基础库 3.x / `glass-easel` / Skyline 样式合规化与 UI 视觉还原 | 已完成 | 微信开发者工具（基础库 `3.8.12`）WebView + Skyline 双引擎实测通过：`<style scoped>` 收敛至 `.fmp-scope-*`（`data-v-` 残留 0 处）；保留合法 `@media` / `box-shadow` / `text-shadow` / 单函数 `filter` / `@keyframes` 与原生 `vh`/`vw`；`ui-showcase` 经 `wcc` / `wcsc` 与双引擎运行 0 报错 |
-| **R4** | `v2.0` 架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI | 下一阶段 | 删除 `src/plugins/`（17 文件）、`src/runtime/`（21 文件）及 3 个桥接文件（共 7,717 行，约占 `src/` 18%）；合并双配置管理器 |
-| **R5** | 现代纯 ESM 工具链与发布类型契约门禁升级 | 待执行 | 升级 `tsup@^9.0.0`（或评估 `tsdown`）、ESLint 10 + `typescript-eslint@^8`、Vitest `5.1+`、`chokidar@^6`、`@babel/*@^7.29.0`（或 Babel 8）；CI 接入 `publint` + `attw` |
+| **R4** | `v2.0` 架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI | 已完成 | 已物理移除 41 个遗留源码文件（7,717 行）及 23 个专属旧测试（`dist/index.d.ts` `104.99 KB → 81.29 KB`）；落地 `resolveProjectConfig()` 单一深度冻结配置快照；冻结内置 `fuckmp/ui` 23 个基础原语 |
+| **R5** | 现代纯 ESM 工具链与发布类型契约门禁升级 | 下一阶段 | 升级 `tsup@^9.0.0`（或评估 `tsdown`）、ESLint 10 + `typescript-eslint@^8`、Vitest `5.1+`、`chokidar@^6`、`@babel/*@^7.29.0`（或 Babel 8）；CI 接入 `publint` + `attw` |
 | **R6** | 可选低优维护项：平铺源码目录按编译阶段子目录分层 | 低优可选 | 仅在 R4 删减死代码与配置合并稳定后按需推进，不与功能或架构删减捆绑 |
 
 ## R1：工程基线、纯 ESM 发布契约与工具链止血（已完成）
@@ -57,19 +57,20 @@
 3. **精细化 WXSS 规则保留、单次 AST 遍历与编译期诊断**：合并 `transformStyleProperties` 与 `removeUnsupportedStyleRules` 为单次 PostCSS AST 遍历；保留 `@media`（递归为内部选择器注入作用域类并拦截 `*` 通配符）、`@keyframes` / `@-webkit-keyframes`、`box-shadow`、`text-shadow` 与单函数 `filter`（对多函数组合 `filter` 输出含文件名与精确行号的编译警告），原生透传 `vh` / `vw`。
 4. **UI 视觉还原、快照同步与监听并发稳定性加固**：补齐 `packages/ui` 中 `Button`、`Spin`、`Switch` 的 `@keyframes` 旋转加载动画并恢复 `Input`、`Switch` 的 `box-shadow`，同步更新受影响的 17 个组件 `output.snap`（无状态内联组件 `Space` 保持 `.fmp-sfc-*` 不变）、`scripts/package-smoke.ts` 与架构边界门禁；修复 `compiler-watch-utils.ts` 中 `watcher.close()` 的在途编译任务排空竞态并收敛 Vitest 线程池上限（`maxThreads: 4`）。`examples/ui-showcase` 经官方 `wcc`（42 文件）、`wcsc`（40 文件）编译及模拟器 WebView + Skyline 双引擎加载验证均为 0 报错（模拟器双引擎已实测通过；物理手机真机待连线后做发版前抽检）。
 
-## R4：`v2.0` 架构收敛（删除 41 个遗留文件与合并单一配置源）
+## R4：`v2.0` 架构收敛（已完成）
 
-### 实测数据与实施清单
-1. **物理删除未接入主链路的遗留子系统（约占 `src/` 总行数的 18%）**：
-   经全仓源码统计，`src/` 共 **276 个 `.ts` 文件、43,198 行**；其中脱离主编译链路的遗留文件共 **41 个文件、7,717 行（占比 17.86%）**，具体包括：
-   - `src/plugins/`：**17 个文件**（两套未接入主链路的 `PluginManager` 与指令/组合式插件原型）；
-   - `src/runtime/`：**21 个文件**（旧版 `Vue3MiniRuntime` / `DI` / `TemplateEngine` 类体系，已被 `RuntimeInjector` 生成的按需 `runtime-injection.js` 取代）；
-   - 关联桥接文件：**3 个文件**（`src/compiler/runtime-integration.ts`、`src/compiler/runtime-integration-utils.ts`、`src/transformer/enhanced-script-transformer.ts`）。
-   由于 R2 已确保 CLI 与主编译器对上述 41 个文件零传递依赖，进入 `v2.0` 时可直接移除 `src/index.ts` 中对应的 `@deprecated` 导出并物理删除这 41 个文件及其专属旧测试。
-2. **合并单一冻结配置源**：废弃 `ConfigManager`（`src/compiler/options.ts`）与 `UserConfigManager`（`src/config/user-config.ts`）双轨制，合并为单一 `resolveProjectConfig()`，一次性加载并产出只读的 `{ compiler, css, app, pages, components, project, pageTitles }`，消除编译中途重复读盘。
-3. **收敛双 UI 体系**：冻结编译器内置虚拟模块 `src/transformer/ui/`（`fuckmp/ui`），新组件与新需求统一演进在独立 SFC 包 `packages/ui`（`fuckmp-ui`），后续大版本逐步移出内置 UI 样式生成。
+### 已落地项与验证结果
+1. **物理删除未接入主链路的 41 个遗留源码文件与 23 个专属旧测试**：
+   - 已物理删除 `src/plugins/`（**17 个文件**）、`src/runtime/`（**21 个文件**）及 3 个桥接文件（`src/compiler/runtime-integration.ts`、`src/compiler/runtime-integration-utils.ts`、`src/transformer/enhanced-script-transformer.ts`），合计 **41 个源码文件、7,717 行**，同步删除对应的 **23 个旧单测/集成测试文件**，并从 `src/index.ts` 与 `tsconfig.json` 移除全部遗留符号导出和 `@/runtime/*` 路径别名。
+   - 构建产物类型声明 `dist/index.d.ts` 由 `104.99 KB` 进一步降至 **`81.29 KB`**（较初始 `120.55 KB` 累计缩减 `39.26 KB`），根库入口 `dist/index.js` 降至 `3.72 KB`。
+2. **落地单一深度冻结配置源 `resolveProjectConfig()`（`src/config/project-config.ts`）**：
+   - 统一收敛配置文件发现（`discoverProjectConfigPath`）、同步 TS/JS/JSON 加载（`loadProjectConfigFile`）与深度冻结快照构造（`resolveProjectConfig` + `deepFreeze`），消除原本分散在 `ConfigManager.fromFile` 与 `UserConfigManager.loadConfigFile` 的两套重复 `esbuild` + `node:vm` 加载器。
+   - 补齐 `UserConfig` 对顶层编译参数（`input`、`output`、`appId`、`mode`、`features`、`optimization`、`injection`）的类型声明，使单文件 `defineConfig({...})` 同时具备编译选项与小程序配置的完整类型推导；`Vue3MiniprogramCompiler` 与 `ConfigGenerator` 全面切换至单一只读 `ResolvedProjectConfig` 快照，消除编译启动阶段的重复磁盘读取（`ConfigManager` 与 `UserConfigManager` 精简为委托至同一加载器的 `@deprecated` 兼容薄层）。
+3. **冻结内置虚拟 UI（`fuckmp/ui`）并固化架构守卫门禁**：
+   - 在 `src/transformer/ui/registry.ts` 导出 `Object.freeze` 锁定的 `FROZEN_BUILTIN_UI_COMPONENT_NAMES`（固定为既有 23 个基础组件），同步更新 `AGENTS.md` 与 `docs/ui-component-contract.md`，明确所有新组件与新需求统一在独立 SFC 包 `packages/ui`（`fuckmp-ui`）中演进。
+   - 在 `tests/quality/architecture-boundaries.test.ts` 增加对已删除遗留目录/文件物理不存在、`src/index.ts` + `src/cli/index.ts` + `src/compiler/compiler.ts` 全入口传递依赖图零遗留耦合、`resolveProjectConfig()` 深度冻结及内置 UI 冻结清单的自动化断言；全量回归测试（根包 **145/146 文件、974 通过、5 跳过、0 失败**，`packages/ui` **21/21 通过**）全部绿灯。
 
-## R5：现代纯 ESM 工具链与发布校验门禁升级
+## R5：现代纯 ESM 工具链与发布校验门禁升级（下一阶段）
 
 ### 实施清单（独立依赖升级分支更新锁文件）
 1. **构建打包器**：`tsup` 于 2026-10-14 发布了 **`9.0.0`**（要求 Node `>= 22.18`，升级了 `esbuild` 与 `chokidar`），可优先平滑升级至 `tsup@^9.0.0`；后续仅在需要向 Rolldown 生态统一时再按需评估 `tsdown`。

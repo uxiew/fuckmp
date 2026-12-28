@@ -2,12 +2,34 @@
  * 用户配置类型定义。
  */
 
+import type { CompileMode, CompilerOptions } from '@/types/compiler.js'
 import type { SubPackageConfig } from '@/types/miniprogram.js'
 
 /**
- * 用户配置接口
+ * 统一项目配置接口（支持在同一份 fuckmp.config.ts 中声明编译器参数与小程序应用/页面/组件/工程配置）
  */
 export interface UserConfig {
+  /** 编译输入目录 */
+  input?: string
+  /** 编译输出目录 */
+  output?: string
+  /** 编译模式 */
+  mode?: CompileMode
+  /** 小程序 AppID */
+  appId?: string
+  /** 框架版本 */
+  framework?: 'vue3'
+  /** 编译特性开关 */
+  features?: Partial<CompilerOptions['features']>
+  /** 编译优化开关 */
+  optimization?: Partial<CompilerOptions['optimization']>
+  /** 代码注入控制 */
+  injection?: {
+    pureMode?: boolean
+    page?: Partial<CompilerOptions['injection']['page']>
+    component?: Partial<CompilerOptions['injection']['component']>
+    reactivity?: Partial<CompilerOptions['injection']['reactivity']>
+  }
   crossPackagePlaceholder?: string
 
   /** Convert CSS px to rpx using a 375px design width. */

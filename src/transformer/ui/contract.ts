@@ -54,4 +54,8 @@ export interface NativeUiComponent extends UiBase {
 }
 
 export type UiComponent = InlineUiComponent | NativeUiComponent
+/**
+ * 编译器内置虚拟 UI 模块导入标识（已冻结，仅维持既有 23 个基础原语向后兼容）。
+ * 新组件与新视觉特性统一在独立 SFC 组件包 `packages/ui`（`fuckmp-ui`）中演进。
+ */
 export const UI_IMPORT = 'fuckmp/ui'

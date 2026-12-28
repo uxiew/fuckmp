@@ -5,11 +5,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { build } from 'esbuild'
+import { resolveProjectConfig } from '@/config/project-config.js'
 import { addScopeAttributes, generateScopeId } from '@/generator/shared-generator-utils.js'
 import { addScopedStyles, generateStyleScopeId, transformStyleUnits } from '@/transformer/style-transformer-utils.js'
+import { FROZEN_BUILTIN_UI_COMPONENT_NAMES } from '@/transformer/ui/registry.js'
 
 const LEGACY_MODULE_PATH_PATTERNS = [
   /(?:^|\/)src\/plugins\//,
@@ -18,10 +20,23 @@ const LEGACY_MODULE_PATH_PATTERNS = [
   /(?:^|\/)src\/transformer\/enhanced-script-transformer\.ts$/
 ]
 
+const REMOVED_LEGACY_PATHS = [
+  'src/plugins',
+  'src/runtime',
+  'src/compiler/runtime-integration.ts',
+  'src/compiler/runtime-integration-utils.ts',
+  'src/transformer/enhanced-script-transformer.ts'
+]
+
 describe('编译主链路架构边界门禁', () => {
-  it('CLI 与主编译器的完整传递依赖图严禁包含 plugins / runtime / runtime-integration / enhanced-script-transformer 遗留模块', async () => {
+  it('已物理移除的遗留目录与桥接文件不得重新出现，且根库入口与 CLI 完整传递依赖图零遗留耦合', async () => {
+    for (const removedPath of REMOVED_LEGACY_PATHS) {
+      expect(existsSync(join(process.cwd(), removedPath)), `${removedPath} 应已物理删除`).toBe(false)
+    }
+
     const result = await build({
       entryPoints: [
+        join(process.cwd(), 'src/index.ts'),
         join(process.cwd(), 'src/cli/index.ts'),
         join(process.cwd(), 'src/compiler/compiler.ts')
       ],
@@ -72,5 +87,26 @@ describe('编译主链路架构边界门禁', () => {
     expect(unitsCss).toContain('width: 32rpx')
     expect(unitsCss).toContain('min-height: 100vh')
     expect(unitsCss).toContain('max-width: 80vw')
+  })
+
+  it('resolveProjectConfig 返回深度冻结的单一配置快照，内置虚拟 fuckmp/ui 组件清单保持冻结不扩张', () => {
+    const resolved = resolveProjectConfig(
+      { input: 'src', output: 'dist', appId: 'touristappid' },
+      { cwd: join(process.cwd(), 'dist/.non-existent-cfg-dir'), silent: true }
+    )
+    expect(Object.isFrozen(resolved)).toBe(true)
+    expect(Object.isFrozen(resolved.compiler)).toBe(true)
+    expect(Object.isFrozen(resolved.compiler.features)).toBe(true)
+    expect(Object.isFrozen(resolved.css)).toBe(true)
+    expect(Object.isFrozen(resolved.pageTitles)).toBe(true)
+
+    expect(Object.isFrozen(FROZEN_BUILTIN_UI_COMPONENT_NAMES)).toBe(true)
+    expect(FROZEN_BUILTIN_UI_COMPONENT_NAMES).toEqual([
+      'Text', 'Divider', 'Tag', 'Card', 'Cell',
+      'GridRow', 'GridCol', 'Icon', 'Space', 'Flex',
+      'Layout', 'LayoutHeader', 'LayoutContent', 'LayoutFooter', 'LayoutSider',
+      'Button', 'Input', 'Textarea', 'Switch', 'Checkbox',
+      'CheckboxGroup', 'Radio', 'RadioGroup'
+    ])
   })
 })
