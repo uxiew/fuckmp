@@ -255,11 +255,11 @@ export class StyleParser {
     filename: string,
     sourcemap = false,
     scoped = false,
-    preserveKeyframes = false
+    _preserveKeyframes = false
   ): Promise<{ css: string; map?: string }> {
     try {
       const plugins = [
-        autoprefixer(preserveKeyframes ? { remove: false } : undefined),
+        autoprefixer({ remove: false }),
         createMiniprogramStylePlugin(scoped)
       ]
 

@@ -142,10 +142,21 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   const close = watcher.close.bind(watcher)
   let missingCheck: ReturnType<typeof setTimeout> | undefined
   let closed = false
+  let resolveInitialReady = () => {}
+  let ready = false
+  let pending = new Promise<void>(resolveReady => {
+    resolveInitialReady = resolveReady
+    watcher.once('ready', () => {
+      ready = true
+      resolveReady()
+    })
+  })
   watcher.close = async () => {
     closed = true
     clearTimeout(missingCheck)
+    resolveInitialReady()
     await Promise.all([close(), modules.close()])
+    await pending
   }
   let moduleConsumers = new Map<string, Map<string, string>>()
 
@@ -228,13 +239,9 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
     }
   }
 
-  let ready = false
-  let pending = new Promise<void>(resolveReady => watcher.once('ready', () => {
-    ready = true
-    resolveReady()
-  }))
   function enqueue(file: string, run: () => Promise<void>) {
     pending = pending.then(async () => {
+      if (closed) return
       try {
         await run()
       } finally {

@@ -86,10 +86,10 @@ function styles(value, encoded) {
 }
 module.exports = { styles: styles };
 </wxs>
-<view class="{{'fmp-ui-avatar' + ' ' + (round ? 'fmp-ui-avatar--round' : '')}}" style="{{fmpBindings.styles([2, [['width', sizePx], ['height', sizePx], ['background', color || 'rgb(204, 204, 204)']]], true)}}" data-v-SCOPE><image wx:if="{{src}}" src="{{src}}" mode="aspectFill" class="fmp-ui-avatar__image" data-v-SCOPE /><view wx:else class="fmp-ui-avatar__text" data-v-SCOPE><slot></slot></view></view>
+<view class="{{'fmp-ui-avatar' + ' ' + (round ? 'fmp-ui-avatar--round' : '')}} fmp-scope-SCOPE" style="{{fmpBindings.styles([2, [['width', sizePx], ['height', sizePx], ['background', color || 'rgb(204, 204, 204)']]], true)}}"><image wx:if="{{src}}" src="{{src}}" mode="aspectFill" class="fmp-ui-avatar__image fmp-scope-SCOPE" /><view wx:else class="fmp-ui-avatar__text fmp-scope-SCOPE"><slot></slot></view></view>
 
 --- WXSS ---
-.fmp-ui-avatar[data-v-SCOPE] {
+.fmp-ui-avatar.fmp-scope-SCOPE {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -97,7 +97,10 @@ module.exports = { styles: styles };
   border-radius: var(--fmp-ui-radius, 3px);
   color: #fff;
   font-size: 14px;
-}.fmp-ui-avatar--round[data-v-SCOPE] { border-radius: 50%; }.fmp-ui-avatar__image[data-v-SCOPE] { width: 100%; height: 100%; }.fmp-ui-avatar__text[data-v-SCOPE] { color: #fff; }
+}
+.fmp-ui-avatar--round.fmp-scope-SCOPE { border-radius: 50%; }
+.fmp-ui-avatar__image.fmp-scope-SCOPE { width: 100%; height: 100%; }
+.fmp-ui-avatar__text.fmp-scope-SCOPE { color: #fff; }
 
 --- JSON ---
 {

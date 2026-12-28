@@ -47,11 +47,12 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view class="{{'fmp-ui-input-frame' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-input-frame--' + size)], [2, [['fmp-ui-input-frame--focused', focused && !disabled], ['fmp-ui-input-frame--with-clear', showClear], ['fmp-ui-input-frame--round', round], ['fmp-ui-input-frame--disabled', disabled], ['fmp-ui-input-frame--textarea', type === 'textarea'], ['fmp-ui-input-frame--warning', status === 'warning'], ['fmp-ui-input-frame--error', status === 'error'], ['fmp-ui-input-frame--success', status === 'success']]]]], true))}}" data-v-SCOPE><view class="fmp-ui-input__prefix" data-v-SCOPE><slot name="prefix"></slot></view><textarea wx:if="{{type === 'textarea'}}" value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled || readonly}}" maxlength="{{maxlength}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input fmp-ui-input--textarea" data-v-SCOPE></textarea><input wx:else value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled || readonly}}" password="{{type === 'password'}}" maxlength="{{maxlength}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input" data-v-SCOPE /><view class="fmp-ui-input__suffix" data-v-SCOPE><slot name="suffix"></slot></view><button wx:if="{{showClear}}" aria-label="清空输入" catch:touchstart="onClearStart" catch:touchend="clear" catch:touchcancel="onClearCancel" catch:tap="clear" class="fmp-ui-input-clear" data-v-SCOPE><text class="fmp-ui-input-clear-icon" data-v-SCOPE>×</text></button><text wx:if="{{showCount}}" class="fmp-ui-input__count" data-v-SCOPE>{{countText}}</text></view>
+<view class="{{'fmp-ui-input-frame' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-input-frame--' + size)], [2, [['fmp-ui-input-frame--focused', focused && !disabled], ['fmp-ui-input-frame--with-clear', showClear], ['fmp-ui-input-frame--round', round], ['fmp-ui-input-frame--disabled', disabled], ['fmp-ui-input-frame--textarea', type === 'textarea'], ['fmp-ui-input-frame--warning', status === 'warning'], ['fmp-ui-input-frame--error', status === 'error'], ['fmp-ui-input-frame--success', status === 'success']]]]], true))}} fmp-scope-SCOPE"><view class="fmp-ui-input__prefix fmp-scope-SCOPE"><slot name="prefix"></slot></view><textarea wx:if="{{type === 'textarea'}}" value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled || readonly}}" maxlength="{{maxlength}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input fmp-ui-input--textarea fmp-scope-SCOPE"></textarea><input wx:else value="{{value}}" placeholder="{{placeholder}}" disabled="{{disabled || readonly}}" password="{{type === 'password'}}" maxlength="{{maxlength}}" focus="{{focusRequested && !disabled}}" bind:input="onInput" bind:focus="onFocus" bind:blur="onBlur" class="fmp-ui-input fmp-scope-SCOPE" /><view class="fmp-ui-input__suffix fmp-scope-SCOPE"><slot name="suffix"></slot></view><button wx:if="{{showClear}}" aria-label="清空输入" catch:touchstart="onClearStart" catch:touchend="clear" catch:touchcancel="onClearCancel" catch:tap="clear" class="fmp-ui-input-clear fmp-scope-SCOPE"><text class="fmp-ui-input-clear-icon fmp-scope-SCOPE">×</text></button><text wx:if="{{showCount}}" class="fmp-ui-input__count fmp-scope-SCOPE">{{countText}}</text></view>
 
 --- WXSS ---
 /* 自定义组件默认按内容收缩。竖向 Space 是 flex-start，输入框会缩成占位符那么宽，textarea 再叠上计数就会挤成一团。 */
-:host { display: block; width: 100%; }.fmp-ui-input-frame[data-v-SCOPE] {
+:host { display: block; width: 100%; }
+.fmp-ui-input-frame.fmp-scope-SCOPE {
   position: relative;
   display: flex;
   flex-direction: row;
@@ -63,9 +64,21 @@ module.exports = { classes: classes };
   border: 1px solid var(--fmp-ui-border-color, rgb(224, 224, 230));
   border-radius: var(--fmp-ui-radius, 3px);
   background: var(--fmp-ui-surface, #fff);
-}.fmp-ui-input-frame--tiny[data-v-SCOPE] { min-height: 22px; padding: 0 8px; }.fmp-ui-input-frame--small[data-v-SCOPE] { min-height: 28px; padding: 0 10px; }.fmp-ui-input-frame--large[data-v-SCOPE] { min-height: 40px; padding: 0 14px; }.fmp-ui-input-frame--round[data-v-SCOPE] { border-radius: 17px; }.fmp-ui-input-frame--textarea[data-v-SCOPE] { align-items: flex-start; padding-top: 6px; padding-bottom: 6px; }.fmp-ui-input-frame--focused[data-v-SCOPE] {
+}
+.fmp-ui-input-frame--tiny.fmp-scope-SCOPE { min-height: 22px; padding: 0 8px; }
+.fmp-ui-input-frame--small.fmp-scope-SCOPE { min-height: 28px; padding: 0 10px; }
+.fmp-ui-input-frame--large.fmp-scope-SCOPE { min-height: 40px; padding: 0 14px; }
+.fmp-ui-input-frame--round.fmp-scope-SCOPE { border-radius: 17px; }
+.fmp-ui-input-frame--textarea.fmp-scope-SCOPE { align-items: flex-start; padding-top: 6px; padding-bottom: 6px; }
+.fmp-ui-input-frame--focused.fmp-scope-SCOPE {
   border-color: var(--fmp-ui-input-focus-border, var(--fmp-ui-primary-color, #18a058));
-}.fmp-ui-input-frame--success[data-v-SCOPE] { border-color: var(--fmp-ui-success-color, #18a058); }.fmp-ui-input-frame--warning[data-v-SCOPE] { border-color: var(--fmp-ui-warning-color, #f0a020); }.fmp-ui-input-frame--error[data-v-SCOPE] { border-color: var(--fmp-ui-error-color, #d03050); }.fmp-ui-input-frame--disabled[data-v-SCOPE] { background: rgb(250, 250, 252); opacity: 0.7; }.fmp-ui-input[data-v-SCOPE] {
+  box-shadow: 0 0 0 2px var(--fmp-ui-input-focus-ring, rgba(24, 160, 88, 0.2));
+}
+.fmp-ui-input-frame--success.fmp-scope-SCOPE { border-color: var(--fmp-ui-success-color, #18a058); }
+.fmp-ui-input-frame--warning.fmp-scope-SCOPE { border-color: var(--fmp-ui-warning-color, #f0a020); }
+.fmp-ui-input-frame--error.fmp-scope-SCOPE { border-color: var(--fmp-ui-error-color, #d03050); }
+.fmp-ui-input-frame--disabled.fmp-scope-SCOPE { background: rgb(250, 250, 252); opacity: 0.7; }
+.fmp-ui-input.fmp-scope-SCOPE {
   flex: 1;
   box-sizing: border-box;
   height: 32px;
@@ -74,7 +87,14 @@ module.exports = { classes: classes };
   background: transparent;
   color: var(--fmp-ui-text-color, rgb(51, 54, 57));
   font-size: 14px;
-}.fmp-ui-input-frame--tiny .fmp-ui-input[data-v-SCOPE] { height: 20px; font-size: 12px; }.fmp-ui-input-frame--small .fmp-ui-input[data-v-SCOPE] { height: 26px; }.fmp-ui-input-frame--large .fmp-ui-input[data-v-SCOPE] { height: 38px; font-size: 15px; }.fmp-ui-input--textarea[data-v-SCOPE] { height: 72px; width: 100%; }.fmp-ui-input-frame--with-clear[data-v-SCOPE] { padding-right: 32px; }.fmp-ui-input__prefix[data-v-SCOPE], .fmp-ui-input__suffix[data-v-SCOPE] { color: rgb(118, 124, 130); font-size: 14px; }.fmp-ui-input-clear[data-v-SCOPE] {
+}
+.fmp-ui-input-frame--tiny .fmp-ui-input.fmp-scope-SCOPE { height: 20px; font-size: 12px; }
+.fmp-ui-input-frame--small .fmp-ui-input.fmp-scope-SCOPE { height: 26px; }
+.fmp-ui-input-frame--large .fmp-ui-input.fmp-scope-SCOPE { height: 38px; font-size: 15px; }
+.fmp-ui-input--textarea.fmp-scope-SCOPE { height: 72px; width: 100%; }
+.fmp-ui-input-frame--with-clear.fmp-scope-SCOPE { padding-right: 32px; }
+.fmp-ui-input__prefix.fmp-scope-SCOPE, .fmp-ui-input__suffix.fmp-scope-SCOPE { color: rgb(118, 124, 130); font-size: 14px; }
+.fmp-ui-input-clear.fmp-scope-SCOPE {
   position: absolute;
   top: 50%;
   right: 4px;
@@ -87,7 +107,9 @@ module.exports = { classes: classes };
   margin: 0;
   padding: 0;
   background: transparent;
-}.fmp-ui-input-clear[data-v-SCOPE]::after { border: 0; }.fmp-ui-input-clear-icon[data-v-SCOPE] {
+}
+.fmp-ui-input-clear.fmp-scope-SCOPE::after { border: 0; }
+.fmp-ui-input-clear-icon.fmp-scope-SCOPE {
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -96,7 +118,8 @@ module.exports = { classes: classes };
   font-size: 12px;
   line-height: 16px;
   text-align: center;
-}.fmp-ui-input__count[data-v-SCOPE] {
+}
+.fmp-ui-input__count.fmp-scope-SCOPE {
   position: absolute;
   right: 8px;
   bottom: 4px;

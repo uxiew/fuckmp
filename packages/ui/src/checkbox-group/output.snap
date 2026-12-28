@@ -1,8 +1,8 @@
 --- WXML ---
-<view class="fmp-ui-checkbox-group" data-v-SCOPE><slot></slot></view>
+<view class="fmp-ui-checkbox-group fmp-scope-SCOPE"><slot></slot></view>
 
 --- WXSS ---
-.fmp-ui-checkbox-group[data-v-SCOPE] { color: var(--fmp-ui-text-color, rgb(51, 54, 57)); }
+.fmp-ui-checkbox-group.fmp-scope-SCOPE { color: var(--fmp-ui-text-color, rgb(51, 54, 57)); }
 
 --- JSON ---
 {

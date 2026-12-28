@@ -47,21 +47,36 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view wx:if="{{visible}}" class="{{'fmp-ui-card' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-card--' + size)], [2, [['fmp-ui-card--borderless', !bordered], ['fmp-ui-card--embedded', embedded]]]]], true))}}" data-v-SCOPE><view wx:if="{{title || closable}}" class="fmp-ui-card__header" data-v-SCOPE><text class="fmp-ui-card__title" data-v-SCOPE>{{title}}</text><slot name="header-extra"></slot><text wx:if="{{closable}}" bind:tap="onClose" class="fmp-ui-card__close" data-v-SCOPE>×</text></view><view class="fmp-ui-card__cover" data-v-SCOPE><slot name="cover"></slot></view><view class="fmp-ui-card__content" data-v-SCOPE><slot></slot></view><view class="fmp-ui-card__footer" data-v-SCOPE><slot name="footer"></slot></view><view class="fmp-ui-card__action" data-v-SCOPE><slot name="action"></slot></view></view>
+<view wx:if="{{visible}}" class="{{'fmp-ui-card' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-card--' + size)], [2, [['fmp-ui-card--borderless', !bordered], ['fmp-ui-card--embedded', embedded]]]]], true))}} fmp-scope-SCOPE"><view wx:if="{{title || closable}}" class="fmp-ui-card__header fmp-scope-SCOPE"><text class="fmp-ui-card__title fmp-scope-SCOPE">{{title}}</text><slot name="header-extra"></slot><text wx:if="{{closable}}" bind:tap="onClose" class="fmp-ui-card__close fmp-scope-SCOPE">×</text></view><view class="fmp-ui-card__cover fmp-scope-SCOPE"><slot name="cover"></slot></view><view class="fmp-ui-card__content fmp-scope-SCOPE"><slot></slot></view><view class="fmp-ui-card__footer fmp-scope-SCOPE"><slot name="footer"></slot></view><view class="fmp-ui-card__action fmp-scope-SCOPE"><slot name="action"></slot></view></view>
 
 --- WXSS ---
-:host { display: block; width: 100%; }.fmp-ui-card[data-v-SCOPE] {
+:host { display: block; width: 100%; }
+.fmp-ui-card.fmp-scope-SCOPE {
   box-sizing: border-box;
   width: 100%;
   border: 1px solid var(--fmp-ui-card-border, rgb(239, 239, 245));
   border-radius: var(--fmp-ui-radius, 3px);
   background: var(--fmp-ui-surface, #fff);
   color: var(--fmp-ui-text-color, rgb(51, 54, 57));
-}.fmp-ui-card--borderless[data-v-SCOPE] { border-color: transparent; }.fmp-ui-card--embedded[data-v-SCOPE] { background: rgb(250, 250, 252); }.fmp-ui-card__header[data-v-SCOPE] {
+}
+.fmp-ui-card--borderless.fmp-scope-SCOPE { border-color: transparent; }
+.fmp-ui-card--embedded.fmp-scope-SCOPE { background: rgb(250, 250, 252); }
+.fmp-ui-card__header.fmp-scope-SCOPE {
   display: flex;
   align-items: center;
   padding: 19px 24px 0;
-}.fmp-ui-card--small .fmp-ui-card__header[data-v-SCOPE] { padding: 12px 16px 0; }.fmp-ui-card--large .fmp-ui-card__header[data-v-SCOPE] { padding: 23px 28px 0; }.fmp-ui-card--huge .fmp-ui-card__header[data-v-SCOPE] { padding: 27px 32px 0; }.fmp-ui-card__title[data-v-SCOPE] { flex: 1; font-size: 18px; font-weight: 500; color: rgb(31, 34, 37); }.fmp-ui-card--small .fmp-ui-card__title[data-v-SCOPE] { font-size: 16px; }.fmp-ui-card__close[data-v-SCOPE] { padding-left: 8px; color: rgb(118, 124, 130); font-size: 18px; }.fmp-ui-card__content[data-v-SCOPE] { padding: 19px 24px 20px; font-size: 14px; line-height: 1.6; }.fmp-ui-card--small .fmp-ui-card__content[data-v-SCOPE] { padding: 12px 16px 16px; }.fmp-ui-card--large .fmp-ui-card__content[data-v-SCOPE] { padding: 23px 28px 24px; }.fmp-ui-card--huge .fmp-ui-card__content[data-v-SCOPE] { padding: 27px 32px 28px; }.fmp-ui-card__footer[data-v-SCOPE], .fmp-ui-card__action[data-v-SCOPE] { padding: 0 24px 16px; }
+}
+.fmp-ui-card--small .fmp-ui-card__header.fmp-scope-SCOPE { padding: 12px 16px 0; }
+.fmp-ui-card--large .fmp-ui-card__header.fmp-scope-SCOPE { padding: 23px 28px 0; }
+.fmp-ui-card--huge .fmp-ui-card__header.fmp-scope-SCOPE { padding: 27px 32px 0; }
+.fmp-ui-card__title.fmp-scope-SCOPE { flex: 1; font-size: 18px; font-weight: 500; color: rgb(31, 34, 37); }
+.fmp-ui-card--small .fmp-ui-card__title.fmp-scope-SCOPE { font-size: 16px; }
+.fmp-ui-card__close.fmp-scope-SCOPE { padding-left: 8px; color: rgb(118, 124, 130); font-size: 18px; }
+.fmp-ui-card__content.fmp-scope-SCOPE { padding: 19px 24px 20px; font-size: 14px; line-height: 1.6; }
+.fmp-ui-card--small .fmp-ui-card__content.fmp-scope-SCOPE { padding: 12px 16px 16px; }
+.fmp-ui-card--large .fmp-ui-card__content.fmp-scope-SCOPE { padding: 23px 28px 24px; }
+.fmp-ui-card--huge .fmp-ui-card__content.fmp-scope-SCOPE { padding: 27px 32px 28px; }
+.fmp-ui-card__footer.fmp-scope-SCOPE, .fmp-ui-card__action.fmp-scope-SCOPE { padding: 0 24px 16px; }
 
 --- JSON ---
 {

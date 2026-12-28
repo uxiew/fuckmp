@@ -33,8 +33,13 @@ const props = withDefaults(defineProps<SpinProps>(), { show: true, size: 'medium
   border: 3px solid rgba(24, 160, 88, 0.2);
   border-top-color: var(--fmp-ui-primary-color, #18a058);
   border-radius: 50%;
+  animation: fmp-ui-spin 0.8s linear infinite;
 }
 .fmp-ui-spin__icon--small { width: 20px; height: 20px; border-width: 2px; }
 .fmp-ui-spin__icon--large { width: 36px; height: 36px; }
 .fmp-ui-spin__description { margin-top: 8px; color: var(--fmp-ui-primary-color, #18a058); font-size: 14px; }
+@keyframes fmp-ui-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 </style>

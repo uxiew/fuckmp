@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { build } from 'esbuild'
-import { generateScopeId } from '@/generator/shared-generator-utils.js'
-import { generateStyleScopeId } from '@/transformer/style-transformer-utils.js'
+import { addScopeAttributes, generateScopeId } from '@/generator/shared-generator-utils.js'
+import { addScopedStyles, generateStyleScopeId, transformStyleUnits } from '@/transformer/style-transformer-utils.js'
 
 const LEGACY_MODULE_PATH_PATTERNS = [
   /(?:^|\/)src\/plugins\//,
@@ -57,5 +57,20 @@ describe('编译主链路架构边界门禁', () => {
     ]) {
       expect(generateScopeId(sample)).toBe(generateStyleScopeId(sample))
     }
+  })
+
+  it('Scoped 样式统一输出 Skyline 兼容的 .fmp-scope-* 类选择器，且单位转换保留原生 vh/vw', () => {
+    const scopedCss = addScopedStyles('.btn { min-height: 100vh; width: 50vw; }', 'abc123')
+    expect(scopedCss).toContain('.btn.fmp-scope-abc123')
+    expect(scopedCss).not.toContain('[data-v-')
+
+    const scopedWxml = addScopeAttributes('<button class="{{cls}}">确定</button>', 'abc123')
+    expect(scopedWxml).toBe('<button class="{{cls}} fmp-scope-abc123">确定</button>')
+    expect(scopedWxml).not.toContain('data-v-')
+
+    const unitsCss = transformStyleUnits('.box { width: 16px; min-height: 100vh; max-width: 80vw; }', true)
+    expect(unitsCss).toContain('width: 32rpx')
+    expect(unitsCss).toContain('min-height: 100vh')
+    expect(unitsCss).toContain('max-width: 80vw')
   })
 })

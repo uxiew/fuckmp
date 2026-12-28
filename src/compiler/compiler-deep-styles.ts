@@ -13,13 +13,19 @@ export function collectDeepStyles(styles: SFCStyleBlock[], results: (StyleTransf
   const deepStyles: NonNullable<CompiledRuntimeRecord['deepStyles']> = []
   styles.forEach((style, index) => {
     const result = results[index]
-    if (!result?.scopeId || !result.wxss.includes('.fmp-scope-')) return
     const lines = [...style.content.matchAll(/:deep\s*\(/g)].map(match =>
       style.loc.start.line + style.content.slice(0, match.index).split('\n').length - 1)
+    if (!result?.scopeId || !lines.length) return
     const scope = `.fmp-scope-${result.scopeId}`
+    const isDeepSelector = (selector: string) => {
+      const pos = selector.lastIndexOf(scope)
+      if (pos === -1) return false
+      const tail = selector.slice(pos + scope.length).replace(/\([^()]*\)/g, '')
+      return /[\s>+~]/.test(tail)
+    }
     postcss.parse(result.wxss).walkRules(rule => {
       for (const selector of rule.selectors) {
-        if (selector.includes(scope)) deepStyles.push({ selector, line: lines.shift() ?? style.loc.start.line })
+        if (isDeepSelector(selector)) deepStyles.push({ selector, line: lines.shift() ?? style.loc.start.line })
       }
     })
   })

@@ -72,5 +72,10 @@ function toggle() {
   border: 2px solid var(--fmp-ui-primary-color, #18a058);
   border-right-color: transparent;
   border-radius: 50%;
+  animation: fmp-ui-switch-spin 0.8s linear infinite;
+}
+@keyframes fmp-ui-switch-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 </style>

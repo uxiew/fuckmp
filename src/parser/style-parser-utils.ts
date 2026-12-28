@@ -37,10 +37,6 @@ export interface ParsedStyleResult extends StyleAnalysisResult {
 }
 
 const UNSUPPORTED_MINIPROGRAM_STYLE_PROPS = [
-  'box-shadow',
-  'text-shadow',
-  'filter',
-  'backdrop-filter',
   'clip-path'
 ] as const
 
@@ -82,7 +78,7 @@ export function createMiniprogramStylePlugin(scoped = false): Plugin {
  * 创建样式单位转换插件。
  */
 export function createStyleUnitPlugin(pxToRpx = true): Plugin {
-  const units = { ...(pxToRpx && { px: 2 }), vh: 667 / 50, vw: 375 / 50 }
+  const units = { ...(pxToRpx && { px: 2 }) }
   return {
     postcssPlugin: 'unit-transformer',
     Declaration(decl: Declaration) {

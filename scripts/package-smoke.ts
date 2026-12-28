@@ -248,7 +248,7 @@ async function verifyCliBuild(cwd: string, packageRoot: string): Promise<void> {
     ['pages/booking.js', 'this.reserveOffer(event.detail)'],
     ['pages/pickup-info.wxml', 'open-type="navigateBack"'],
     ['pages/booking.wxml', 'bind:reserve="_fmpUiEvent'],
-    ['pages/booking.wxss', '.pickup-page[data-v-'],
+    ['pages/booking.wxss', '.pickup-page.fmp-scope-'],
     ['components/PickupOffer.js', 'Component(']
   ]) {
     if (!(await readOutput(file)).includes(marker)) {

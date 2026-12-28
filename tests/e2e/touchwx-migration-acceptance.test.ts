@@ -188,16 +188,17 @@ describe('TouchWX 迁移示例验收', () => {
     for (const file of wxssFiles) {
       const wxss = await fs.readFile(file, 'utf8')
       expect(wxss, file).not.toMatch(/^\s*\.[\w-]*-\s*$/m)
-      expect(wxss, file).not.toMatch(/nth-child\([^)]*\[data-v-/)
+      expect(wxss, file).not.toMatch(/nth-child\([^)]*\.fmp-scope-/)
+      expect(wxss, file).not.toContain('[data-v-')
     }
 
     const uiMaskWxss = await readOutputFile('components/ui-mask.wxss')
-    expect(uiMaskWxss).toMatch(/\.ui-mask\.scale-out(?:\[data-v-[a-z0-9]+\])?\s*\{[^}]*transform:\s*scale\(0\);/)
-    expect(uiMaskWxss).toMatch(/\.ui-mask\.show(?:\[data-v-[a-z0-9]+\])?\s*\{[^}]*visibility:\s*visible;/)
-    expect(uiMaskWxss).toMatch(/\.ui-mask\.blur-dark-android(?:\[data-v-[a-z0-9]+\])?\s*\{[^}]*background:\s*rgba\(0,\s*0,\s*0,\s*0\.85\);/)
+    expect(uiMaskWxss).toMatch(/\.ui-mask\.scale-out(?:\.fmp-scope-[a-z0-9]+)?\s*\{[^}]*transform:\s*scale\(0\);/)
+    expect(uiMaskWxss).toMatch(/\.ui-mask\.show(?:\.fmp-scope-[a-z0-9]+)?\s*\{[^}]*visibility:\s*visible;/)
+    expect(uiMaskWxss).toMatch(/\.ui-mask\.blur-dark-android(?:\.fmp-scope-[a-z0-9]+)?\s*\{[^}]*background:\s*rgba\(0,\s*0,\s*0,\s*0\.85\);/)
 
     const stickyWxss = await readOutputFile('pages/componentDemo/sticky3.wxss')
-    expect(stickyWxss).toMatch(/\.ui-cascader-item\[data-v-[a-z0-9]+\]:nth-child\(2n\)/)
+    expect(stickyWxss).toMatch(/\.ui-cascader-item\.fmp-scope-[a-z0-9]+:nth-child\(2n\)/)
   }
 })
 

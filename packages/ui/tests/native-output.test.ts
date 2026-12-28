@@ -19,7 +19,7 @@ describe('UI native output through the public compiler', () => {
     .replace(/^\/\/ 编译时间: .*\n/m, '')
     .replace(/^\/\*# sourceMappingURL=.*?\*\/\s*$/gm, '')
     .replace(/fmp-sfc-[a-f\d]{12}/g, 'fmp-sfc-SCOPE')
-    .replace(/data-v-[a-z\d]+/g, 'data-v-SCOPE')
+    .replace(/fmp-scope-[a-z\d]+/g, 'fmp-scope-SCOPE')
     .replace(/[a-f\d]{16}-comp(?=\W|$)/g, 'PACKAGE-comp')
     .trim()
 

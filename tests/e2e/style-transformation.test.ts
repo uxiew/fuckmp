@@ -324,9 +324,9 @@ $spacing: 20rpx;
       expect(wxssContent).toContain('border-radius: 8rpx')
 
       // 验证不支持的特性被移除
-      expect(wxssContent).not.toContain('box-shadow') // 小程序不支持
       expect(wxssContent).not.toContain(':hover') // 小程序不支持
-      expect(wxssContent).not.toContain('@media') // 小程序不支持
+      expect(wxssContent).toContain('box-shadow')
+      expect(wxssContent).toContain('@media')
       expect(wxssContent).not.toContain('darken(') // SCSS 函数应该被处理
 
       // 验证 SCSS 语法被清理
@@ -457,11 +457,10 @@ $pad: 16rpx
       // em 转 rpx (1em = 16px = 32rpx)
       expect(wxssContent).toContain('border-width: 4rpx') // 0.125em -> 4rpx
 
-      // vh 转 rpx (假设屏幕高度 667px)
-      expect(wxssContent).toContain('min-height: 667rpx') // 50vh -> 667rpx
+      // 原生 vh/vw 保持透传（适配不同宽高比设备与 Skyline）
+      expect(wxssContent).toContain('min-height: 50vh')
 
-      // vw 转 rpx (假设屏幕宽度 375px)
-      expect(wxssContent).toContain('max-width: 600rpx') // 80vw -> 600rpx
+      expect(wxssContent).toContain('max-width: 80vw')
 
       // 百分比保持不变
       expect(wxssContent).toContain('width: 50%')
@@ -519,17 +518,18 @@ $pad: 16rpx
 
       // 验证生成的 WXML 包含作用域属性
       const wxmlContent = await readTestFile('output/components/ScopedTest.wxml')
-      expect(wxmlContent).toMatch(/data-v-[a-z0-9]{6}/) // 作用域属性
+      expect(wxmlContent).toMatch(/fmp-scope-[a-z0-9]{6}/) // 类作用域标记
+      expect(wxmlContent).not.toContain('data-v-')
 
       // 验证生成的 WXSS 包含作用域选择器
       const wxssContent = await readTestFile('output/components/ScopedTest.wxss')
-      expect(wxssContent).toMatch(/\.scoped-component\[data-v-[a-z0-9]{6}\]/)
-      expect(wxssContent).toMatch(/\.title\[data-v-[a-z0-9]{6}\]/)
-      expect(wxssContent).toMatch(/\.content\[data-v-[a-z0-9]{6}\]/)
-      expect(wxssContent).toMatch(/\.text\[data-v-[a-z0-9]{6}\]/)
+      expect(wxssContent).toMatch(/\.scoped-component\.fmp-scope-[a-z0-9]{6}/)
+      expect(wxssContent).toMatch(/\.title\.fmp-scope-[a-z0-9]{6}/)
+      expect(wxssContent).toMatch(/\.content\.fmp-scope-[a-z0-9]{6}/)
+      expect(wxssContent).toMatch(/\.text\.fmp-scope-[a-z0-9]{6}/)
     })
 
-    it('scoped 组件样式里的 :host 保持原样，注释也不能把它改成 [data-v]:host', async () => {
+    it('scoped 组件样式里的 :host 保持原样，注释也不能把它改成带作用域的 :host', async () => {
       const vueContent = `<template>
   <view class="host-fill">满宽</view>
 </template>
@@ -546,8 +546,8 @@ $pad: 16rpx
 
       const wxssContent = await readTestFile('output/components/HostFill.wxss')
       expect(wxssContent).toMatch(/:host\s*\{\s*display:\s*block;\s*width:\s*100%;\s*\}/)
-      expect(wxssContent).not.toMatch(/\[data-v-[a-z0-9]{6}\]:host/)
-      expect(wxssContent).toMatch(/\.host-fill\[data-v-[a-z0-9]{6}\]/)
+      expect(wxssContent).not.toMatch(/\.fmp-scope-[a-z0-9]{6}:host|:host\.fmp-scope-[a-z0-9]{6}/)
+      expect(wxssContent).toMatch(/\.host-fill\.fmp-scope-[a-z0-9]{6}/)
     })
   })
 })

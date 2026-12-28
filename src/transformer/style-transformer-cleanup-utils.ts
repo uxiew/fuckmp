@@ -58,10 +58,6 @@ export function transformStyleSelectors(css: string, scoped = false): string {
  */
 export function transformStyleProperties(css: string): string {
   return removeUnsupportedDeclarations(css, [
-    'box-shadow',
-    'text-shadow',
-    'filter',
-    'backdrop-filter',
     'clip-path',
     'mask',
     'outline'
@@ -74,16 +70,15 @@ export function transformStyleProperties(css: string): string {
 
 /**
  * 移除小程序不支持的样式属性与 at-rule。
+ *
+ * 微信基础库 3.x（WebView 与 Skyline）均支持 @media（如 prefers-color-scheme）、@keyframes、
+ * box-shadow、text-shadow 与单函数 filter/backdrop-filter；多函数组合 filter 在 Skyline 下不生效，输出诊断警告但保留原声明。
  */
-export function removeUnsupportedStyleRules(css: string, preserveKeyframes = false): { css: string; removedCount: number } {
+export function removeUnsupportedStyleRules(css: string, _preserveKeyframes = true): { css: string; removedCount: number } {
   let removedCount = 0
 
   // 不支持的属性列表
   const unsupportedProperties = [
-    'box-shadow',
-    'text-shadow',
-    'filter',
-    'backdrop-filter',
     'clip-path',
     'mask',
     'outline',
@@ -104,23 +99,16 @@ export function removeUnsupportedStyleRules(css: string, preserveKeyframes = fal
   cleanedCSS = unsupportedDeclarationResult.css
   removedCount += unsupportedDeclarationResult.removedCount
 
-  // 移除 @media 查询（小程序不支持）
-  const mediaRegex = /@media[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g
-  const mediaMatches = cleanedCSS.match(mediaRegex)
-  if (mediaMatches) {
-    removedCount += mediaMatches.length
-    cleanedCSS = cleanedCSS.replace(mediaRegex, '')
-    // 编译时警告：移除不支持的 @media 查询
-    logger.warn(`移除不支持的 @media 查询 (${mediaMatches.length} 处)`)
-    mediaMatches.forEach(match => {
-      const mediaQuery = `${match.split('{')[0]}{ ... }`
-      logger.warn(`  - ${mediaQuery}`)
-    })
+  // 检查多函数组合 filter（WebView 支持，Skyline 仅支持单函数 filter）
+  const filterDecls = cleanedCSS.match(/(?:^|[;{])\s*(?:backdrop-)?filter\s*:[^;{}]+/gi) ?? []
+  for (const decl of filterDecls) {
+    const value = decl.replace(/^[;{]\s*/, '').trim()
+    if (/\)\s+[a-z-]+\s*\(/i.test(value)) {
+      logger.warn(`Skyline WXSS 暂不支持多函数组合 filter，建议拆分为单函数或确认仅在 WebView 渲染: ${value}`)
+    }
   }
 
-  const atRuleRegex = preserveKeyframes
-    ? /@(?!import|font-face\b|(?:-webkit-)?keyframes\b)[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi
-    : /@(?!import|font-face\b)[^{]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g
+  const atRuleRegex = /@(?!import\b|font-face\b|media\b|supports\b|(?:-webkit-)?keyframes\b)[^{;]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi
   const atRuleMatches = cleanedCSS.match(atRuleRegex)
   if (atRuleMatches) {
     removedCount += atRuleMatches.length
@@ -133,8 +121,8 @@ export function removeUnsupportedStyleRules(css: string, preserveKeyframes = fal
     })
   }
 
-  // 移除空的规则
-  cleanedCSS = cleanedCSS.replace(/[^{}]+{\s*}/g, '')
+  // 移除清理属性后变空的规则（连续两轮兼顾 @media 内部空规则）
+  cleanedCSS = cleanedCSS.replace(/[^{};]+{\s*}/g, '').replace(/[^{};]+{\s*}/g, '')
 
   return { css: cleanedCSS, removedCount }
 }

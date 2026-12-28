@@ -81,9 +81,9 @@ function hit() { amount.value++ }
       .filter(entry => entry.isFile()).map(entry => relative(output, join(entry.parentPath, entry.name))).sort()
     const original = await files(dist)
     const wxml = await readFile(join(dist, 'pages/index.wxml'), 'utf8')
-    const scope = wxml.match(/\bdata-v-[a-z0-9]+\b/)?.[0]
+    const scope = wxml.match(/\bfmp-scope-[a-z0-9]+\b/)?.[0]
     expect(scope).toBeDefined()
-    expect(await readFile(join(dist, 'pages/index.wxss'), 'utf8')).toContain(`.example[${scope}]`)
+    expect(await readFile(join(dist, 'pages/index.wxss'), 'utf8')).toContain(`.example.${scope}`)
     expect(await files(moved)).toEqual(original)
     for (const name of original) {
       const bytes = await readFile(join(dist, name))
@@ -1801,7 +1801,7 @@ it('preserves separately scoped CSS module animations and their native step sele
   expect(wxss).toContain(`@keyframes ${pulse}`)
   expect(wxss).toContain(`@keyframes ${fade}`)
   expect(wxss).toContain(`@-webkit-keyframes ${namedPulse}`)
-  expect(wxss).not.toMatch(/(?:from|50%|to)\s*\[data-v-/)
+  expect(wxss).not.toMatch(/(?:from|50%|to)\s*(?:\[data-v-|\.fmp-scope-)/)
 })
 
 it('compiles default and named CSS modules in WXSS, templates and useCssModule()', async () => {

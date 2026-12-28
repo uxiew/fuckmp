@@ -13,14 +13,15 @@ import {
 describe('style-parser utils', () => {
   it('转换小程序不支持的选择器和声明', async () => {
     const result = await postcss([createMiniprogramStylePlugin()]).process(
-      '.btn:hover{box-shadow:0 1px 2px #000;position:sticky;filter:blur(1px)}',
+      '.btn:hover{box-shadow:0 1px 2px #000;clip-path:circle(50%);position:sticky;filter:blur(1px)}',
       { from: undefined }
     )
 
     expect(result.css).not.toContain(':hover')
-    expect(result.css).not.toContain('box-shadow')
-    expect(result.css).not.toContain('filter')
-    expect(result.css).toContain('.btn{position:relative}')
+    expect(result.css).not.toContain('clip-path')
+    expect(result.css).toContain('box-shadow:0 1px 2px #000')
+    expect(result.css).toContain('filter:blur(1px)')
+    expect(result.css).toContain('position:relative')
   })
 
   it('转换 deep 选择器时保留 nth-child 等合法括号选择器', async () => {
@@ -33,15 +34,15 @@ describe('style-parser utils', () => {
     expect(result.css).toContain('.list .item:nth-child(2n){color:blue}')
   })
 
-  it('转换 px/vh/vw 为 rpx 单位', async () => {
+  it('转换 px 为 rpx 单位并保留原生 vh/vw', async () => {
     const result = await postcss([createStyleUnitPlugin()]).process(
       '.box{width:10px;min-height:50vh;max-width:80vw}',
       { from: undefined }
     )
 
     expect(result.css).toContain('width:20rpx')
-    expect(result.css).toContain('min-height:667rpx')
-    expect(result.css).toContain('max-width:600rpx')
+    expect(result.css).toContain('min-height:50vh')
+    expect(result.css).toContain('max-width:80vw')
   })
 
   it('替换 CSS 变量并保留 fallback', async () => {

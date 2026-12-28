@@ -214,7 +214,7 @@ describe('workspace UI compiled from its package exports', () => {
     for (const name of ['progress', 'input', 'alert', 'card', 'tabs', 'empty']) {
       const wxss = await read(await nativePath(name) + '.wxss')
       expect(wxss).toMatch(/:host\s*\{\s*display:\s*block;\s*width:\s*100%;\s*\}/)
-      expect(wxss).not.toMatch(/\[data-v-[a-z0-9]+\]:host/)
+      expect(wxss).not.toMatch(/\.fmp-scope-[a-z0-9]+:host|:host\.fmp-scope-[a-z0-9]+|\[data-v-/)
     }
 
     const input = await register('input')

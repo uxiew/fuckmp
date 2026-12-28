@@ -73,14 +73,14 @@ it.each(['real-miniprogram', 'community-pickup'])('%s 项目输出符合原生�
       expect(markup).toContain('url="/pages/pickup-info"')
       expect(markup).toContain('wx:for="{{offers}}"')
       expect(markup).toContain('wx:key="id"')
-      expect(markup).toMatch(/<text wx:if="\{\{reserved > 0\}\}" data-v-[\w-]+>已预订/)
+      expect(markup).toMatch(/<text wx:if="\{\{reserved > 0\}\}" class="fmp-scope-[\w-]+">已预订/)
       expect(markup).toContain('wx:else')
       expect(markup).toMatch(/bind:reserve="_fmpUiEvent\d+"/)
       expect(await read('components/PickupOffer.wxml')).toContain('bind:tap="reserve"')
-      const scope = markup.match(/<view class="pickup-page" (data-v-[\w-]+)/)?.[1]
+      const scope = markup.match(/<view class="pickup-page (fmp-scope-[\w-]+)"/)?.[1]
       expect(scope).toBeTruthy()
       const styles = parseStylesheet(await read('pages/booking.wxss'))
-      expect(styles.first).toMatchObject({ selector: `.pickup-page[${scope}]` })
+      expect(styles.first).toMatchObject({ selector: `.pickup-page.${scope}` })
       expect(files.has('app.wxml')).toBe(false)
       expect(await read('app.js')).toContain("console.log('社区自提小程序已启动')")
       const appStyles = parseStylesheet(await read('app.wxss'))

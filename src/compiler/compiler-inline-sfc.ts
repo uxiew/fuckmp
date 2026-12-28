@@ -70,7 +70,7 @@ export async function analyzeInlineSfc(
     if (unsupported) return report(style.loc.start.line + style.content.slice(0, unsupported.index).split('\n').length - 1, unsupported[0])
   }
   if (source) {
-    const marker = `[data-v-${generateStyleScopeId(sourcePath)}]`
+    const marker = `.fmp-scope-${generateStyleScopeId(sourcePath)}`
     for (const style of await transformVueStyleBlocks(input.styles, context, dependencies, options)) {
       const css = postcss.parse(style.wxss)
       let supported = true

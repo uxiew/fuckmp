@@ -47,10 +47,11 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view class="fmp-ui-badge" data-v-SCOPE><slot></slot><view wx:if="{{visible}}" class="{{'fmp-ui-badge__sup' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-badge__sup--' + type)], [2, [['fmp-ui-badge__sup--dot', dot]]]]], true))}}" data-v-SCOPE><text wx:if="{{!dot}}" class="fmp-ui-badge__text" data-v-SCOPE>{{display}}</text></view></view>
+<view class="fmp-ui-badge fmp-scope-SCOPE"><slot></slot><view wx:if="{{visible}}" class="{{'fmp-ui-badge__sup' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-badge__sup--' + type)], [2, [['fmp-ui-badge__sup--dot', dot]]]]], true))}} fmp-scope-SCOPE"><text wx:if="{{!dot}}" class="fmp-ui-badge__text fmp-scope-SCOPE">{{display}}</text></view></view>
 
 --- WXSS ---
-.fmp-ui-badge[data-v-SCOPE] { position: relative; display: inline-flex; }.fmp-ui-badge__sup[data-v-SCOPE] {
+.fmp-ui-badge.fmp-scope-SCOPE { position: relative; display: inline-flex; }
+.fmp-ui-badge__sup.fmp-scope-SCOPE {
   position: absolute;
   top: 0;
   right: 0;
@@ -61,7 +62,13 @@ module.exports = { classes: classes };
   border-radius: 9px;
   background: var(--fmp-ui-error-color, #d03050);
   box-sizing: border-box;
-}.fmp-ui-badge__sup--dot[data-v-SCOPE] { min-width: 8px; width: 8px; height: 8px; padding: 0; border-radius: 50%; }.fmp-ui-badge__sup--success[data-v-SCOPE] { background: var(--fmp-ui-success-color, #18a058); }.fmp-ui-badge__sup--info[data-v-SCOPE] { background: var(--fmp-ui-info-color, #2080f0); }.fmp-ui-badge__sup--warning[data-v-SCOPE] { background: var(--fmp-ui-warning-color, #f0a020); }.fmp-ui-badge__sup--default[data-v-SCOPE] { background: rgb(118, 124, 130); }.fmp-ui-badge__text[data-v-SCOPE] { color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+}
+.fmp-ui-badge__sup--dot.fmp-scope-SCOPE { min-width: 8px; width: 8px; height: 8px; padding: 0; border-radius: 50%; }
+.fmp-ui-badge__sup--success.fmp-scope-SCOPE { background: var(--fmp-ui-success-color, #18a058); }
+.fmp-ui-badge__sup--info.fmp-scope-SCOPE { background: var(--fmp-ui-info-color, #2080f0); }
+.fmp-ui-badge__sup--warning.fmp-scope-SCOPE { background: var(--fmp-ui-warning-color, #f0a020); }
+.fmp-ui-badge__sup--default.fmp-scope-SCOPE { background: rgb(118, 124, 130); }
+.fmp-ui-badge__text.fmp-scope-SCOPE { color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
 
 --- JSON ---
 {

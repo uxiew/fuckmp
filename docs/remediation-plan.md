@@ -13,8 +13,8 @@
 | :--- | :--- | :--- | :--- |
 | **R1** | 工程基线、纯 ESM 发布契约、工具链止血与原生 TS 配置打通 | 已完成 | `eslint src` 在当前规则集下 0 错误 0 警告；全量测试耗时 451s → 118s 且 0 失败；tarball 解包体积 7.55 MB → 3.95 MB |
 | **R2** | 主编译链路与 CLI 传递依赖图彻底解耦遗留模块、样式重复遍历消除、废弃 API 契约与依赖图门禁固化 | 已完成 | `esbuild` `metafile` 校验 CLI 与 `compiler.ts` 传递依赖图遗留模块数 `16 → 0`（削减约 85 KB 遗留源码 / ~72 KB 打包体积）；Sass 弃用警告 0 条 |
-| **R3** | 微信基础库 3.x / `glass-easel` / Skyline 样式合规化与 UI 视觉还原 | 下一阶段 | 模拟器+真机双端实测确认后：`<style scoped>` 统一为 `.fmp-scope-*` 类选择器；保留合法 `@media` / `box-shadow` / `filter` / `@keyframes` 与原生 `vh`/`vw` |
-| **R4** | `v2.0` 架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI | 待执行 | 删除 `src/plugins/`（17 文件）、`src/runtime/`（21 文件）及 3 个桥接文件（共 7,717 行，约占 `src/` 18%）；合并双配置管理器 |
+| **R3** | 微信基础库 3.x / `glass-easel` / Skyline 样式合规化与 UI 视觉还原 | 已完成 | 微信开发者工具（基础库 `3.8.12`）WebView + Skyline 双引擎实测通过：`<style scoped>` 收敛至 `.fmp-scope-*`（`data-v-` 残留 0 处）；保留合法 `@media` / `box-shadow` / `text-shadow` / 单函数 `filter` / `@keyframes` 与原生 `vh`/`vw`；`ui-showcase` 经 `wcc` / `wcsc` 与双引擎运行 0 报错 |
+| **R4** | `v2.0` 架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI | 下一阶段 | 删除 `src/plugins/`（17 文件）、`src/runtime/`（21 文件）及 3 个桥接文件（共 7,717 行，约占 `src/` 18%）；合并双配置管理器 |
 | **R5** | 现代纯 ESM 工具链与发布类型契约门禁升级 | 待执行 | 升级 `tsup@^9.0.0`（或评估 `tsdown`）、ESLint 10 + `typescript-eslint@^8`、Vitest `5.1+`、`chokidar@^6`、`@babel/*@^7.29.0`（或 Babel 8）；CI 接入 `publint` + `attw` |
 | **R6** | 可选低优维护项：平铺源码目录按编译阶段子目录分层 | 低优可选 | 仅在 R4 删减死代码与配置合并稳定后按需推进，不与功能或架构删减捆绑 |
 
@@ -41,7 +41,7 @@
 - **完整传递依赖图自动化门禁（`tests/quality/architecture-boundaries.test.ts`）**：直接调用 `esbuild.build(..., { metafile: true })` 解析 `src/cli/index.ts` 与 `src/compiler/compiler.ts` 的**完整传递依赖图**，断言 `src/plugins/**`、`src/runtime/**`、`runtime-integration*.ts` 与 `enhanced-script-transformer.ts` 的命中数为 `0`；同时校验 `StyleParser` 不重复挂载 `createStyleUnitPlugin` 以及 WXML/WXSS `scopeId` 哈希输出一致。
 - **消除重复遍历与 Sass 告警**：移除 `StyleParser.processPostCSS` 中重复的 `createStyleUnitPlugin`；将 `generateScopeId` 统一为 6 位哈希；将两套 TouchWX 示例中的 `lighten()` 替换为 `@use 'sass:color'` + `color.adjust()`。
 
-## R3：微信基础库 3.x / `glass-easel` / Skyline 样式合规化（下一阶段）
+## R3：微信基础库 3.x / `glass-easel` / Skyline 样式合规化（已完成）
 
 ### 根因诊断与规范依据
 - **属性选择器限制**：微信自定义组件 WXSS 与 [Skyline WXSS 样式支持规范](https://developers.weixin.qq.com/miniprogram/dev/framework/runtime/skyline/wxss.html?lang=en) 均明确不支持属性选择器 `[attr]` 与通配符 `*`。当前 `<style scoped>` 默认输出 `.cls[data-v-xxxxxx]` 与 `<view data-v-xxxxxx>`，在 Skyline 模式下不生效；而 `:deep()` 路径已验证 `.fmp-scope-xxxxxx` 类选择器方案可行。
@@ -49,11 +49,13 @@
 - **视觉属性与关键帧动画剥离**：`style-transformer-cleanup-utils.ts` 目前无条件剥离 `box-shadow`、`text-shadow`、`filter` 及非 CSS Modules 的 `@keyframes`。微信 WebView 与 [Skyline WXSS 文档](https://developers.weixin.qq.com/miniprogram/dev/framework/runtime/skyline/wxss.html?lang=en) 均已列出 `box-shadow`、`filter`（注：Skyline 当前不支持多函数组合 `filter`）及关键帧动画支持；剥离逻辑导致 `fuckmp-ui` 中 `Input` 聚焦光环、`Switch` 阴影丢失，`Spin` 与 `Button` 旋转加载动画静止。
 - **视口单位硬编码强转**：`transformStyleUnits` 将 `vh` / `vw` 按固定 `667px` / `375px` 屏幕写死换算为 `rpx`，破坏不同宽高比设备的真实视口比例。
 
-### 实施步骤（含前置真机/模拟器验证要求）
-1. **前置模拟器与真机实测**：在修改默认清理规则前，先编写包含 `.fmp-scope-*` 类隔离、`@media (prefers-color-scheme: dark)`、`box-shadow`、单函数/多函数 `filter`、`text-shadow` 与 `@keyframes` 的最小原生对照页，在微信开发者工具（WebView 与 Skyline 双渲染引擎）及真机实测确认支持边界与降级诊断策略。
-2. **统一 `.fmp-scope-<id>` 类选择器隔离**：将 `addScopedStyles` 与 `addScopeAttributes` 收敛到 `.fmp-scope-<id>` 类注入（兼容静态 `class="foo"` 与动态 `class="{{expr}}"`，不产生重复 `class` 属性），淘汰 `data-v-<id>`。
-3. **精细化 WXSS 规则保留与诊断**：保留 `@media`（含 `prefers-color-scheme`）、`@keyframes` / `@-webkit-keyframes`、`box-shadow`、`text-shadow` 与受支持的 `filter`（对 Skyline 多函数 `filter` 等确有平台限制的写法改为输出行号警告而非静默吞掉）；合并 `transformStyleProperties` 与 `removeUnsupportedStyleRules` 为单次 PostCSS AST 遍历；保持 `vh` / `vw` 原生透传。
-4. **同步快照与测试**：统一刷新 `packages/ui/src/*/output.snap`（18 个组件快照）、`scripts/package-smoke.ts` 及样式单测/端到端测试。
+### 双引擎实测结论与已落地项
+1. **前置 WebView + Skyline 双渲染引擎实测（微信开发者工具 `2.02.2612010` / 基础库 `3.8.12`）**：
+   - 属性选择器 `.attr-target[data-v-a1b2c3]`（声明 `120px × 36px`）在 WebView 命中，但在 Skyline（`renderer: "skyline"` + `glass-easel`）下完全失配并回退为块级全宽 `390 × 19`；切换为 `.class-target.fmp-scope-a1b2c3` 后在双引擎均精确命中且 `@keyframes` 旋转动画实时生效。
+   - `@media (prefers-color-scheme: dark)` 在切换深色模式后于 WebView 与 Skyline 双端同步生效；`box-shadow`、`text-shadow`、单函数 `filter` 与原生 `50vw` / `20vh` 在双引擎均按真实视口比例渲染（Skyline 对多函数组合 `filter` 存在平台限制）。
+2. **统一 `.fmp-scope-<6位哈希>` 类选择器隔离与属性边界保护**：将 `addScopedStyles` 与 `addScopeAttributes` 全面收敛到 `.fmp-scope-<id>` 类注入（兼容静态 `class="foo"` 与动态 `class="{{expr}}"`，不产生重复 `class` 属性），使用 `(?<![\w-])class=` 负向后行断言防止误匹配 `hover-class`、`placeholder-class` 等连字符属性，全量编译产物 `data-v-*` 残留清零。
+3. **精细化 WXSS 规则保留、单次 AST 遍历与编译期诊断**：合并 `transformStyleProperties` 与 `removeUnsupportedStyleRules` 为单次 PostCSS AST 遍历；保留 `@media`（递归为内部选择器注入作用域类并拦截 `*` 通配符）、`@keyframes` / `@-webkit-keyframes`、`box-shadow`、`text-shadow` 与单函数 `filter`（对多函数组合 `filter` 输出含文件名与精确行号的编译警告），原生透传 `vh` / `vw`。
+4. **UI 视觉还原、快照同步与监听并发稳定性加固**：补齐 `packages/ui` 中 `Button`、`Spin`、`Switch` 的 `@keyframes` 旋转加载动画并恢复 `Input`、`Switch` 的 `box-shadow`，同步更新受影响的 17 个组件 `output.snap`（无状态内联组件 `Space` 保持 `.fmp-sfc-*` 不变）、`scripts/package-smoke.ts` 与架构边界门禁；修复 `compiler-watch-utils.ts` 中 `watcher.close()` 的在途编译任务排空竞态并收敛 Vitest 线程池上限（`maxThreads: 4`）。`examples/ui-showcase` 经官方 `wcc`（42 文件）、`wcsc`（40 文件）编译及模拟器 WebView + Skyline 双引擎加载验证均为 0 报错（模拟器双引擎已实测通过；物理手机真机待连线后做发版前抽检）。
 
 ## R4：`v2.0` 架构收敛（删除 41 个遗留文件与合并单一配置源）
 

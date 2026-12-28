@@ -61,26 +61,33 @@ export function removeCtxPrefixes(wxml: string): string {
 }
 
 /**
- * 为 WXML 标签添加 scoped 样式属性。
+ * 为 WXML 标签注入 .fmp-scope-* 作用域类名（兼容静态与动态 class，且不重复生成 class 属性）。
  */
-export function addScopeAttributes(wxml: string, scopeId: string, deep = false): string {
-  // slot 和 block 是微信小程序的模板控制标签，不应添加 scoped 属性
+export function addScopeAttributes(wxml: string, scopeId: string, _deep = true): string {
+  // slot 和 block 是微信小程序的模板控制标签，不应添加 scoped 类名
   const excludedTags = new Set(['slot', 'block', 'template', 'wxs', 'import', 'include'])
+  const scopeClass = `fmp-scope-${scopeId}`
 
   return wxml.replace(/<!--[\s\S]*?-->|<wxs\b(?:[^"'<>]|"[^"]*"|'[^']*')*?(?<!\/)>[\s\S]*?<\/wxs\s*>|{{(?:[^'"}]|"[^"]*"|'[^']*'|}(?!}))*}}|<(\w[\w-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\s*(\/?)>/g, (match, tag, attrs, selfClosing) => {
     if (!tag || excludedTags.has(tag)) return match
     const tokens = attrs.match(/"[^"]*"|'[^']*'|[^\s"'=]+|=/g) ?? []
-    if (deep) {
-      const scopeClass = `fmp-scope-${scopeId}`
-      const classIndex = tokens.findIndex((token: string, index: number) => token === 'class' && tokens[index + 1] === '=')
-      if (classIndex < 0) attrs += ` class="${scopeClass}"`
-      else attrs = attrs.replace(/"[^"]*"|'[^']*'|\bclass=("[^"]*"|'[^']*')/g, (part: string, value?: string) =>
-        value === undefined ? part : `class=${value.slice(0, -1)} ${scopeClass}${value.slice(-1)}`)
+    if (tokens.some((token: string, index: number) => (token === 'data-fmp-inline' || token.startsWith('data-v-')) && tokens[index - 1] !== '=')) {
+      const cleanedAttrs = attrs.replace(/\s+data-fmp-inline(?:=(?:"[^"]*"|'[^']*'))?/g, '')
+      return `<${tag}${cleanedAttrs}${selfClosing ? ' /' : ''}>`
     }
-    if (tokens.some((token: string, index: number) => token.startsWith('data-v-') && tokens[index - 1] !== '=')) {
-      return match
+    const classIndex = tokens.findIndex((token: string, index: number) => token === 'class' && tokens[index + 1] === '=')
+    if (classIndex < 0) {
+      attrs += ` class="${scopeClass}"`
+    } else {
+      attrs = attrs.replace(/"[^"]*"|'[^']*'|(?<![\w-])class=("[^"]*"|'[^']*')/g, (part: string, value?: string) => {
+        if (value === undefined) return part
+        const quote = value[0]!
+        const inner = value.slice(1, -1).trim()
+        if (new RegExp(`(?:^|\\s)${scopeClass}(?:\\s|$)`).test(inner)) return part
+        return inner ? `class=${quote}${inner} ${scopeClass}${quote}` : `class=${quote}${scopeClass}${quote}`
+      })
     }
-    return `<${tag}${attrs} data-v-${scopeId}${selfClosing ? ' /' : ''}>`
+    return `<${tag}${attrs}${selfClosing ? ' /' : ''}>`
   })
 }
 

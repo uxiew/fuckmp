@@ -47,17 +47,18 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view bind:tap="onTap" class="{{'fmp-ui-checkbox' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-checkbox--' + size)], [2, [['fmp-ui-checkbox--checked', isChecked], ['fmp-ui-checkbox--indeterminate', indeterminate && !isChecked], ['fmp-ui-checkbox--disabled', isDisabled]]]]], true))}}" data-v-SCOPE><view class="fmp-ui-checkbox__indicator" data-v-SCOPE><view wx:if="{{isChecked}}" class="fmp-ui-checkbox__mark" data-v-SCOPE></view><view wx:elif="{{indeterminate}}" class="fmp-ui-checkbox__dash" data-v-SCOPE></view></view><text wx:if="{{label}}" class="fmp-ui-checkbox__label" data-v-SCOPE>{{label}}</text><slot wx:else></slot></view>
+<view bind:tap="onTap" class="{{'fmp-ui-checkbox' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-checkbox--' + size)], [2, [['fmp-ui-checkbox--checked', isChecked], ['fmp-ui-checkbox--indeterminate', indeterminate && !isChecked], ['fmp-ui-checkbox--disabled', isDisabled]]]]], true))}} fmp-scope-SCOPE"><view class="fmp-ui-checkbox__indicator fmp-scope-SCOPE"><view wx:if="{{isChecked}}" class="fmp-ui-checkbox__mark fmp-scope-SCOPE"></view><view wx:elif="{{indeterminate}}" class="fmp-ui-checkbox__dash fmp-scope-SCOPE"></view></view><text wx:if="{{label}}" class="fmp-ui-checkbox__label fmp-scope-SCOPE">{{label}}</text><slot wx:else></slot></view>
 
 --- WXSS ---
-.fmp-ui-checkbox[data-v-SCOPE] {
+.fmp-ui-checkbox.fmp-scope-SCOPE {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 4px 0;
   color: var(--fmp-ui-text-color, rgb(51, 54, 57));
   font-size: 14px;
-}.fmp-ui-checkbox__indicator[data-v-SCOPE] {
+}
+.fmp-ui-checkbox__indicator.fmp-scope-SCOPE {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -68,10 +69,14 @@ module.exports = { classes: classes };
   border: 1px solid var(--fmp-ui-border-color, rgb(224, 224, 230));
   border-radius: 2px;
   background: var(--fmp-ui-surface, #fff);
-}.fmp-ui-checkbox--small .fmp-ui-checkbox__indicator[data-v-SCOPE] { width: 14px; height: 14px; }.fmp-ui-checkbox--large .fmp-ui-checkbox__indicator[data-v-SCOPE] { width: 18px; height: 18px; }.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE], .fmp-ui-checkbox--indeterminate .fmp-ui-checkbox__indicator[data-v-SCOPE] {
+}
+.fmp-ui-checkbox--small .fmp-ui-checkbox__indicator.fmp-scope-SCOPE { width: 14px; height: 14px; }
+.fmp-ui-checkbox--large .fmp-ui-checkbox__indicator.fmp-scope-SCOPE { width: 18px; height: 18px; }
+.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator.fmp-scope-SCOPE, .fmp-ui-checkbox--indeterminate .fmp-ui-checkbox__indicator.fmp-scope-SCOPE {
   border-color: var(--fmp-ui-primary-color, #18a058);
   background: var(--fmp-ui-primary-color, #18a058);
-}.fmp-ui-checkbox__mark[data-v-SCOPE] {
+}
+.fmp-ui-checkbox__mark.fmp-scope-SCOPE {
   box-sizing: border-box;
   width: 5px;
   height: 9px;
@@ -79,20 +84,26 @@ module.exports = { classes: classes };
   border: solid var(--fmp-ui-on-primary, #fff);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
-}.fmp-ui-checkbox__dash[data-v-SCOPE] {
+}
+.fmp-ui-checkbox__dash.fmp-scope-SCOPE {
   width: 8px;
   height: 2px;
   background: var(--fmp-ui-on-primary, #fff);
-}.fmp-ui-checkbox--disabled[data-v-SCOPE] { opacity: 0.5; }.fmp-ui-checkbox--disabled .fmp-ui-checkbox__indicator[data-v-SCOPE] {
+}
+.fmp-ui-checkbox--disabled.fmp-scope-SCOPE { opacity: 0.5; }
+.fmp-ui-checkbox--disabled .fmp-ui-checkbox__indicator.fmp-scope-SCOPE {
   border-color: var(--fmp-ui-checkbox-disabled-border, rgb(224, 224, 230));
   background: var(--fmp-ui-checkbox-disabled-background, rgb(250, 250, 252));
-}.fmp-ui-checkbox--disabled.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator[data-v-SCOPE], .fmp-ui-checkbox--disabled.fmp-ui-checkbox--indeterminate .fmp-ui-checkbox__indicator[data-v-SCOPE] {
+}
+.fmp-ui-checkbox--disabled.fmp-ui-checkbox--checked .fmp-ui-checkbox__indicator.fmp-scope-SCOPE, .fmp-ui-checkbox--disabled.fmp-ui-checkbox--indeterminate .fmp-ui-checkbox__indicator.fmp-scope-SCOPE {
   background: var(--fmp-ui-checkbox-disabled-background, rgb(250, 250, 252));
   border-color: var(--fmp-ui-checkbox-disabled-border, rgb(224, 224, 230));
-}/* 禁用勾选如果还用白勾，浅灰底上几乎看不见。Naive 禁用勾是 textColorDisabled。 */
-.fmp-ui-checkbox--disabled .fmp-ui-checkbox__mark[data-v-SCOPE] {
+}
+/* 禁用勾选如果还用白勾，浅灰底上几乎看不见。Naive 禁用勾是 textColorDisabled。 */
+.fmp-ui-checkbox--disabled .fmp-ui-checkbox__mark.fmp-scope-SCOPE {
   border-color: rgb(194, 194, 194);
-}.fmp-ui-checkbox--disabled .fmp-ui-checkbox__dash[data-v-SCOPE] {
+}
+.fmp-ui-checkbox--disabled .fmp-ui-checkbox__dash.fmp-scope-SCOPE {
   background: rgb(194, 194, 194);
 }
 

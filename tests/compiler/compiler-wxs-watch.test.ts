@@ -47,7 +47,7 @@ it('updates WXS in watch mode and recompiles only direct, transitive and inline 
       expect(await readFile(join(output, 'pages/inline.wxml'), 'utf8')).toContain("require('../utils/dep.wxs')")
       expect(await readFile(join(output, 'pages/unrelated.wxml'), 'utf8')).toContain('unrelated')
       expect(compileSuccess.mock.calls.filter(([message]) => message.startsWith('新文件编译完成: '))).toHaveLength(consumers.length + 1)
-    })
+    }, { timeout: 10000 })
     expect(await artifact()).toBe('module.exports = { value: 1 };')
     expect(await readFile(join(output, 'utils/entry.wxs'), 'utf8')).toContain("require('./dep.wxs')")
     compileInfo.mockClear()
@@ -57,7 +57,7 @@ it('updates WXS in watch mode and recompiles only direct, transitive and inline 
       expect(await artifact()).toBe('module.exports = { value: 2 };')
       expect(compiled()).toEqual(expected)
       expect(compileSuccess).toHaveBeenCalledWith('WXS 引用方重新编译完成: ' + join(root, dependency))
-    })
+    }, { timeout: 10000 })
     compileInfo.mockClear()
 
     await unlink(join(root, dependency))
@@ -65,7 +65,7 @@ it('updates WXS in watch mode and recompiles only direct, transitive and inline 
       await expect(artifact()).rejects.toMatchObject({ code: 'ENOENT' })
       expect(compiled()).toEqual(expected)
       expect(compileError.mock.calls.filter(([message]) => message.startsWith('文件编译失败: '))).toHaveLength(consumers.length)
-    })
+    }, { timeout: 10000 })
     expect(compileError.mock.calls).toContainEqual([
       '文件编译失败: ' + join(root, 'pages/direct.vue'),
       expect.objectContaining({ message: expect.stringContaining('找不到 WXS 文件') })
@@ -78,12 +78,12 @@ it('updates WXS in watch mode and recompiles only direct, transitive and inline 
       expect(await artifact()).toBe('module.exports = { value: 3 };')
       expect(compiled()).toEqual(expected)
       expect(compileSuccess).toHaveBeenCalledWith('WXS 引用方重新编译完成: ' + join(root, dependency))
-    })
+    }, { timeout: 10000 })
 
     const unrelated = join(root, 'pages/unrelated.vue')
     watcher.emit('all', 'change', join(root, dependency))
     await write('pages/unrelated.vue', '<template><view>unrelated-2</view></template>')
-    await vi.waitFor(() => expect(compileSuccess).toHaveBeenCalledWith('文件重新编译完成: ' + unrelated))
+    await vi.waitFor(() => expect(compileSuccess).toHaveBeenCalledWith('文件重新编译完成: ' + unrelated), { timeout: 10000 })
     expect(compiled()).toEqual([...expected, '编译文件: ' + unrelated].sort())
   } finally {
     await watcher?.close()

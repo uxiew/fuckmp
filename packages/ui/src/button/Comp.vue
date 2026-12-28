@@ -138,5 +138,10 @@ function handleClick(event: unknown) {
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
+  animation: fmp-ui-button-spin 0.8s linear infinite;
+}
+@keyframes fmp-ui-button-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 </style>

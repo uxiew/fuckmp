@@ -10,7 +10,7 @@ import { convertCssLengthUnits } from '@/utils/css-length-units.js'
  */
 export function transformStyleUnits(css: string, pxToRpx = true): string {
   const root = postcss.parse(css)
-  const units = { ...(pxToRpx && { px: 2 }), em: 32, rem: 32, vh: 667 / 50, vw: 375 / 50 }
+  const units = { ...(pxToRpx && { px: 2 }), em: 32, rem: 32 }
   root.walkDecls(decl => {
     decl.value = convertCssLengthUnits(decl.value, units)
   })
@@ -21,47 +21,40 @@ export function transformStyleUnits(css: string, pxToRpx = true): string {
 }
 
 /**
- * 为 CSS 选择器添加 scoped 属性。
+ * 为 CSS 选择器添加 .fmp-scope-* 类作用域（兼容微信自定义组件与 Skyline，跳过 @keyframes 帧选择器并支持 @media 嵌套规则）。
  */
-export function addScopedStyles(css: string, scopeId: string, preserveKeyframes = false): string {
-  const scopeSelector = (selector: string) => selector.split(',')
-    .map(sel => addScopeToSelector(sel.trim(), scopeId)).join(', ')
-  if (preserveKeyframes) {
-    const root = postcss.parse(css)
-    root.walkRules(rule => {
-      const parent = rule.parent
-      if (parent?.type === 'atrule' && 'name' in parent && /^(?:-webkit-)?keyframes$/i.test(String(parent.name))) return
-      rule.selector = scopeSelector(rule.selector)
-    })
-    return root.toString()
-  }
-  return css.replace(/([^{}]+){/g, (match, selector) => {
-    if (/@font-face\s*$/i.test(selector)) return match
-    return `${scopeSelector(selector)} {`
+export function addScopedStyles(css: string, scopeId: string, _preserveKeyframes = true): string {
+  const root = postcss.parse(css)
+  root.walkRules(rule => {
+    const parent = rule.parent
+    if (parent?.type === 'atrule' && 'name' in parent && /^(?:-webkit-)?keyframes$/i.test(String(parent.name))) return
+    rule.selector = rule.selectors.map(sel => addScopeToSelector(sel.trim(), scopeId)).join(', ')
   })
+  return root.toString()
 }
 
 /**
  * 将 scoped 标记追加到选择器末端，同时保留 `:nth-child(...)` 这类函数伪类的括号。
  */
-function addScopeToSelector(selector: string, scopeId: string, deepAnchor = false): string {
-  // 注释会跟在选择器前面。:host 是组件宿主，不能改成 [data-v]:host，否则满宽规则不会生效。
+function addScopeToSelector(selector: string, scopeId: string): string {
+  // 注释会跟在选择器前面。:host 是组件宿主，不能附加组件内部作用域类，否则满宽规则不会生效。
   const bare = selector.replace(/\/\*[\s\S]*?\*\//g, '').trim()
   if (bare === ':host' || bare === 'page' || /^:host(?:[.:#[(]|$)/.test(bare)) return selector
+  const scopeClass = `.fmp-scope-${scopeId}`
+  if (bare === '*') return selector.replace('*', scopeClass)
   const deep = selector.match(/^(.*?):deep\(([^()]*)\)(.*)$/)
   if (deep) {
     const [, ancestor, target, suffix] = deep
     const prefix = ancestor?.trim()
-    return `${prefix ? addScopeToSelector(prefix, scopeId, true) : `.fmp-scope-${scopeId}`} ${target?.trim()}${suffix}`
+    return `${prefix ? addScopeToSelector(prefix, scopeId) : scopeClass} ${target?.trim()}${suffix}`
   }
   const pseudoIndex = findTrailingPseudoSelectorIndex(selector)
-  const scopeAttr = deepAnchor ? `.fmp-scope-${scopeId}` : `[data-v-${scopeId}]`
 
   if (pseudoIndex === -1) {
-    return `${selector}${scopeAttr}`
+    return `${selector}${scopeClass}`
   }
 
-  return `${selector.slice(0, pseudoIndex)}${scopeAttr}${selector.slice(pseudoIndex)}`
+  return `${selector.slice(0, pseudoIndex)}${scopeClass}${selector.slice(pseudoIndex)}`
 }
 
 function findTrailingPseudoSelectorIndex(selector: string): number {

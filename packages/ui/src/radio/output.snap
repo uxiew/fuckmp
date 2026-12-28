@@ -47,17 +47,18 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view bind:tap="onTap" class="{{'fmp-ui-radio' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-radio--' + size)], [2, [['fmp-ui-radio--checked', isChecked], ['fmp-ui-radio--disabled', isDisabled]]]]], true))}}" data-v-SCOPE><view class="fmp-ui-radio__indicator" data-v-SCOPE><view wx:if="{{isChecked}}" class="fmp-ui-radio__dot" data-v-SCOPE></view></view><text wx:if="{{label}}" class="fmp-ui-radio__label" data-v-SCOPE>{{label}}</text><slot wx:else></slot></view>
+<view bind:tap="onTap" class="{{'fmp-ui-radio' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-radio--' + size)], [2, [['fmp-ui-radio--checked', isChecked], ['fmp-ui-radio--disabled', isDisabled]]]]], true))}} fmp-scope-SCOPE"><view class="fmp-ui-radio__indicator fmp-scope-SCOPE"><view wx:if="{{isChecked}}" class="fmp-ui-radio__dot fmp-scope-SCOPE"></view></view><text wx:if="{{label}}" class="fmp-ui-radio__label fmp-scope-SCOPE">{{label}}</text><slot wx:else></slot></view>
 
 --- WXSS ---
-.fmp-ui-radio[data-v-SCOPE] {
+.fmp-ui-radio.fmp-scope-SCOPE {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 4px 0;
   color: var(--fmp-ui-text-color, rgb(51, 54, 57));
   font-size: 14px;
-}.fmp-ui-radio__indicator[data-v-SCOPE] {
+}
+.fmp-ui-radio__indicator.fmp-scope-SCOPE {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -68,12 +69,17 @@ module.exports = { classes: classes };
   border: 1px solid var(--fmp-ui-border-color, rgb(224, 224, 230));
   border-radius: 50%;
   background: #fff;
-}.fmp-ui-radio--small .fmp-ui-radio__indicator[data-v-SCOPE] { width: 14px; height: 14px; }.fmp-ui-radio--large .fmp-ui-radio__indicator[data-v-SCOPE] { width: 18px; height: 18px; }.fmp-ui-radio--checked .fmp-ui-radio__indicator[data-v-SCOPE] { border-color: var(--fmp-ui-primary-color, #18a058); }.fmp-ui-radio__dot[data-v-SCOPE] {
+}
+.fmp-ui-radio--small .fmp-ui-radio__indicator.fmp-scope-SCOPE { width: 14px; height: 14px; }
+.fmp-ui-radio--large .fmp-ui-radio__indicator.fmp-scope-SCOPE { width: 18px; height: 18px; }
+.fmp-ui-radio--checked .fmp-ui-radio__indicator.fmp-scope-SCOPE { border-color: var(--fmp-ui-primary-color, #18a058); }
+.fmp-ui-radio__dot.fmp-scope-SCOPE {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--fmp-ui-primary-color, #18a058);
-}.fmp-ui-radio--disabled[data-v-SCOPE] { opacity: 0.5; }
+}
+.fmp-ui-radio--disabled.fmp-scope-SCOPE { opacity: 0.5; }
 
 --- JSON ---
 {

@@ -47,23 +47,31 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view class="{{'fmp-ui-empty' + ' ' + (fmpBindings.classes([0, ('fmp-ui-empty--' + size)], true))}}" data-v-SCOPE><view wx:if="{{showIcon}}" class="fmp-ui-empty__icon" data-v-SCOPE><block><block wx:if="{{fmpSlotPresence.s_69636f6e}}"><slot name="icon"></slot></block><block wx:else><view class="fmp-ui-empty__glyph" data-v-SCOPE></view></block></block></view><view wx:if="{{showDescription}}" class="fmp-ui-empty__description" data-v-SCOPE><block><block wx:if="{{fmpSlotPresence.s_64656661756c74}}"><slot></slot></block><block wx:else>{{description}}</block></block></view><view class="fmp-ui-empty__extra" data-v-SCOPE><slot name="extra"></slot></view></view>
+<view class="{{'fmp-ui-empty' + ' ' + (fmpBindings.classes([0, ('fmp-ui-empty--' + size)], true))}} fmp-scope-SCOPE"><view wx:if="{{showIcon}}" class="fmp-ui-empty__icon fmp-scope-SCOPE"><block><block wx:if="{{fmpSlotPresence.s_69636f6e}}"><slot name="icon"></slot></block><block wx:else><view class="fmp-ui-empty__glyph fmp-scope-SCOPE"></view></block></block></view><view wx:if="{{showDescription}}" class="fmp-ui-empty__description fmp-scope-SCOPE"><block><block wx:if="{{fmpSlotPresence.s_64656661756c74}}"><slot></slot></block><block wx:else>{{description}}</block></block></view><view class="fmp-ui-empty__extra fmp-scope-SCOPE"><slot name="extra"></slot></view></view>
 
 --- WXSS ---
-:host { display: block; width: 100%; }.fmp-ui-empty[data-v-SCOPE] {
+:host { display: block; width: 100%; }
+.fmp-ui-empty.fmp-scope-SCOPE {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
   padding: 24px 0;
   color: rgb(118, 124, 130);
-}.fmp-ui-empty__glyph[data-v-SCOPE] {
+}
+.fmp-ui-empty__glyph.fmp-scope-SCOPE {
   width: 48px;
   height: 36px;
   border: 2px solid rgb(194, 194, 194);
   border-radius: 3px;
   background: rgb(250, 250, 252);
-}.fmp-ui-empty--tiny .fmp-ui-empty__glyph[data-v-SCOPE] { width: 28px; height: 22px; }.fmp-ui-empty--small .fmp-ui-empty__glyph[data-v-SCOPE] { width: 36px; height: 28px; }.fmp-ui-empty--large .fmp-ui-empty__glyph[data-v-SCOPE] { width: 60px; height: 44px; }.fmp-ui-empty--huge .fmp-ui-empty__glyph[data-v-SCOPE] { width: 72px; height: 52px; }.fmp-ui-empty__description[data-v-SCOPE] { margin-top: 8px; font-size: 14px; }.fmp-ui-empty__extra[data-v-SCOPE] { margin-top: 12px; }
+}
+.fmp-ui-empty--tiny .fmp-ui-empty__glyph.fmp-scope-SCOPE { width: 28px; height: 22px; }
+.fmp-ui-empty--small .fmp-ui-empty__glyph.fmp-scope-SCOPE { width: 36px; height: 28px; }
+.fmp-ui-empty--large .fmp-ui-empty__glyph.fmp-scope-SCOPE { width: 60px; height: 44px; }
+.fmp-ui-empty--huge .fmp-ui-empty__glyph.fmp-scope-SCOPE { width: 72px; height: 52px; }
+.fmp-ui-empty__description.fmp-scope-SCOPE { margin-top: 8px; font-size: 14px; }
+.fmp-ui-empty__extra.fmp-scope-SCOPE { margin-top: 12px; }
 
 --- JSON ---
 {

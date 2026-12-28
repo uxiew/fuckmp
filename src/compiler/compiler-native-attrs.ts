@@ -15,6 +15,7 @@ interface Site {
   close: string
   attrs: Map<string, string | null>
   refClass?: string
+  scopeClass?: string
 }
 
 interface Unit {
@@ -68,7 +69,7 @@ export function refreshNativeAttrs(
       for (const site of unit.sites) {
         const target = unit.children.get(site.tag)
         if (!target) continue
-        const attrs = [...site.attrs.keys()].filter(name => name !== 'class' || site.attrs.get(name) !== site.refClass)
+        const attrs = [...site.attrs.keys()].filter(name => name !== 'class' || authoredClass(site) !== undefined)
         if (unit.root === site && inherits(unit)) {
           attrs.push(...unit.attrs, ...Array.from(unit.events, event => 'bind:' + event))
         }
@@ -167,9 +168,9 @@ function renderUnit(unit: Unit, boxedAttrs: ReadonlySet<string>, report: (unit: 
     const isRoot = site === root && inherits(unit)
     if (!target && !isRoot) return []
     const attrs = new Map(site.attrs)
-    if (site.refClass) {
-      const authored = attrs.get('class')!.slice(site.refClass.length).trimStart()
-      if (authored) attrs.set('class', authored)
+    if (site.refClass || site.scopeClass) {
+      const authored = authoredClass(site)
+      if (authored !== undefined) attrs.set('class', authored)
       else attrs.delete('class')
     }
     if (isRoot) {
@@ -264,7 +265,10 @@ function renderUnit(unit: Unit, boxedAttrs: ReadonlySet<string>, report: (unit: 
         attrs.set(kebabCase(nativeAttrProperty(name)), next)
       }
     }
-    if (site.refClass) attrs.set('class', [site.refClass, attrs.get('class')].filter(Boolean).join(' '))
+    if (site.refClass || site.scopeClass) {
+      const merged = [site.refClass, attrs.get('class'), site.scopeClass].filter(Boolean).join(' ')
+      if (merged) attrs.set('class', merged)
+    }
     if ([...attrs].every(([key, value]) => site.attrs.get(key) === value) && attrs.size === site.attrs.size) return []
     const rendered = Array.from(attrs, ([name, value]) => value === null ? name : `${name}="${value.replace(/"/g, '&quot;')}"`).join(' ')
     return [{ start: site.start, end: site.end, value: `<${site.tag}${rendered ? ' ' + rendered : ''}${site.close ? ' /' : ''}>` }]
@@ -304,7 +308,11 @@ function scanSites(wxml: string, refs: ReadonlySet<string>): { sites: Site[]; ro
       parsed.set(attr[1]!, attr[2] ?? attr[3] ?? null)
     }
     const site: Site = { tag, start: match.index, end: offset, close, attrs: parsed }
-    const marker = parsed.get('class')?.split(' ', 1)[0]
+    const rawClass = parsed.get('class')
+    const scopeMatch = rawClass ? /(?:^|\s)(fmp-scope-[\w-]+)$/.exec(rawClass) : null
+    if (scopeMatch) site.scopeClass = scopeMatch[1]!
+    const withoutScope = scopeMatch && rawClass ? rawClass.slice(0, scopeMatch.index).trimEnd() : rawClass
+    const marker = withoutScope?.split(' ', 1)[0]
     if (marker && refs.has(marker)) site.refClass = marker
     sites.push(site)
     if (!stack.length && tag !== 'import' && !(tag === 'template' && parsed.has('name'))) roots.push(site)
@@ -313,4 +321,16 @@ function scanSites(wxml: string, refs: ReadonlySet<string>): { sites: Site[]; ro
   const only = roots.length === 1 ? roots[0] : undefined
   const root = only && !text && !wxml.slice(offset).trim() && !leafless.has(only.tag) && !only.attrs.has('wx:for') ? only : undefined
   return { sites, ...(root && { root }) }
+}
+
+function authoredClass(site: Site): string | undefined {
+  let value = site.attrs.get('class')
+  if (value == null) return undefined
+  if (site.scopeClass && value.endsWith(site.scopeClass)) {
+    value = value.slice(0, value.length - site.scopeClass.length).trimEnd()
+  }
+  if (site.refClass && (value === site.refClass || value.startsWith(site.refClass + ' '))) {
+    value = value.slice(site.refClass.length).trimStart()
+  }
+  return value || undefined
 }

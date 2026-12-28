@@ -147,7 +147,7 @@ export class StyleTransformer {
     }
 
     // 检查是否包含不支持的属性
-    const unsupportedProps = ['box-shadow', 'text-shadow', 'filter']
+    const unsupportedProps = ['clip-path', 'mask', 'outline']
     unsupportedProps.forEach(prop => {
       if (result.wxss.includes(prop)) {
         errors.push(`包含不支持的属性: ${prop}`)

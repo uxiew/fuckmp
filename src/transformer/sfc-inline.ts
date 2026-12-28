@@ -221,7 +221,7 @@ export function expandInlineSfc(
       else props[index] = attribute
     }
     if (definition.scope && item.tag !== 'block') append('class', definition.scope)
-    if (!root && context.hasScoped && item.tag !== 'block') append('data-v-fmp-inline', '')
+    if (!root && context.hasScoped && item.tag !== 'block') append('data-fmp-inline', '')
     if (root) for (const attr of attrs) {
       if (propName(attr) === 'style') {
         const own = props.filter(prop => propName(prop) === 'style')

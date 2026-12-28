@@ -22,14 +22,22 @@ describe('style-transformer utils', () => {
     expect(transformStyleUnits(css)).toContain('width: 20rpx')
     expect(transformStyleUnits(css)).toContain('font-size: 32rpx')
     expect(transformStyleUnits(css)).toContain('border-width: 4rpx')
-    expect(transformStyleUnits(css)).toContain('min-height: 667rpx')
-    expect(transformStyleUnits(css)).toContain('max-width: 600rpx')
+    expect(transformStyleUnits(css)).toContain('min-height: 50vh')
+    expect(transformStyleUnits(css)).toContain('max-width: 80vw')
   })
 
-  it('为多选择器添加 scoped 属性', () => {
+  it('为多选择器与 @media 嵌套规则添加 .fmp-scope-* 类选择器，且跳过 @keyframes 帧选择器', () => {
     expect(addScopedStyles('.a, .b > .c {\n  color: red;\n}', 'abc123')).toBe(
-      '.a[data-v-abc123], .b > .c[data-v-abc123] {\n  color: red;\n}'
+      '.a.fmp-scope-abc123, .b > .c.fmp-scope-abc123 {\n  color: red;\n}'
     )
+    const mediaAndKeyframes = [
+      '@media (prefers-color-scheme: dark) { .card { color: #fff; } }',
+      '@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }'
+    ].join('\n')
+    const scoped = addScopedStyles(mediaAndKeyframes, 'abc123')
+    expect(scoped).toContain('@media (prefers-color-scheme: dark) { .card.fmp-scope-abc123 { color: #fff; } }')
+    expect(scoped).toContain('@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }')
+    expect(scoped).not.toContain('from.fmp-scope-')
   })
 
   it('保留 :host，即使前面有注释', () => {
@@ -50,10 +58,10 @@ describe('style-transformer utils', () => {
 
     const result = addScopedStyles(css, 'abc123')
 
-    expect(result).toContain('.item[data-v-abc123]:nth-child(2n)')
-    expect(result).toContain('.btn[data-v-abc123]::after')
-    expect(result).toContain('.card > a[data-v-abc123]:before')
-    expect(result).not.toContain('nth-child(2n[data-v-abc123]')
+    expect(result).toContain('.item.fmp-scope-abc123:nth-child(2n)')
+    expect(result).toContain('.btn.fmp-scope-abc123::after')
+    expect(result).toContain('.card > a.fmp-scope-abc123:before')
+    expect(result).not.toContain('nth-child(2n.fmp-scope-abc123')
   })
 
   it('压缩 CSS 并移除注释和多余空白', () => {

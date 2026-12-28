@@ -47,17 +47,25 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view bind:tap="toggle" class="{{'fmp-ui-switch' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-switch--' + size)], [2, [['fmp-ui-switch--checked', value], ['fmp-ui-switch--disabled', disabled], ['fmp-ui-switch--round', round], ['fmp-ui-switch--loading', loading]]]]], true))}}" data-v-SCOPE><view class="fmp-ui-switch__rail" data-v-SCOPE><view class="fmp-ui-switch__button" data-v-SCOPE><view wx:if="{{loading}}" class="fmp-ui-switch__spinner" data-v-SCOPE></view></view></view></view>
+<view bind:tap="toggle" class="{{'fmp-ui-switch' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-switch--' + size)], [2, [['fmp-ui-switch--checked', value], ['fmp-ui-switch--disabled', disabled], ['fmp-ui-switch--round', round], ['fmp-ui-switch--loading', loading]]]]], true))}} fmp-scope-SCOPE"><view class="fmp-ui-switch__rail fmp-scope-SCOPE"><view class="fmp-ui-switch__button fmp-scope-SCOPE"><view wx:if="{{loading}}" class="fmp-ui-switch__spinner fmp-scope-SCOPE"></view></view></view></view>
 
 --- WXSS ---
-.fmp-ui-switch[data-v-SCOPE] { display: inline-flex; align-items: center; }.fmp-ui-switch__rail[data-v-SCOPE] {
+.fmp-ui-switch.fmp-scope-SCOPE { display: inline-flex; align-items: center; }
+.fmp-ui-switch__rail.fmp-scope-SCOPE {
   position: relative;
   box-sizing: border-box;
   width: 40px;
   height: 22px;
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.14);
-}.fmp-ui-switch--round .fmp-ui-switch__rail[data-v-SCOPE] { border-radius: 11px; }.fmp-ui-switch--small .fmp-ui-switch__rail[data-v-SCOPE] { width: 32px; height: 18px; }.fmp-ui-switch--small.fmp-ui-switch--round .fmp-ui-switch__rail[data-v-SCOPE] { border-radius: 9px; }.fmp-ui-switch--large .fmp-ui-switch__rail[data-v-SCOPE] { width: 48px; height: 26px; }.fmp-ui-switch--large.fmp-ui-switch--round .fmp-ui-switch__rail[data-v-SCOPE] { border-radius: 13px; }.fmp-ui-switch--checked .fmp-ui-switch__rail[data-v-SCOPE] { background: var(--fmp-ui-primary-color, #18a058); }.fmp-ui-switch__button[data-v-SCOPE] {
+}
+.fmp-ui-switch--round .fmp-ui-switch__rail.fmp-scope-SCOPE { border-radius: 11px; }
+.fmp-ui-switch--small .fmp-ui-switch__rail.fmp-scope-SCOPE { width: 32px; height: 18px; }
+.fmp-ui-switch--small.fmp-ui-switch--round .fmp-ui-switch__rail.fmp-scope-SCOPE { border-radius: 9px; }
+.fmp-ui-switch--large .fmp-ui-switch__rail.fmp-scope-SCOPE { width: 48px; height: 26px; }
+.fmp-ui-switch--large.fmp-ui-switch--round .fmp-ui-switch__rail.fmp-scope-SCOPE { border-radius: 13px; }
+.fmp-ui-switch--checked .fmp-ui-switch__rail.fmp-scope-SCOPE { background: var(--fmp-ui-primary-color, #18a058); }
+.fmp-ui-switch__button.fmp-scope-SCOPE {
   position: absolute;
   top: 2px;
   left: 2px;
@@ -68,12 +76,26 @@ module.exports = { classes: classes };
   height: 18px;
   border-radius: 3px;
   background: #fff;
-}.fmp-ui-switch--round .fmp-ui-switch__button[data-v-SCOPE] { border-radius: 50%; }.fmp-ui-switch--small .fmp-ui-switch__button[data-v-SCOPE] { width: 14px; height: 14px; }.fmp-ui-switch--large .fmp-ui-switch__button[data-v-SCOPE] { width: 22px; height: 22px; }.fmp-ui-switch--checked .fmp-ui-switch__button[data-v-SCOPE] { left: 20px; }.fmp-ui-switch--small.fmp-ui-switch--checked .fmp-ui-switch__button[data-v-SCOPE] { left: 16px; }.fmp-ui-switch--large.fmp-ui-switch--checked .fmp-ui-switch__button[data-v-SCOPE] { left: 24px; }.fmp-ui-switch--disabled[data-v-SCOPE] { opacity: 0.5; }.fmp-ui-switch__spinner[data-v-SCOPE] {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+.fmp-ui-switch--round .fmp-ui-switch__button.fmp-scope-SCOPE { border-radius: 50%; }
+.fmp-ui-switch--small .fmp-ui-switch__button.fmp-scope-SCOPE { width: 14px; height: 14px; }
+.fmp-ui-switch--large .fmp-ui-switch__button.fmp-scope-SCOPE { width: 22px; height: 22px; }
+.fmp-ui-switch--checked .fmp-ui-switch__button.fmp-scope-SCOPE { left: 20px; }
+.fmp-ui-switch--small.fmp-ui-switch--checked .fmp-ui-switch__button.fmp-scope-SCOPE { left: 16px; }
+.fmp-ui-switch--large.fmp-ui-switch--checked .fmp-ui-switch__button.fmp-scope-SCOPE { left: 24px; }
+.fmp-ui-switch--disabled.fmp-scope-SCOPE { opacity: 0.5; }
+.fmp-ui-switch__spinner.fmp-scope-SCOPE {
   width: 10px;
   height: 10px;
   border: 2px solid var(--fmp-ui-primary-color, #18a058);
   border-right-color: transparent;
   border-radius: 50%;
+  animation: fmp-ui-switch-spin 0.8s linear infinite;
+}
+@keyframes fmp-ui-switch-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 --- JSON ---

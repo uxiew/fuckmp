@@ -31,7 +31,13 @@ export default defineConfig({
     testTimeout: 30000,
     hookTimeout: 30000,
     pool: 'threads',
-    fileParallelism: true
+    fileParallelism: true,
+    poolOptions: {
+      threads: {
+        maxThreads: 4,
+        minThreads: 1
+      }
+    }
   },
   resolve: {
     alias: {

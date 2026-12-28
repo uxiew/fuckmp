@@ -1,24 +1,31 @@
 --- WXML ---
-<view class="fmp-ui-tabs" data-v-SCOPE><view class="fmp-ui-tabs__nav" data-v-SCOPE><view wx:for="{{options}}" wx:for-item="item" wx:for-index="__fmpIndex78" wx:key="name" bind:tap="select" data-arg0="{{item.name}}" data-fmp-args="v" class="{{'fmp-ui-tabs__tab' + ' ' + (value === item.name ? 'fmp-ui-tabs__tab--active' : '')}}" data-v-SCOPE><text class="fmp-ui-tabs__label" data-v-SCOPE>{{item.tab}}</text><view wx:if="{{value === item.name}}" class="fmp-ui-tabs__bar" data-v-SCOPE></view></view></view><view class="fmp-ui-tabs__pane" data-v-SCOPE><slot></slot></view></view>
+<view class="fmp-ui-tabs fmp-scope-SCOPE"><view class="fmp-ui-tabs__nav fmp-scope-SCOPE"><view wx:for="{{options}}" wx:for-item="item" wx:for-index="__fmpIndex78" wx:key="name" bind:tap="select" data-arg0="{{item.name}}" data-fmp-args="v" class="{{'fmp-ui-tabs__tab' + ' ' + (value === item.name ? 'fmp-ui-tabs__tab--active' : '')}} fmp-scope-SCOPE"><text class="fmp-ui-tabs__label fmp-scope-SCOPE">{{item.tab}}</text><view wx:if="{{value === item.name}}" class="fmp-ui-tabs__bar fmp-scope-SCOPE"></view></view></view><view class="fmp-ui-tabs__pane fmp-scope-SCOPE"><slot></slot></view></view>
 
 --- WXSS ---
-:host { display: block; width: 100%; }.fmp-ui-tabs[data-v-SCOPE] { width: 100%; color: var(--fmp-ui-text-color, rgb(51, 54, 57)); }.fmp-ui-tabs__nav[data-v-SCOPE] {
+:host { display: block; width: 100%; }
+.fmp-ui-tabs.fmp-scope-SCOPE { width: 100%; color: var(--fmp-ui-text-color, rgb(51, 54, 57)); }
+.fmp-ui-tabs__nav.fmp-scope-SCOPE {
   display: flex;
   flex-direction: row;
   -moz-column-gap: 36px;
        column-gap: 36px;
   border-bottom: 1px solid rgb(239, 239, 245);
-}.fmp-ui-tabs__tab[data-v-SCOPE] {
+}
+.fmp-ui-tabs__tab.fmp-scope-SCOPE {
   position: relative;
   padding: 10px 0;
-}.fmp-ui-tabs__label[data-v-SCOPE] { font-size: 14px; color: rgb(31, 34, 37); }.fmp-ui-tabs__tab--active .fmp-ui-tabs__label[data-v-SCOPE] { color: var(--fmp-ui-primary-color, #18a058); }.fmp-ui-tabs__bar[data-v-SCOPE] {
+}
+.fmp-ui-tabs__label.fmp-scope-SCOPE { font-size: 14px; color: rgb(31, 34, 37); }
+.fmp-ui-tabs__tab--active .fmp-ui-tabs__label.fmp-scope-SCOPE { color: var(--fmp-ui-primary-color, #18a058); }
+.fmp-ui-tabs__bar.fmp-scope-SCOPE {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   height: 2px;
   background: var(--fmp-ui-primary-color, #18a058);
-}.fmp-ui-tabs__pane[data-v-SCOPE] { padding: 12px 0 0; }
+}
+.fmp-ui-tabs__pane.fmp-scope-SCOPE { padding: 12px 0 0; }
 
 --- JSON ---
 {

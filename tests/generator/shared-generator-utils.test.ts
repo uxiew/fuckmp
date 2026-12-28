@@ -16,21 +16,34 @@ describe('shared generator utils', () => {
     )
   })
 
-  it('为普通标签和自闭合标签添加 scoped 属性', () => {
+  it('为普通标签、自闭合标签与动态 class 标签注入 .fmp-scope-* 类名且不产生重复 class', () => {
     expect(addScopeAttributes('<view><image src="/a.png" /></view>', 'abc123')).toBe(
-      '<view data-v-abc123><image src="/a.png" data-v-abc123 /></view>'
+      '<view class="fmp-scope-abc123"><image src="/a.png" class="fmp-scope-abc123" /></view>'
+    )
+    expect(addScopeAttributes('<button class="{{cls}}">点我</button>', 'abc123')).toBe(
+      '<button class="{{cls}} fmp-scope-abc123">点我</button>'
+    )
+    expect(
+      addScopeAttributes('<button hover-class="none" placeholder-class="ph" class="btn">点我</button>', 'abc123')
+    ).toBe(
+      '<button hover-class="none" placeholder-class="ph" class="btn fmp-scope-abc123">点我</button>'
     )
   })
 
-  it('不会重复添加已有 scoped 属性', () => {
-    expect(addScopeAttributes('<view data-v-old></view>', 'abc123')).toBe('<view data-v-old></view>')
+  it('不会重复添加相同 scoped 类名，且剥离内联组件内部 data-fmp-inline 标记', () => {
+    expect(addScopeAttributes('<view class="card fmp-scope-abc123"></view>', 'abc123')).toBe(
+      '<view class="card fmp-scope-abc123"></view>'
+    )
+    expect(addScopeAttributes('<view class="inner" data-fmp-inline=""></view>', 'abc123')).toBe(
+      '<view class="inner"></view>'
+    )
   })
 
   it('不会改写属性值、注释、插值或内联 WXS 中的标签文本', () => {
     const content = '<!-- <view /> -->{{ "<view />" }}<wxs module="util">var tag = "<view />"</wxs>'
-    const attrs = " title='data-v-fake <view />' wx:if=\"{{reserved > 0}}\""
+    const attrs = " title='fmp-scope-fake <view />' wx:if=\"{{reserved > 0}}\""
     expect(addScopeAttributes(content + "<text" + attrs + ">已预订</text>", 'abc123'))
-      .toBe(content + "<text" + attrs + " data-v-abc123>已预订</text>")
+      .toBe(content + "<text" + attrs + " class=\"fmp-scope-abc123\">已预订</text>")
   })
 
   it('生成稳定 scope id', () => {

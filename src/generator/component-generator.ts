@@ -77,7 +77,7 @@ export class ComponentGenerator {
     // 只有在使用了 scoped 样式时才添加作用域属性
     if (context.hasScoped && context.filename) {
       const scopeId = [styles].flat().find(style => style?.scopeId)?.scopeId ?? generateScopeId(context.sourcePath ?? context.filename)
-      wxml = addScopeAttributes(wxml, scopeId, [styles].flat().some(style => style?.wxss.includes(`.fmp-scope-${scopeId}`)))
+      wxml = addScopeAttributes(wxml, scopeId)
     }
 
     // 如果 WXML 中使用了 WXS 辅助函数，注入引用

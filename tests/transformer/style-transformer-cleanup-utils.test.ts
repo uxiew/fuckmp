@@ -28,11 +28,12 @@ describe('style-transformer cleanup utils', () => {
     expect(result).toContain('.wrap .inner { color: black; }')
   })
 
-  it('转换或移除小程序不支持的样式属性', () => {
+  it('保留微信 3.x 支持的阴影与滤镜，转换 sticky 并移除浏览器专属属性', () => {
     const css = [
       '.card {',
       '  box-shadow: 0 0 2px #000;',
       '  filter: blur(2px);',
+      '  clip-path: circle(50%);',
       '  position: sticky;',
       '  cursor: pointer;',
       '  color: red;',
@@ -41,8 +42,9 @@ describe('style-transformer cleanup utils', () => {
 
     const result = transformStyleProperties(css)
 
-    expect(result).not.toContain('box-shadow')
-    expect(result).not.toContain('filter')
+    expect(result).toContain('box-shadow: 0 0 2px #000;')
+    expect(result).toContain('filter: blur(2px);')
+    expect(result).not.toContain('clip-path')
     expect(result).not.toContain('cursor')
     expect(result).toContain('position: relative')
     expect(result).toContain('color: red;')
@@ -71,29 +73,31 @@ describe('style-transformer cleanup utils', () => {
     expect(result).toContain('color: red;')
   })
 
-  it('移除 unsupported 属性、媒体查询和非 import at-rule 并统计数量', () => {
+  it('保留 @media、@keyframes 与 box-shadow，仅移除真正不支持的属性与未知 at-rule', () => {
     const css = [
       '@import "./base.wxss";',
-      '@media screen and (min-width: 600px) { .wide { color: red; } }',
+      '@media (prefers-color-scheme: dark) { .wide { color: red; } }',
       '@keyframes fade { from { opacity: 0; } to { opacity: 1; } }',
+      '@container card (min-width: 400px) { .wide { color: green; } }',
       '.card {',
       '  box-shadow: 0 0 2px #000;',
       '  user-select: none;',
       '  color: blue;',
       '}',
-      '.empty { box-shadow: 0 0 1px #000; }'
+      '.empty { user-select: none; }'
     ].join('\n')
 
     const result = removeUnsupportedStyleRules(css)
 
     expect(result.css).toContain('@import "./base.wxss";')
-    expect(result.css).not.toContain('@media')
-    expect(result.css).not.toContain('@keyframes')
-    expect(result.css).not.toContain('box-shadow')
+    expect(result.css).toContain('@media (prefers-color-scheme: dark)')
+    expect(result.css).toContain('@keyframes fade')
+    expect(result.css).not.toContain('@container')
+    expect(result.css).toContain('box-shadow: 0 0 2px #000;')
     expect(result.css).not.toContain('user-select')
     expect(result.css).toContain('color: blue;')
     expect(result.css).not.toContain('.empty')
-    expect(result.removedCount).toBe(5)
+    expect(result.removedCount).toBe(3)
   })
 
   it('清理 unsupported 属性时保留包含属性名的合法选择器和内容值', () => {

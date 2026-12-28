@@ -47,10 +47,10 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<button disabled="{{disabled}}" hover-class="{{disabled || loading ? 'none' : 'fmp-ui-button--pressed'}}" bind:tap="handleClick" class="{{'fmp-ui-button' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-button--' + type)], [0, ('fmp-ui-button--' + size)], [2, [['fmp-ui-button--round', round], ['fmp-ui-button--circle', circle], ['fmp-ui-button--dashed', dashed], ['fmp-ui-button--ghost', ghost], ['fmp-ui-button--text', text], ['fmp-ui-button--block', block], ['fmp-ui-button--disabled', disabled], ['fmp-ui-button--loading', loading]]]]], true))}}" data-v-SCOPE style="{{fmpAttrsStyle}}"><view wx:if="{{loading}}" class="fmp-ui-button__spinner" data-v-SCOPE></view><slot wx:else name="icon"></slot><slot></slot></button>
+<button disabled="{{disabled}}" hover-class="{{disabled || loading ? 'none' : 'fmp-ui-button--pressed'}}" bind:tap="handleClick" class="{{'fmp-ui-button' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-button--' + type)], [0, ('fmp-ui-button--' + size)], [2, [['fmp-ui-button--round', round], ['fmp-ui-button--circle', circle], ['fmp-ui-button--dashed', dashed], ['fmp-ui-button--ghost', ghost], ['fmp-ui-button--text', text], ['fmp-ui-button--block', block], ['fmp-ui-button--disabled', disabled], ['fmp-ui-button--loading', loading]]]]], true))}} fmp-scope-SCOPE" style="{{fmpAttrsStyle}}"><view wx:if="{{loading}}" class="fmp-ui-button__spinner fmp-scope-SCOPE"></view><slot wx:else name="icon"></slot><slot></slot></button>
 
 --- WXSS ---
-.fmp-ui-button[data-v-SCOPE] {
+.fmp-ui-button.fmp-scope-SCOPE {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -69,38 +69,78 @@ module.exports = { classes: classes };
   color: var(--fmp-ui-text-color, rgb(51, 54, 57));
   font-size: 14px;
   font-weight: 400;
-}.fmp-ui-button[data-v-SCOPE]::after { border: 0; }.fmp-ui-button--tiny[data-v-SCOPE] { height: 22px; padding: 0 6px; font-size: 12px; border-radius: var(--fmp-ui-radius-small, 2px); }.fmp-ui-button--small[data-v-SCOPE] { height: 28px; padding: 0 10px; font-size: 14px; }.fmp-ui-button--large[data-v-SCOPE] { height: 40px; padding: 0 18px; font-size: 15px; }.fmp-ui-button--round[data-v-SCOPE] { border-radius: 17px; padding: 0 18px; }.fmp-ui-button--tiny.fmp-ui-button--round[data-v-SCOPE] { border-radius: 11px; padding: 0 10px; }.fmp-ui-button--small.fmp-ui-button--round[data-v-SCOPE] { border-radius: 14px; padding: 0 14px; }.fmp-ui-button--large.fmp-ui-button--round[data-v-SCOPE] { border-radius: 20px; padding: 0 22px; }.fmp-ui-button--circle[data-v-SCOPE] { width: 34px; padding: 0; border-radius: 50%; }.fmp-ui-button--tiny.fmp-ui-button--circle[data-v-SCOPE] { width: 22px; }.fmp-ui-button--small.fmp-ui-button--circle[data-v-SCOPE] { width: 28px; }.fmp-ui-button--large.fmp-ui-button--circle[data-v-SCOPE] { width: 40px; }.fmp-ui-button--block[data-v-SCOPE] { display: flex; width: 100%; }.fmp-ui-button--primary[data-v-SCOPE] {
+}
+.fmp-ui-button.fmp-scope-SCOPE::after { border: 0; }
+.fmp-ui-button--tiny.fmp-scope-SCOPE { height: 22px; padding: 0 6px; font-size: 12px; border-radius: var(--fmp-ui-radius-small, 2px); }
+.fmp-ui-button--small.fmp-scope-SCOPE { height: 28px; padding: 0 10px; font-size: 14px; }
+.fmp-ui-button--large.fmp-scope-SCOPE { height: 40px; padding: 0 18px; font-size: 15px; }
+.fmp-ui-button--round.fmp-scope-SCOPE { border-radius: 17px; padding: 0 18px; }
+.fmp-ui-button--tiny.fmp-ui-button--round.fmp-scope-SCOPE { border-radius: 11px; padding: 0 10px; }
+.fmp-ui-button--small.fmp-ui-button--round.fmp-scope-SCOPE { border-radius: 14px; padding: 0 14px; }
+.fmp-ui-button--large.fmp-ui-button--round.fmp-scope-SCOPE { border-radius: 20px; padding: 0 22px; }
+.fmp-ui-button--circle.fmp-scope-SCOPE { width: 34px; padding: 0; border-radius: 50%; }
+.fmp-ui-button--tiny.fmp-ui-button--circle.fmp-scope-SCOPE { width: 22px; }
+.fmp-ui-button--small.fmp-ui-button--circle.fmp-scope-SCOPE { width: 28px; }
+.fmp-ui-button--large.fmp-ui-button--circle.fmp-scope-SCOPE { width: 40px; }
+.fmp-ui-button--block.fmp-scope-SCOPE { display: flex; width: 100%; }
+.fmp-ui-button--primary.fmp-scope-SCOPE {
   background: var(--fmp-ui-primary-color, #18a058);
   border-color: var(--fmp-ui-primary-color, #18a058);
   color: var(--fmp-ui-on-primary, #fff);
-}.fmp-ui-button--info[data-v-SCOPE] {
+}
+.fmp-ui-button--info.fmp-scope-SCOPE {
   background: var(--fmp-ui-info-color, #2080f0);
   border-color: var(--fmp-ui-info-color, #2080f0);
   color: #fff;
-}.fmp-ui-button--success[data-v-SCOPE] {
+}
+.fmp-ui-button--success.fmp-scope-SCOPE {
   background: var(--fmp-ui-success-color, #18a058);
   border-color: var(--fmp-ui-success-color, #18a058);
   color: #fff;
-}.fmp-ui-button--warning[data-v-SCOPE] {
+}
+.fmp-ui-button--warning.fmp-scope-SCOPE {
   background: var(--fmp-ui-warning-color, #f0a020);
   border-color: var(--fmp-ui-warning-color, #f0a020);
   color: #fff;
-}.fmp-ui-button--error[data-v-SCOPE] {
+}
+.fmp-ui-button--error.fmp-scope-SCOPE {
   background: var(--fmp-ui-error-color, #d03050);
   border-color: var(--fmp-ui-error-color, #d03050);
   color: #fff;
-}.fmp-ui-button--tertiary[data-v-SCOPE] {
+}
+.fmp-ui-button--tertiary.fmp-scope-SCOPE {
   background: var(--fmp-ui-tertiary-color, rgba(46, 51, 56, 0.05));
   border-color: transparent;
-}.fmp-ui-button--ghost[data-v-SCOPE], .fmp-ui-button--dashed[data-v-SCOPE], .fmp-ui-button--text[data-v-SCOPE] {
+}
+.fmp-ui-button--ghost.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-scope-SCOPE, .fmp-ui-button--text.fmp-scope-SCOPE {
   background: transparent;
-}.fmp-ui-button--dashed[data-v-SCOPE] { border-style: dashed; }.fmp-ui-button--text[data-v-SCOPE] { border-color: transparent; padding-left: 0; padding-right: 0; height: auto; }.fmp-ui-button--ghost.fmp-ui-button--primary[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--primary[data-v-SCOPE], .fmp-ui-button--text.fmp-ui-button--primary[data-v-SCOPE] { color: var(--fmp-ui-primary-color, #18a058); }.fmp-ui-button--ghost.fmp-ui-button--info[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--info[data-v-SCOPE], .fmp-ui-button--text.fmp-ui-button--info[data-v-SCOPE] { color: var(--fmp-ui-info-color, #2080f0); }.fmp-ui-button--ghost.fmp-ui-button--success[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--success[data-v-SCOPE], .fmp-ui-button--text.fmp-ui-button--success[data-v-SCOPE] { color: var(--fmp-ui-success-color, #18a058); }.fmp-ui-button--ghost.fmp-ui-button--warning[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--warning[data-v-SCOPE], .fmp-ui-button--text.fmp-ui-button--warning[data-v-SCOPE] { color: var(--fmp-ui-warning-color, #f0a020); }.fmp-ui-button--ghost.fmp-ui-button--error[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--error[data-v-SCOPE], .fmp-ui-button--text.fmp-ui-button--error[data-v-SCOPE] { color: var(--fmp-ui-error-color, #d03050); }.fmp-ui-button--ghost.fmp-ui-button--primary[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--primary[data-v-SCOPE] { border-color: var(--fmp-ui-primary-color, #18a058); }.fmp-ui-button--ghost.fmp-ui-button--info[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--info[data-v-SCOPE] { border-color: var(--fmp-ui-info-color, #2080f0); }.fmp-ui-button--ghost.fmp-ui-button--success[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--success[data-v-SCOPE] { border-color: var(--fmp-ui-success-color, #18a058); }.fmp-ui-button--ghost.fmp-ui-button--warning[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--warning[data-v-SCOPE] { border-color: var(--fmp-ui-warning-color, #f0a020); }.fmp-ui-button--ghost.fmp-ui-button--error[data-v-SCOPE], .fmp-ui-button--dashed.fmp-ui-button--error[data-v-SCOPE] { border-color: var(--fmp-ui-error-color, #d03050); }.fmp-ui-button--pressed[data-v-SCOPE] { opacity: 0.82; }.fmp-ui-button--disabled[data-v-SCOPE], .fmp-ui-button--loading[data-v-SCOPE] { opacity: 0.5; }.fmp-ui-button__spinner[data-v-SCOPE] {
+}
+.fmp-ui-button--dashed.fmp-scope-SCOPE { border-style: dashed; }
+.fmp-ui-button--text.fmp-scope-SCOPE { border-color: transparent; padding-left: 0; padding-right: 0; height: auto; }
+.fmp-ui-button--ghost.fmp-ui-button--primary.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--primary.fmp-scope-SCOPE, .fmp-ui-button--text.fmp-ui-button--primary.fmp-scope-SCOPE { color: var(--fmp-ui-primary-color, #18a058); }
+.fmp-ui-button--ghost.fmp-ui-button--info.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--info.fmp-scope-SCOPE, .fmp-ui-button--text.fmp-ui-button--info.fmp-scope-SCOPE { color: var(--fmp-ui-info-color, #2080f0); }
+.fmp-ui-button--ghost.fmp-ui-button--success.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--success.fmp-scope-SCOPE, .fmp-ui-button--text.fmp-ui-button--success.fmp-scope-SCOPE { color: var(--fmp-ui-success-color, #18a058); }
+.fmp-ui-button--ghost.fmp-ui-button--warning.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--warning.fmp-scope-SCOPE, .fmp-ui-button--text.fmp-ui-button--warning.fmp-scope-SCOPE { color: var(--fmp-ui-warning-color, #f0a020); }
+.fmp-ui-button--ghost.fmp-ui-button--error.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--error.fmp-scope-SCOPE, .fmp-ui-button--text.fmp-ui-button--error.fmp-scope-SCOPE { color: var(--fmp-ui-error-color, #d03050); }
+.fmp-ui-button--ghost.fmp-ui-button--primary.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--primary.fmp-scope-SCOPE { border-color: var(--fmp-ui-primary-color, #18a058); }
+.fmp-ui-button--ghost.fmp-ui-button--info.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--info.fmp-scope-SCOPE { border-color: var(--fmp-ui-info-color, #2080f0); }
+.fmp-ui-button--ghost.fmp-ui-button--success.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--success.fmp-scope-SCOPE { border-color: var(--fmp-ui-success-color, #18a058); }
+.fmp-ui-button--ghost.fmp-ui-button--warning.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--warning.fmp-scope-SCOPE { border-color: var(--fmp-ui-warning-color, #f0a020); }
+.fmp-ui-button--ghost.fmp-ui-button--error.fmp-scope-SCOPE, .fmp-ui-button--dashed.fmp-ui-button--error.fmp-scope-SCOPE { border-color: var(--fmp-ui-error-color, #d03050); }
+.fmp-ui-button--pressed.fmp-scope-SCOPE { opacity: 0.82; }
+.fmp-ui-button--disabled.fmp-scope-SCOPE, .fmp-ui-button--loading.fmp-scope-SCOPE { opacity: 0.5; }
+.fmp-ui-button__spinner.fmp-scope-SCOPE {
   box-sizing: border-box;
   width: 14px;
   height: 14px;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
+  animation: fmp-ui-button-spin 0.8s linear infinite;
+}
+@keyframes fmp-ui-button-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 --- JSON ---

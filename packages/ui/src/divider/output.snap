@@ -47,31 +47,37 @@ function classes(value, encoded) {
 
 module.exports = { classes: classes };
 </wxs>
-<view wx:if="{{vertical}}" class="fmp-ui-divider fmp-ui-divider--vertical" data-v-SCOPE></view><view wx:else class="{{'fmp-ui-divider' + ' ' + (fmpBindings.classes([0, ('fmp-ui-divider--' + titlePlacement)], true))}}" data-v-SCOPE><view class="{{'fmp-ui-divider__line' + ' ' + (dashed ? 'fmp-ui-divider__line--dashed' : '')}}" data-v-SCOPE></view><view class="fmp-ui-divider__title" data-v-SCOPE><slot></slot></view><view class="{{'fmp-ui-divider__line' + ' ' + (dashed ? 'fmp-ui-divider__line--dashed' : '')}}" data-v-SCOPE></view></view>
+<view wx:if="{{vertical}}" class="fmp-ui-divider fmp-ui-divider--vertical fmp-scope-SCOPE"></view><view wx:else class="{{'fmp-ui-divider' + ' ' + (fmpBindings.classes([0, ('fmp-ui-divider--' + titlePlacement)], true))}} fmp-scope-SCOPE"><view class="{{'fmp-ui-divider__line' + ' ' + (dashed ? 'fmp-ui-divider__line--dashed' : '')}} fmp-scope-SCOPE"></view><view class="fmp-ui-divider__title fmp-scope-SCOPE"><slot></slot></view><view class="{{'fmp-ui-divider__line' + ' ' + (dashed ? 'fmp-ui-divider__line--dashed' : '')}} fmp-scope-SCOPE"></view></view>
 
 --- WXSS ---
-.fmp-ui-divider[data-v-SCOPE] {
+.fmp-ui-divider.fmp-scope-SCOPE {
   display: flex;
   align-items: center;
   margin: 16px 0;
   color: rgb(31, 34, 37);
   font-size: 14px;
-}.fmp-ui-divider--vertical[data-v-SCOPE] {
+}
+.fmp-ui-divider--vertical.fmp-scope-SCOPE {
   display: inline-block;
   width: 1px;
   height: 32rpx;
   margin: 0 8px;
   vertical-align: middle;
   background: var(--fmp-ui-divider-color, rgb(239, 239, 245));
-}.fmp-ui-divider__line[data-v-SCOPE] {
+}
+.fmp-ui-divider__line.fmp-scope-SCOPE {
   flex: 1;
   height: 1px;
   background: var(--fmp-ui-divider-color, rgb(239, 239, 245));
-}.fmp-ui-divider__line--dashed[data-v-SCOPE] {
+}
+.fmp-ui-divider__line--dashed.fmp-scope-SCOPE {
   height: 0;
   background: transparent;
   border-top: 1px dashed var(--fmp-ui-divider-color, rgb(239, 239, 245));
-}.fmp-ui-divider__title[data-v-SCOPE] { padding: 0 12px; }.fmp-ui-divider--left .fmp-ui-divider__line[data-v-SCOPE]:first-child { flex: 0 0 28px; }.fmp-ui-divider--right .fmp-ui-divider__line[data-v-SCOPE]:last-child { flex: 0 0 28px; }
+}
+.fmp-ui-divider__title.fmp-scope-SCOPE { padding: 0 12px; }
+.fmp-ui-divider--left .fmp-ui-divider__line.fmp-scope-SCOPE:first-child { flex: 0 0 28px; }
+.fmp-ui-divider--right .fmp-ui-divider__line.fmp-scope-SCOPE:last-child { flex: 0 0 28px; }
 
 --- JSON ---
 {
