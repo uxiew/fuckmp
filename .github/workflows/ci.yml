@@ -43,6 +43,9 @@ jobs:
       - name: Check generated UI exports & showcase
         run: pnpm run check:ui-generated
 
+      - name: Verify package exports & TypeScript declarations (publint + attw)
+        run: pnpm run check:exports
+
       - name: Run full test suite
         run: pnpm run test:run
 

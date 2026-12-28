@@ -1,3 +1,4 @@
+import { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { scanVueFilesMock, loggerMock } = vi.hoisted(() => ({
@@ -26,9 +27,9 @@ describe('analyze command', () => {
       'src/components/UserCard.vue'
     ])
     const { createAnalyzeCommand } = await import('@/cli/commands/analyze.js')
-    const command = createAnalyzeCommand()
+    const program = new Command().addCommand(createAnalyzeCommand())
 
-    await command.parseAsync(['node', 'fuckmp', 'analyze', '--input', 'src'])
+    await program.parseAsync(['node', 'fuckmp', 'analyze', '--input', 'src'])
 
     expect(scanVueFilesMock).toHaveBeenCalledWith('src')
     expect(loggerMock.info).toHaveBeenCalledWith('分析项目结构...')
@@ -49,9 +50,9 @@ describe('analyze command', () => {
     ])
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const { createAnalyzeCommand } = await import('@/cli/commands/analyze.js')
-    const command = createAnalyzeCommand()
+    const program = new Command().addCommand(createAnalyzeCommand())
 
-    await command.parseAsync([
+    await program.parseAsync([
       'node',
       'fuckmp',
       'analyze',
@@ -80,9 +81,9 @@ describe('analyze command', () => {
       throw new Error(`process.exit(${code})`)
     })
     const { createAnalyzeCommand } = await import('@/cli/commands/analyze.js')
-    const command = createAnalyzeCommand()
+    const program = new Command().addCommand(createAnalyzeCommand())
 
-    await expect(command.parseAsync(['node', 'fuckmp', 'analyze', '--input', 'missing']))
+    await expect(program.parseAsync(['node', 'fuckmp', 'analyze', '--input', 'missing']))
       .rejects.toThrow('process.exit(1)')
 
     expect(scanVueFilesMock).toHaveBeenCalledWith('missing')

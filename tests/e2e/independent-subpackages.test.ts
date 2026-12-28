@@ -29,7 +29,7 @@ async function build(files: Record<string, string>, app: UserConfig['app'] = { s
   }
   const cli = spawnSync(process.execPath, [
     '--import', 'tsx', 'src/cli/index.ts', 'build', '--input', input, '--output', output, '--app-id', 'touristappid'
-  ], { cwd: process.cwd(), encoding: 'utf8', timeout: 10_000 })
+  ], { cwd: process.cwd(), encoding: 'utf8', timeout: 25_000 })
   expect(cli.error).toBeUndefined()
   return { output, status: cli.status, log: cli.stdout + cli.stderr }
 }

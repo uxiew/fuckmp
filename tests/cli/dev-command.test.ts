@@ -55,9 +55,9 @@ describe('dev command', () => {
       '--clean'
     ]
     const { createDevCommand } = await import('@/cli/commands/dev.js')
-    const command = createDevCommand()
+    const program = new Command().addCommand(createDevCommand())
 
-    await command.parseAsync(process.argv)
+    await program.parseAsync(process.argv)
 
     expect(createBuildCommandMock).toHaveBeenCalledTimes(1)
     expect(parseAsyncMock).toHaveBeenCalledWith([

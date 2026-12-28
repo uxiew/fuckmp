@@ -6,7 +6,7 @@
   "type": "module",
   "sideEffects": false,
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "repository": "github:uxiew/fuckmp",
   "scripts": {
@@ -102,10 +102,11 @@
     "vue": "^3.5.35"
   },
   "devDependencies": {
-    "@vue/compiler-sfc": "^3.5.35",
+    "@vue/compiler-sfc": "^3.5.48",
     "fuckmp": "workspace:^",
-    "typescript": "^5.6.2",
-    "vitest": "^1.2.1",
-    "vue-tsc": "2.2.12"
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.5"
   }
 }

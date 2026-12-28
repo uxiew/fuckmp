@@ -3,6 +3,7 @@
  */
 
 import { canonicalPath, logger } from '@/utils/index.js'
+import type { Stats } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import type { CompilerWxs } from './compiler-wxs.js'
@@ -119,23 +120,24 @@ export function createCompilerWatchHandlers(
 export async function watchCompiler(input: string, output: string, wxs: CompilerWxs, host: CompilerWatchHost) {
   const inputRoot = resolve(input)
   const outputRoot = resolve(output)
-  // 使用原生 fs.watch (kqueue/inotify) 替代遗留 fsevents Mach IPC，消除受限/CI 环境静默丢事件问题（对齐 chokidar v4+ 架构）
+  // chokidar v6 纯 ESM 原生基于 fs.watch 且不再支持 glob 字符串；直接监听目录并通过 ignored 谓词过滤目标文件
   const options = {
     ...createVueFileWatchOptions(),
-    useFsEvents: false,
     awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 }
   }
-  const ignored = outputRoot.startsWith(inputRoot + sep) ? [options.ignored, (file: string) => {
-    const path = resolve(file)
-    return path === outputRoot || path.startsWith(outputRoot + sep)
-  }] : options.ignored
+  const isWatchedSource = (file: string) => /\.(?:vue|wxs)$/i.test(file)
+  const ignored = [
+    options.ignored,
+    ...(outputRoot.startsWith(inputRoot + sep) ? [(file: string) => {
+      const path = resolve(file)
+      return path === outputRoot || path.startsWith(outputRoot + sep)
+    }] : []),
+    (file: string, stats?: Stats) => Boolean(stats?.isFile() && !isWatchedSource(file))
+  ]
 
   logger.info('启动监听模式')
   const { watch } = await import('chokidar')
-  const watcher = watch(
-    [createVueFileWatchPattern(input), `${input}/**/*.[wW][xX][sS]`],
-    { ...options, ignored }
-  )
+  const watcher = watch(inputRoot, { ...options, ignored })
   const modules = watch([], { ...options, ignoreInitial: true })
   const wxsRevisions = new Map<string, string | null>()
   const moduleRevisions = new Map<string, string | null>()
@@ -251,6 +253,7 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   }
   watcher.on('all', (event, file) => {
     if (event !== 'add' && event !== 'change' && event !== 'unlink') return
+    if (!isWatchedSource(file)) return
     const isWxs = /\.wxs$/i.test(file)
     if (isWxs && event === 'add' && !ready) {
       enqueue(file, () => rememberWxsRevision(file))

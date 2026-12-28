@@ -1,3 +1,4 @@
+import { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { existsMock, removeMock, loggerMock } = vi.hoisted(() => ({
@@ -26,9 +27,9 @@ describe('clean command', () => {
     existsMock.mockResolvedValueOnce(true)
     removeMock.mockResolvedValueOnce(undefined)
     const { createCleanCommand } = await import('@/cli/commands/clean.js')
-    const command = createCleanCommand()
+    const program = new Command().addCommand(createCleanCommand())
 
-    await command.parseAsync(['node', 'fuckmp', 'clean', '--output', 'dist/miniprogram'])
+    await program.parseAsync(['node', 'fuckmp', 'clean', '--output', 'dist/miniprogram'])
 
     expect(loggerMock.info).toHaveBeenCalledWith('清理输出目录: dist/miniprogram')
     expect(existsMock).toHaveBeenCalledWith('dist/miniprogram')
@@ -39,9 +40,9 @@ describe('clean command', () => {
   it('输出目录不存在时跳过删除', async () => {
     existsMock.mockResolvedValueOnce(false)
     const { createCleanCommand } = await import('@/cli/commands/clean.js')
-    const command = createCleanCommand()
+    const program = new Command().addCommand(createCleanCommand())
 
-    await command.parseAsync(['node', 'fuckmp', 'clean'])
+    await program.parseAsync(['node', 'fuckmp', 'clean'])
 
     expect(loggerMock.info).toHaveBeenCalledWith('清理输出目录: dist')
     expect(existsMock).toHaveBeenCalledWith('dist')
@@ -57,9 +58,9 @@ describe('clean command', () => {
       throw new Error(`process.exit(${code})`)
     })
     const { createCleanCommand } = await import('@/cli/commands/clean.js')
-    const command = createCleanCommand()
+    const program = new Command().addCommand(createCleanCommand())
 
-    await expect(command.parseAsync(['node', 'fuckmp', 'clean', '--output', 'dist']))
+    await expect(program.parseAsync(['node', 'fuckmp', 'clean', '--output', 'dist']))
       .rejects.toThrow('process.exit(1)')
 
     expect(loggerMock.error).toHaveBeenCalledWith('清理失败', removeError)

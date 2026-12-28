@@ -14,8 +14,8 @@
 | **R1** | 工程基线、纯 ESM 发布契约、工具链止血与原生 TS 配置打通 | 已完成 | `eslint src` 在当前规则集下 0 错误 0 警告；全量测试耗时 451s → 118s 且 0 失败；tarball 解包体积 7.55 MB → 3.95 MB |
 | **R2** | 主编译链路与 CLI 传递依赖图彻底解耦遗留模块、样式重复遍历消除、废弃 API 契约与依赖图门禁固化 | 已完成 | `esbuild` `metafile` 校验 CLI 与 `compiler.ts` 传递依赖图遗留模块数 `16 → 0`（削减约 85 KB 遗留源码 / ~72 KB 打包体积）；Sass 弃用警告 0 条 |
 | **R3** | 微信基础库 3.x / `glass-easel` / Skyline 样式合规化与 UI 视觉还原 | 已完成 | 微信开发者工具（基础库 `3.8.12`）WebView + Skyline 双引擎实测通过：`<style scoped>` 收敛至 `.fmp-scope-*`（`data-v-` 残留 0 处）；保留合法 `@media` / `box-shadow` / `text-shadow` / 单函数 `filter` / `@keyframes` 与原生 `vh`/`vw`；`ui-showcase` 经 `wcc` / `wcsc` 与双引擎运行 0 报错 |
-| **R4** | `v2.0` 架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI | 已完成 | 已物理移除 41 个遗留源码文件（7,717 行）及 23 个专属旧测试（`dist/index.d.ts` `104.99 KB → 81.29 KB`）；落地 `resolveProjectConfig()` 单一深度冻结配置快照；冻结内置 `fuckmp/ui` 23 个基础原语 |
-| **R5** | 现代纯 ESM 工具链与发布类型契约门禁升级 | 下一阶段 | 升级 `tsup@^9.0.0`（或评估 `tsdown`）、ESLint 10 + `typescript-eslint@^8`、Vitest `5.1+`、`chokidar@^6`、`@babel/*@^7.29.0`（或 Babel 8）；CI 接入 `publint` + `attw` |
+| **R4** | 开发期架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI（保持 dogfood 版本号不变） | 已完成 | 已物理移除 41 个遗留源码文件（7,717 行）及 23 个专属旧测试（`dist/index.d.ts` `104.99 KB → 81.29 KB`）；落地 `resolveProjectConfig()` 单一深度冻结配置快照；冻结内置 `fuckmp/ui` 23 个基础原语；项目保持 dogfood 开发期版本号（`fuckmp@1.0.0`、`fuckmp-ui@0.1.0`） |
+| **R5** | 现代纯 ESM 工具链、锁文件升级与发布类型契约门禁 | 已完成 | 升级 ESLint `10.17.0` + `typescript-eslint@8.77.0`、Vitest `5.1.2` + Vite `8.4.6`、`chokidar@6.0.1`、`commander@15.1.0`、`@vue/*@3.5.48`、`@babel/*@^7.29.0`、`tsup@8.5.1`、`esbuild@0.28.2`、`typescript@5.9.3` + `vue-tsc@3.4.5`；CI 与 `prepublishOnly` 接入 `publint --strict` + `attw --pack . --profile esm-only` |
 | **R6** | 可选低优维护项：平铺源码目录按编译阶段子目录分层 | 低优可选 | 仅在 R4 删减死代码与配置合并稳定后按需推进，不与功能或架构删减捆绑 |
 
 ## R1：工程基线、纯 ESM 发布契约与工具链止血（已完成）
@@ -57,9 +57,11 @@
 3. **精细化 WXSS 规则保留、单次 AST 遍历与编译期诊断**：合并 `transformStyleProperties` 与 `removeUnsupportedStyleRules` 为单次 PostCSS AST 遍历；保留 `@media`（递归为内部选择器注入作用域类并拦截 `*` 通配符）、`@keyframes` / `@-webkit-keyframes`、`box-shadow`、`text-shadow` 与单函数 `filter`（对多函数组合 `filter` 输出含文件名与精确行号的编译警告），原生透传 `vh` / `vw`。
 4. **UI 视觉还原、快照同步与监听并发稳定性加固**：补齐 `packages/ui` 中 `Button`、`Spin`、`Switch` 的 `@keyframes` 旋转加载动画并恢复 `Input`、`Switch` 的 `box-shadow`，同步更新受影响的 17 个组件 `output.snap`（无状态内联组件 `Space` 保持 `.fmp-sfc-*` 不变）、`scripts/package-smoke.ts` 与架构边界门禁；修复 `compiler-watch-utils.ts` 中 `watcher.close()` 的在途编译任务排空竞态并收敛 Vitest 线程池上限（`maxThreads: 4`）。`examples/ui-showcase` 经官方 `wcc`（42 文件）、`wcsc`（40 文件）编译及模拟器 WebView + Skyline 双引擎加载验证均为 0 报错（模拟器双引擎已实测通过；物理手机真机待连线后做发版前抽检）。
 
-## R4：`v2.0` 架构收敛（已完成）
+## R4：开发期架构收敛（已完成）
 
 ### 已落地项与验证结果
+> **版本策略说明**：当前项目整体仍处于 dogfood 开发期，本次重构仅清理未接入主链路的内部死代码与重复配置加载器，**不拉升大版本号**，保持 `fuckmp@1.0.0` 与 `fuckmp-ui@0.1.0`。
+
 1. **物理删除未接入主链路的 41 个遗留源码文件与 23 个专属旧测试**：
    - 已物理删除 `src/plugins/`（**17 个文件**）、`src/runtime/`（**21 个文件**）及 3 个桥接文件（`src/compiler/runtime-integration.ts`、`src/compiler/runtime-integration-utils.ts`、`src/transformer/enhanced-script-transformer.ts`），合计 **41 个源码文件、7,717 行**，同步删除对应的 **23 个旧单测/集成测试文件**，并从 `src/index.ts` 与 `tsconfig.json` 移除全部遗留符号导出和 `@/runtime/*` 路径别名。
    - 构建产物类型声明 `dist/index.d.ts` 由 `104.99 KB` 进一步降至 **`81.29 KB`**（较初始 `120.55 KB` 累计缩减 `39.26 KB`），根库入口 `dist/index.js` 降至 `3.72 KB`。
@@ -70,17 +72,22 @@
    - 在 `src/transformer/ui/registry.ts` 导出 `Object.freeze` 锁定的 `FROZEN_BUILTIN_UI_COMPONENT_NAMES`（固定为既有 23 个基础组件），同步更新 `AGENTS.md` 与 `docs/ui-component-contract.md`，明确所有新组件与新需求统一在独立 SFC 包 `packages/ui`（`fuckmp-ui`）中演进。
    - 在 `tests/quality/architecture-boundaries.test.ts` 增加对已删除遗留目录/文件物理不存在、`src/index.ts` + `src/cli/index.ts` + `src/compiler/compiler.ts` 全入口传递依赖图零遗留耦合、`resolveProjectConfig()` 深度冻结及内置 UI 冻结清单的自动化断言；全量回归测试（根包 **145/146 文件、974 通过、5 跳过、0 失败**，`packages/ui` **21/21 通过**）全部绿灯。
 
-## R5：现代纯 ESM 工具链与发布校验门禁升级（下一阶段）
+## R5：现代纯 ESM 工具链与发布校验门禁升级（已完成）
 
-### 实施清单（独立依赖升级分支更新锁文件）
-1. **构建打包器**：`tsup` 于 2026-10-14 发布了 **`9.0.0`**（要求 Node `>= 22.18`，升级了 `esbuild` 与 `chokidar`），可优先平滑升级至 `tsup@^9.0.0`；后续仅在需要向 Rolldown 生态统一时再按需评估 `tsdown`。
-2. **测试、Lint 与基础依赖升级**：
-   - **Vitest**：从 `1.6.1` 升级至最新稳定版 **Vitest `5.1+`**（`5.1.2`）；
-   - **ESLint**：从 `eslint@8` + `@typescript-eslint/*@6` 升级至 **ESLint `10.x`** + 统一包 **`typescript-eslint@^8`**，并逐步将 `packages/ui`、`tests/` 纳入检查、分批收紧 `no-explicit-any`；
-   - **监听与 CLI**：`chokidar@^3.5.3` 升级至纯 ESM **`chokidar@^6`**，`commander@^11` 升级至纯 ESM **`commander@^15`**，`vue` 核心包补丁拉齐至 `^3.5.48`；
-   - **Babel 版本区间避坑**：停留在 Babel 7.x 时统一使用 **`^7.29.0`**（切勿写成 `>=7.29.21`，因为 `@babel/traverse` 的 `7.x` 分支最高版本为 `7.29.20`，写 `>=7.29.21` 会跨主版本装入 `8.x`）；若整体迁移至纯 ESM 的 **Babel `^8.1.8`**，需同步将 AST 中的 `typeParameters` 适配为 `typeArguments`；
-   - **TypeScript 版本红线**：保持在 `typescript@5.9.x` 或过渡版 `6.0.x`，待 `vue-tsc` 正式支持 TypeScript 7（Go 原生重写版）Compiler API 后再评估 TS 7。
-3. **发布契约自动化校验**：在 CI 与发包前检查中接入 `publint` 与 `@arethetypeswrong/cli`（`attw --pack`），强制校验根包与 `packages/ui` 的 `exports` 子路径及类型声明解析。
+### 已落地项、版本选型依据与不兼容行为适配
+1. **Node 引擎契约与打包器 / 编译工具链选型（零 peer / engine 告警）**：
+   - 根包与 `packages/ui` 统一声明 `"engines": { "node": ">=22.12.0" }`（对齐运行时依赖 `commander@15.1.0`、测试框架 `vitest@5.1.2` 与 `vite@8.4.6` 的最低 Node 要求），同时保持 `"peerDependencies": { "vue": "^3.5.35" }`，兼容消费端 `vue@3.5.35 ~ 3.5.48` 无冲突安装。
+   - **打包器保持 `tsup@^8.5.1` + `esbuild@^0.28.2`**：实测 npm 注册表中 `tsup@9.0.0`、`tsdown@0.23.13` 与 `@babel/*@8.1.8` 均强制声明 `engines.node: "^22.18.0 || ^24.11.0 || >=26.0.0"`，会将 Node `24.0 ~ 24.10`（含当前开发运行时 `24.9.0`）及 `22.12 ~ 22.17` 排除在外；因此打包器升级至 `tsup@8.5.1`，Babel 统一锁定在 `^7.29.0`（解析安装 `7.29.20` / `7.29.21`，避免误装 `8.x`）。
+   - **TypeScript 与 Sass 兼容边界**：`typescript` 升级至 `^5.9.3`、`vue-tsc` 升级至 `^3.4.5`（完全满足 `typescript-eslint@8.77.0` 的 `>=4.8.4 <6.1.0` peer 范围，规避 TS `6.x` / `7.x` 破坏性漂移）；`sass` 升级至 `1.x` 最新稳定版 `^1.109.0`（匹配 `vite@8.4.6` 的 `peerDependencies.sass: "^1.70.0"`，避免跨入 Dart Sass 2.0 破坏性变更），`@vue/compiler-sfc` 与 `@vue/reactivity` 拉齐至 `^3.5.48`。
+2. **五大核心上游破坏性变更适配**：
+   - **`@babel/traverse@7.29.20` ESM 实时绑定常量性修正**：Babel `7.29` 将 ES Module 导入绑定（`binding.kind === 'module'`）的 `binding.constant` 修正为 `false`；已在 `src/parser/script-injection-key.ts` 精确放行无本地违规（`constantViolations.length === 0`）的模块导入绑定，并继续由被导入模块的 AST 常量性校验兜底，恢复跨文件 `Symbol` 注入键静态解析（已全量排查 `src/` 内全部 54 处 `constant` 引用，确认其余调用点均限定于本地 `VariableDeclarator` / `FunctionDeclaration`）。
+   - **`chokidar@6.0.1` 纯 ESM 与移除 glob 监听适配**：移除 `src/compiler/compiler-watch-utils.ts` 与 `src/cli/commands/build-wxs-types.ts` 中已废弃的 `useFsEvents` 选项及 glob 模式，切换为目录根监听 + 基于 `fs.Stats` 的 `ignored` 过滤谓词与 `unknown` 错误类型收窄。
+   - **`eslint@10.17.0` + `@eslint/js@10.0.1` + `typescript-eslint@8.77.0` 扁平配置迁移**：移除旧拆分包 `@typescript-eslint/eslint-plugin`、`@typescript-eslint/parser` 与未使用的 `eslint-plugin-prettier`；修复 ESLint 10 新增 `preserve-caught-error`（补齐 `{ cause: error }`）与 `no-useless-assignment` 检出的 6 处源码问题，保持规则开启而非屏蔽。
+   - **`commander@15.1.0` 严格参数校验**：适配 Commander 15 默认 `allowExcessArguments(false)` 行为，规范化 5 个 CLI 子命令单测的父命令挂载方式。
+   - **`vitest@5.1.2` + `vite@8.4.6` 进程池隔离与构造器 Mock 规范**：将 `vitest.config.ts` 与 `packages/ui/vitest.config.mjs` 中已移除的 `poolOptions` 迁移至顶层 `pool: 'forks'` 与 `maxWorkers: 4`（隔离多 Worker 并发下的 `chokidar` 监听与 `libuv` 线程池竞争，并对齐 CLI 子进程超时预算），同步清理残留 `@/runtime` 别名并补齐 `@/config`；将单测中用作 `new` 构造器的箭头函数 Mock 改为标准 `function` 声明。
+3. **发布契约自动化门禁（`publint` + `attw`）**：
+   - 新增根脚本 `"check:exports": "publint --strict && publint packages/ui --strict && attw --pack . --profile esm-only"`，并接入 `prepublishOnly` 与 `.github/workflows/ci.yml`。
+   - 实测 `fuckmp` 与 `fuckmp-ui` 均通过 `publint --strict`（0 告警），`attw --pack . --profile esm-only` 对全部 4 个公开子路径（`fuckmp`、`fuckmp/wxs`、`fuckmp/wxs.d.ts`、`fuckmp/package.json`）在 `node16 (from ESM)` 与 `bundler` 解析模式下全部绿灯。
 
 ## R6：可选低优维护项——平铺目录分层
 

@@ -64,7 +64,7 @@ function inferExports(code: string, file: string): Map<string, string> | undefin
     ast = parse(code, { sourceType: 'script' })
   } catch (error) {
     const syntax = error as Error & { loc?: { line: number } }
-    throw new Error(`${file}:${syntax.loc?.line ?? 1}: ${syntax.message}`)
+    throw new Error(`${file}:${syntax.loc?.line ?? 1}: ${syntax.message}`, { cause: error })
   }
   for (const statement of ast.program.body) {
     if (statement.type !== 'ExpressionStatement' || statement.expression.type !== 'AssignmentExpression') continue

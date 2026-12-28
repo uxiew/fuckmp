@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { watch } from 'chokidar'
@@ -13,9 +14,13 @@ export async function prepareBuildWxsTypes(input: string, output: string, watchi
   if (!config?.isFile()) return
 
   const inputRoot = resolve(input)
-  const outputPath = relative(inputRoot, resolve(output))
+  const outputRoot = resolve(output)
+  const outputPath = relative(inputRoot, outputRoot)
   const ignores = ['**/node_modules/**']
-  if (outputPath && !isAbsolute(outputPath) && outputPath !== '..' && !outputPath.startsWith('..' + sep)) {
+  const isOutputInsideInput = Boolean(
+    outputPath && !isAbsolute(outputPath) && outputPath !== '..' && !outputPath.startsWith('..' + sep)
+  )
+  if (isOutputInsideInput) {
     ignores.push(fg.escapePath(outputPath.split(sep).join('/')) + '/**')
   }
   const pattern = '**/*.wxs'
@@ -25,19 +30,29 @@ export async function prepareBuildWxsTypes(input: string, output: string, watchi
 
   const refresh = async (file: string) => {
     try {
-      await updateWxsTypes(join(inputRoot, file), 'auto')
+      const target = isAbsolute(file) ? file : join(inputRoot, file)
+      await updateWxsTypes(target, 'auto')
     } catch (error) {
       logger.warn((error as Error).message)
     }
   }
   for (const file of sources) await refresh(file)
   if (watching) {
-    const watcher = watch(pattern, { cwd: inputRoot, ignored: ignores, followSymlinks: false, useFsEvents: false })
+    const watcher = watch('.', {
+      cwd: inputRoot,
+      followSymlinks: false,
+      ignored: (filePath: string, stats?: Stats) => {
+        const abs = resolve(inputRoot, filePath)
+        if (/(?:^|[\\/])node_modules(?:$|[\\/])/.test(abs)) return true
+        if (isOutputInsideInput && (abs === outputRoot || abs.startsWith(outputRoot + sep))) return true
+        return Boolean(stats?.isFile() && !/\.wxs$/i.test(filePath))
+      }
+    })
     let pending = Promise.resolve()
     watcher.on('all', (_event, file) => {
-      if (file.endsWith('.wxs')) pending = pending.then(() => refresh(file))
+      if (/\.wxs$/i.test(file)) pending = pending.then(() => refresh(file))
     })
-    watcher.on('error', error => logger.warn(error.message))
+    watcher.on('error', error => logger.warn(error instanceof Error ? error.message : String(error)))
     return watcher
   }
   return undefined

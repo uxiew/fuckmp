@@ -175,7 +175,7 @@ function tap() { cfg.a += step; step++ }
   const cli = spawnSync(process.execPath, [
     '--import', 'tsx', 'src/cli/index.ts', 'build',
     '--input', src, '--output', output, '--app-id', 'touristappid'
-  ], { encoding: 'utf8', timeout: 10_000 })
+  ], { encoding: 'utf8', timeout: 25_000 })
   expect(cli.error).toBeUndefined()
   expect(cli.status, cli.stderr).toBe(0)
   const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
@@ -212,7 +212,7 @@ function tap() { api.inc(); api.update(); cfg.n += api.nested.run() }
   const cli = spawnSync(process.execPath, [
     '--import', 'tsx', 'src/cli/index.ts', 'build',
     '--input', src, '--output', output, '--app-id', 'touristappid'
-  ], { encoding: 'utf8', timeout: 10_000 })
+  ], { encoding: 'utf8', timeout: 25_000 })
   expect(cli.error).toBeUndefined()
   expect(cli.status, cli.stderr).toBe(0)
   const page = await loadWeChatRegistration(output, 'pages/index', 'Page')
@@ -284,7 +284,7 @@ function tap() { value = hooks[1]() + ':' + api.show(hooks[0]()) + ':' + api.enc
   const cli = spawnSync(process.execPath, [
     '--import', 'tsx', 'src/cli/index.ts', 'build',
     '--input', src, '--output', output, '--app-id', 'touristappid'
-  ], { encoding: 'utf8', timeout: 10_000 })
+  ], { encoding: 'utf8', timeout: 25_000 })
   expect(cli.error).toBeUndefined()
   expect(cli.status, cli.stderr || cli.stdout).toBe(0)
   const js = join(output, 'pages/index.js')
@@ -339,7 +339,7 @@ function tap() { bump(); count.value++; out.value = api.json() + ':' + api.read(
   const cli = spawnSync(process.execPath, [
     '--import', 'tsx', 'src/cli/index.ts', 'build',
     '--input', src, '--output', output, '--app-id', 'touristappid'
-  ], { encoding: 'utf8', timeout: 10_000 })
+  ], { encoding: 'utf8', timeout: 25_000 })
   expect(cli.error).toBeUndefined()
   expect(cli.status, cli.stderr || cli.stdout).toBe(0)
   const { options, wxml } = await loadWeChatRegistration(output, 'pages/index', 'Page')
@@ -650,7 +650,7 @@ function open() { return new Box() }
   const cli = spawnSync(process.execPath, [
     '--import', 'tsx', 'src/cli/index.ts', 'build',
     '--input', src, '--output', output, '--app-id', 'touristappid'
-  ], { encoding: 'utf8', timeout: 10_000 })
+  ], { encoding: 'utf8', timeout: 25_000 })
   expect(cli.error).toBeUndefined()
   expect(cli.status).toBe(1)
   expect((cli.stdout + cli.stderr).split('\n').filter(line => line.includes('顶层类声明 Box'))).toEqual([

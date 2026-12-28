@@ -169,7 +169,7 @@ export class ConfigManager {
       const options = JSON.parse(json)
       return new ConfigManager({ ...defaults, ...options })
     } catch (error) {
-      throw new Error(`配置 JSON 解析失败: ${error}`)
+      throw new Error(`配置 JSON 解析失败: ${error}`, { cause: error })
     }
   }
 
@@ -182,7 +182,7 @@ export class ConfigManager {
       const loaded = loadProjectConfigFile(absolutePath) as Partial<CompilerOptions>
       return new ConfigManager({ ...defaults, ...loaded, configPath: absolutePath })
     } catch (error) {
-      throw new Error(`配置文件加载失败: ${error}`)
+      throw new Error(`配置文件加载失败: ${error}`, { cause: error })
     }
   }
 
@@ -205,7 +205,7 @@ export class ConfigManager {
         throw new Error('不支持的配置文件格式')
       }
     } catch (error) {
-      throw new Error(`配置文件保存失败: ${error}`)
+      throw new Error(`配置文件保存失败: ${error}`, { cause: error })
     }
   }
 

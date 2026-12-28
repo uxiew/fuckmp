@@ -23,7 +23,8 @@ export function resolveInjectionKey(node: t.Node | undefined, scope: Scope, file
   if (typeof value === 'string') return { key: value, packetKey: 'k_' + encodeKey(value) }
   if (!t.isIdentifier(node)) return null
   const binding = scope.getBinding(node.name)
-  if (!binding?.constant) return null
+  // @babel/traverse 7.29+ 将 ESM import 实时绑定（kind === 'module'）的 constant 置为 false，导出端常量性由下方目标模块 AST 校验保证
+  if (!binding || (!binding.constant && !(binding.kind === 'module' && binding.constantViolations.length === 0))) return null
   const path = binding.path
   if (path.isVariableDeclarator() && binding.kind === 'const') {
     const literal = readInjectionLiteral(path.node.init)

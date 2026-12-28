@@ -30,14 +30,9 @@ export default defineConfig({
     },
     testTimeout: 30000,
     hookTimeout: 30000,
-    pool: 'threads',
+    pool: 'forks',
     fileParallelism: true,
-    poolOptions: {
-      threads: {
-        maxThreads: 4,
-        minThreads: 1
-      }
-    }
+    maxWorkers: 4
   },
   resolve: {
     alias: {
@@ -45,8 +40,8 @@ export default defineConfig({
       '@/parser': resolve(rootDir, 'src/parser'),
       '@/transformer': resolve(rootDir, 'src/transformer'),
       '@/generator': resolve(rootDir, 'src/generator'),
-      '@/runtime': resolve(rootDir, 'src/runtime'),
       '@/compiler': resolve(rootDir, 'src/compiler'),
+      '@/config': resolve(rootDir, 'src/config'),
       '@/cli': resolve(rootDir, 'src/cli'),
       '@/utils': resolve(rootDir, 'src/utils'),
       '@/types': resolve(rootDir, 'src/types')

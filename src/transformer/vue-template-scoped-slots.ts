@@ -144,7 +144,7 @@ function loadChildSlots(file: string): ChildSlotInfo | null {
   const { mtimeMs } = statSync(file)
   const cached = childCache.get(file)
   if (cached?.mtimeMs === mtimeMs) return cached.info
-  let info: ChildSlotInfo | null = null
+  let info: ChildSlotInfo | null
   try {
     const { descriptor } = parseSfc(readFileSync(file, 'utf8'), { filename: file })
     const props = new Set<string>()

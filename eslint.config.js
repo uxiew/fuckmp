@@ -1,18 +1,16 @@
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
-import typescript from '@typescript-eslint/eslint-plugin'
-import typescriptParser from '@typescript-eslint/parser'
+import js from '@eslint/js'
+import tseslint from 'typescript-eslint'
 import prettierConfig from 'eslint-config-prettier'
-
-const eslintInternalRequire = createRequire(createRequire(import.meta.url).resolve('eslint/package.json'))
-const js = (await import(pathToFileURL(eslintInternalRequire.resolve('@eslint/js')).href)).default
 
 export default [
   js.configs.recommended,
+  ...tseslint.configs.recommended.map(config => ({
+    ...config,
+    files: ['src/**/*.ts']
+  })),
   {
     files: ['src/**/*.ts'],
     languageOptions: {
-      parser: typescriptParser,
       parserOptions: {
         ecmaVersion: 2022,
         sourceType: 'module'
@@ -32,11 +30,7 @@ export default [
         structuredClone: 'readonly'
       }
     },
-    plugins: {
-      '@typescript-eslint': typescript
-    },
     rules: {
-      ...typescript.configs.recommended.rules,
       ...prettierConfig.rules,
       'no-undef': 'off',
       'no-inner-declarations': 'off',
@@ -51,11 +45,12 @@ export default [
       '@typescript-eslint/no-namespace': ['error', { allowDeclarations: true }],
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/ban-types': 'off',
+      '@typescript-eslint/no-empty-object-type': 'off',
+      '@typescript-eslint/no-unsafe-function-type': 'off',
       '@typescript-eslint/explicit-function-return-type': 'off',
       '@typescript-eslint/explicit-module-boundary-types': 'off',
       '@typescript-eslint/no-non-null-assertion': 'off',
-      '@typescript-eslint/no-var-requires': 'error',
+      '@typescript-eslint/no-require-imports': 'error',
       'no-console': 'off',
       'no-debugger': 'warn',
       'prefer-const': 'error',

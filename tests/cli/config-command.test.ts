@@ -1,3 +1,4 @@
+import { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { configManagerConstructor, configManagerFromFile, loggerMock } = vi.hoisted(() => ({
@@ -29,11 +30,13 @@ describe('config command', () => {
 
   it('初始化默认配置文件', async () => {
     const saveToFile = vi.fn(async () => undefined)
-    configManagerConstructor.mockImplementationOnce(() => ({ saveToFile }))
+    configManagerConstructor.mockImplementationOnce(function () {
+      return { saveToFile }
+    })
     const { createConfigCommand } = await import('@/cli/commands/config.js')
-    const command = createConfigCommand()
+    const program = new Command().addCommand(createConfigCommand())
 
-    await command.parseAsync(['node', 'fuckmp', 'config', '--init'])
+    await program.parseAsync(['node', 'fuckmp', 'config', '--init'])
 
     expect(configManagerConstructor).toHaveBeenCalledTimes(1)
     expect(saveToFile).toHaveBeenCalledWith('vue3mp.config.js')
@@ -42,14 +45,16 @@ describe('config command', () => {
 
   it('显示配置时未找到配置文件则回退默认配置', async () => {
     configManagerFromFile.mockRejectedValueOnce(new Error('missing'))
-    configManagerConstructor.mockImplementationOnce(() => ({
-      toJSON: () => '{"default":true}'
-    }))
+    configManagerConstructor.mockImplementationOnce(function () {
+      return {
+        toJSON: () => '{"default":true}'
+      }
+    })
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const { createConfigCommand } = await import('@/cli/commands/config.js')
-    const command = createConfigCommand()
+    const program = new Command().addCommand(createConfigCommand())
 
-    await command.parseAsync(['node', 'fuckmp', 'config', '--show'])
+    await program.parseAsync(['node', 'fuckmp', 'config', '--show'])
 
     expect(configManagerFromFile).toHaveBeenCalledWith('vue3mp.config.js')
     expect(loggerMock.warn).toHaveBeenCalledWith('未找到配置文件，显示默认配置:')
@@ -63,9 +68,9 @@ describe('config command', () => {
       throw new Error(`process.exit(${code})`)
     })
     const { createConfigCommand } = await import('@/cli/commands/config.js')
-    const command = createConfigCommand()
+    const program = new Command().addCommand(createConfigCommand())
 
-    await expect(command.parseAsync(['node', 'fuckmp', 'config', '--validate']))
+    await expect(program.parseAsync(['node', 'fuckmp', 'config', '--validate']))
       .rejects.toThrow('process.exit(1)')
 
     expect(configManagerFromFile).toHaveBeenCalledWith('vue3mp.config.js')

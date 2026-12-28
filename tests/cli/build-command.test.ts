@@ -1,3 +1,4 @@
+import { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { compilerConstructor, configManagerFromFile, loggerMock } = vi.hoisted(() => ({
@@ -43,21 +44,23 @@ describe('build command', () => {
         }
       })
     })
-    compilerConstructor.mockImplementationOnce(() => ({
-      compile: vi.fn(async () => ({
-        errors: [],
-        success: [],
-        stats: {
-          success: 0,
-          failed: 0,
-          duration: 0
-        }
-      }))
-    }))
+    compilerConstructor.mockImplementationOnce(function () {
+      return {
+        compile: vi.fn(async () => ({
+          errors: [],
+          success: [],
+          stats: {
+            success: 0,
+            failed: 0,
+            duration: 0
+          }
+        }))
+      }
+    })
     const { createBuildCommand } = await import('@/cli/commands/build.js')
-    const command = createBuildCommand()
+    const program = new Command().addCommand(createBuildCommand())
 
-    await command.parseAsync([
+    await program.parseAsync([
       'node',
       'fuckmp',
       'build',
@@ -91,21 +94,23 @@ describe('build command', () => {
         }
       })
     })
-    compilerConstructor.mockImplementationOnce(() => ({
-      compile: vi.fn(async () => ({
-        errors: [],
-        success: [],
-        stats: {
-          success: 0,
-          failed: 0,
-          duration: 0
-        }
-      }))
-    }))
+    compilerConstructor.mockImplementationOnce(function () {
+      return {
+        compile: vi.fn(async () => ({
+          errors: [],
+          success: [],
+          stats: {
+            success: 0,
+            failed: 0,
+            duration: 0
+          }
+        }))
+      }
+    })
     const { createBuildCommand } = await import('@/cli/commands/build.js')
-    const command = createBuildCommand()
+    const program = new Command().addCommand(createBuildCommand())
 
-    await command.parseAsync([
+    await program.parseAsync([
       'node',
       'fuckmp',
       'build',
@@ -138,9 +143,9 @@ describe('build command', () => {
       throw new Error(`process.exit(${code})`)
     })
     const { createBuildCommand } = await import('@/cli/commands/build.js')
-    const command = createBuildCommand()
+    const program = new Command().addCommand(createBuildCommand())
 
-    await expect(command.parseAsync([
+    await expect(program.parseAsync([
       'node',
       'fuckmp',
       'build',
@@ -169,9 +174,9 @@ describe('build command', () => {
       throw new Error(`process.exit(${code})`)
     })
     const { createBuildCommand } = await import('@/cli/commands/build.js')
-    const command = createBuildCommand()
+    const program = new Command().addCommand(createBuildCommand())
 
-    await expect(command.parseAsync([
+    await expect(program.parseAsync([
       'node',
       'fuckmp',
       'build',
@@ -245,9 +250,9 @@ async function expectInvalidSamePathToExit(args: string[]): Promise<void> {
     throw new Error(`process.exit(${code})`)
   })
   const { createBuildCommand } = await import('@/cli/commands/build.js')
-  const command = createBuildCommand()
+  const program = new Command().addCommand(createBuildCommand())
 
-  await expect(command.parseAsync([
+  await expect(program.parseAsync([
     'node',
     'fuckmp',
     'build',
@@ -264,21 +269,23 @@ async function expectCompileErrorsToExit(errors: Array<{ file: string; message: 
   const exit = vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null | undefined) => {
     throw new Error(`process.exit(${code})`)
   })
-  compilerConstructor.mockImplementationOnce(() => ({
-    compile: vi.fn(async () => ({
-      errors,
-      success: [],
-      stats: {
-        success: 0,
-        failed: errors.length,
-        duration: 0
-      }
-    }))
-  }))
+  compilerConstructor.mockImplementationOnce(function () {
+    return {
+      compile: vi.fn(async () => ({
+        errors,
+        success: [],
+        stats: {
+          success: 0,
+          failed: errors.length,
+          duration: 0
+        }
+      }))
+    }
+  })
   const { createBuildCommand } = await import('@/cli/commands/build.js')
-  const command = createBuildCommand()
+  const program = new Command().addCommand(createBuildCommand())
 
-  await expect(command.parseAsync([
+  await expect(program.parseAsync([
     'node',
     'fuckmp',
     'build',

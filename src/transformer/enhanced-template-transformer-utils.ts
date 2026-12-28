@@ -179,7 +179,7 @@ function mapEnhancedTemplateAttributeName(tagName: string, attrName: string): st
 export function transformEnhancedTemplateClassBinding(staticClass: string, dynamicClass: string): string {
   if (!staticClass && !dynamicClass) return ''
 
-  let classExpression = ''
+  let classExpression: string
 
   if (dynamicClass) {
     let dynamicExpression = ''

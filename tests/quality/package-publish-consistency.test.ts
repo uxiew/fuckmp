@@ -57,7 +57,7 @@ describe('npm 发布包契约一致性', () => {
     expect(fullPkg.type).toBe('module')
     expect(fullPkg.sideEffects).toBe(false)
     expect(fullPkg.engines).toMatchObject({
-      node: '>=22.0.0'
+      node: '>=22.12.0'
     })
     expect(fullPkg.exports).toMatchObject({
       '.': {

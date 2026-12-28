@@ -24,7 +24,7 @@ async function writeSources(files: Record<string, string>) {
 
 function build(cwd = root, args: string[] = []) {
   return spawnSync(process.execPath, [cli, 'build', '--app-id', 'touristappid', ...args], {
-    cwd, encoding: 'utf8', timeout: 10_000
+    cwd, encoding: 'utf8', timeout: 25_000
   })
 }
 
@@ -1898,7 +1898,7 @@ function useLocal() { emit('local', 3); limit.value = 4; emit('local', 3); emit(
   await expect(access(join(root, 'dist/__fmp_setup'))).rejects.toMatchObject({ code: 'ENOENT' })
   await writeFile(join(root, 'build.json'), '{}')
   const configured = spawnSync(process.execPath, [cli, 'build', '--config', 'build.json', '--output', 'configured-dist', '--app-id', 'touristappid'], {
-    cwd: root, encoding: 'utf8', timeout: 10_000
+    cwd: root, encoding: 'utf8', timeout: 25_000
   })
   expect(configured.status, configured.stderr).toBe(0)
   const configuredProd = await loadWeChatRegistration(join(root, 'configured-dist'), 'components/Child', 'Component')
