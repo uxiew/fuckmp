@@ -2,8 +2,9 @@
  * 路径解析工具
  */
 
-import { resolve, relative, dirname, join, isAbsolute } from 'path'
+import { resolve, dirname, join, isAbsolute } from 'path'
 import { logger } from './logger.js'
+import { projectRelativePath } from './path-utils.js'
 
 /**
  * 路径别名配置
@@ -78,7 +79,7 @@ export class PathResolver {
     const fromDir = dirname(fromFile)
 
     // 计算相对路径
-    let relativePath = relative(fromDir, resolvedToFile)
+    let relativePath = projectRelativePath(fromDir, resolvedToFile)
 
     // 确保使用正斜杠（小程序要求）
     relativePath = relativePath.replace(/\\/g, '/')

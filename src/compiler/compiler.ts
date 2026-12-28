@@ -37,7 +37,7 @@ import { PluginManager, createDefaultPluginManager } from '@/plugins/index.js'
 import { UserConfigManager } from '@/config/user-config.js'
 import { RuntimeInjector } from './runtime-injector'
 import { createHash } from 'node:crypto'
-import { basename, dirname, relative, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import type { FSWatcher } from 'chokidar'
 import { PackageSfcResolver } from './package-sfc-resolver.js'
@@ -49,7 +49,7 @@ import { registerNativeSfc } from '@/transformer/sfc-native-events.js'
 import type { ScriptParseResult } from '@/parser/index.js'
 import { composableImportOrigins } from '@/parser/script-setup-modules.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
-import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory } from '@/utils/index.js'
+import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory, canonicalPath, projectPath, projectRelativePath } from '@/utils/index.js'
 /**
  * 主编译器类
  */
@@ -163,9 +163,9 @@ export class Vue3MiniprogramCompiler {
       const context = createInitialTransformContext(filePath, hasScoped)
       const { input, output } = this.configManager.getOptions()
       const userConfig = this.userConfigManager.getLoadedConfig()
-      const route = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
+      const route = projectRelativePath(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
       const independentRoot = getIndependentRoot(route, this.configGenerator.projectApp)
-      context.isPage = outputSource === filePath && !this.localComponents.has(resolve(filePath)) && (context.isPage || isDeclaredPage(route, this.configGenerator.projectApp))
+      context.isPage = outputSource === filePath && !this.localComponents.has(canonicalPath(filePath)) && (context.isPage || isDeclaredPage(route, this.configGenerator.projectApp))
 
       const results = await this.wxs.trackConsumer(filePath, outputSource, dependencies =>
         this.parseAndTransform(parseResult, context, warnings, outputSource, dependencies, setupConsumer.track, independentRoot))
@@ -205,7 +205,7 @@ export class Vue3MiniprogramCompiler {
       if ('wxml' in generateResult) {
         const isPackage = outputSource !== filePath
         const assets = new PackageSfcAssets(filePath, output, isPackage ? undefined : input)
-        const destination = relative(input, outputSource)
+        const destination = projectRelativePath(input, outputSource)
         generateResult.wxml = assets.rewriteWxml(generateResult.wxml, destination)
         if (results.wxs?.length) generateResult.wxml = results.wxs.join('\n') + '\n' + generateResult.wxml
         if (isPackage) generateResult.wxss = assets.rewriteWxss(generateResult.wxss, message => this.warnPackageAsset(filePath, message, warnings))
@@ -351,7 +351,7 @@ export class Vue3MiniprogramCompiler {
     outputSource: string, wxsDependencies: Set<string>, trackSetupDependency: (file: string, missing?: boolean) => void, independentRoot?: string) {
     const { input, output } = this.configManager.getOptions()
     const config = this.userConfigManager.getConfig()
-    const key = relative(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
+    const key = projectRelativePath(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')
     const usingComponents = (context.isPage ? config.pages?.[key] : config.components?.[key])?.usingComponents
     return parseAndTransformSfcSections(
       parseResult,
@@ -401,7 +401,7 @@ export class Vue3MiniprogramCompiler {
         if (!resolved) continue
         const { target, isPackage } = resolved
         if (target === importer && context.isPage) throw new InlineSfcError(importer, importLine, '页面不能作为原生组件引用自身；请提取为组件')
-        const route = relative(this.configManager.getOptions().input, target).replace(/\\/g, '/').replace(/\.vue$/, '')
+        const route = projectRelativePath(this.configManager.getOptions().input, target).replace(/\\/g, '/').replace(/\.vue$/, '')
         if (!isPackage && isDeclaredPage(route, this.configGenerator.projectApp)) throw new InlineSfcError(importer, importLine, `已声明的页面 "${route}" 不能用作组件；请提取为独立组件`)
         if (target === importer) { registerSelfComponent(context, binding.local.name, outputSource, isGenericSfc(caller)); continue }
         const candidate = await this.getInlineCandidate(target, isPackage, warnings)
@@ -427,7 +427,7 @@ export class Vue3MiniprogramCompiler {
           registerNativeSfc(context, binding.local.name, target, candidate.emits ?? [], candidate.fallbackSlots, candidate.generic)
           continue
         }
-        const identity = relative(input, target).replace(/\\/g, '/')
+        const identity = projectRelativePath(input, target).replace(/\\/g, '/')
         const key = createHash('sha256').update(identity).digest('hex').slice(0, 16)
         const name = basename(target, '.vue').replace(/[^\w-]/g, '-').toLowerCase()
         const virtual = resolve(input, '__fmp_packages', key + '-' + name + '.vue')
@@ -454,7 +454,8 @@ export class Vue3MiniprogramCompiler {
     }
     const localPath = !packageTarget && imported === 'default' && source.endsWith('.vue')
       ? source.startsWith('.') ? resolve(dirname(importer), source) : this.pathResolver.resolveAlias(source) : undefined
-    const target = packageTarget ?? (localPath && existsSync(localPath) ? realpathSync(localPath) : undefined)
+    const resolved = packageTarget ?? (localPath && existsSync(localPath) ? realpathSync(localPath) : undefined)
+    const target = resolved ? projectPath(this.configManager.getOptions().input, resolved) : undefined
     return target ? { target, isPackage: Boolean(packageTarget || packaged) } : undefined
   }
 
@@ -476,7 +477,7 @@ export class Vue3MiniprogramCompiler {
     const considerInline = mode === 'inline' || packaged && mode !== 'native'
     let issue = considerInline ? inlineScriptIssue(parsed) : nativeInlineDependencyIssue(parsed, mode)
     if (considerInline && !issue) {
-      const ctx = Object.assign(createInitialTransformContext(target, false), { sourcePath: relative(this.configManager.getOptions().input, target).replace(/\\/g, '/') })
+      const ctx = Object.assign(createInitialTransformContext(target, false), { sourcePath: projectRelativePath(this.configManager.getOptions().input, target).replace(/\\/g, '/') })
       const children = new Map<string, InlineSfc>()
       let script: ScriptParseResult | undefined
       if (parsed.script?.setup && !parsed.descriptor.script) {

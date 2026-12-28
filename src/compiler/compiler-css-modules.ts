@@ -2,13 +2,12 @@ import { parseExpression } from '@babel/parser'
 import * as t from '@babel/types'
 import { compileStyleAsync } from '@vue/compiler-sfc'
 import { createHash } from 'node:crypto'
-import { relative } from 'node:path'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import { getVueImportName } from '@/parser/script-binding-utils.js'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
 import { lowerSfcCssBindings } from '@/transformer/sfc-css-bindings.js'
 import type { ParseResult, TransformContext } from '@/types/index.js'
-import { parseScript, traverseAST } from '@/utils/index.js'
+import { parseScript, projectRelativePath, traverseAST } from '@/utils/index.js'
 import { applySourceEdits, type SourceEdit } from './compiler-source-edits.js'
 import { createVueStyleParseOptions, type CompilerStylePipelineDependencies } from './compiler-style-utils.js'
 
@@ -24,7 +23,7 @@ export async function prepareCssModules(parsed: ParseResult, context: TransformC
     const style = parsed.styles[index]!
     const css = await styleParser.parseStyle(style.content, style.lang, parsed.filename,
       { ...createVueStyleParseOptions(style, parsed.filename, sourcemap), preserveKeyframes: true })
-    const identity = relative(inputRoot, parsed.filename).replaceAll('\\', '/')
+    const identity = projectRelativePath(inputRoot, parsed.filename).replaceAll('\\', '/')
     const id = createHash('sha256').update(identity + '\0' + name).digest('hex').slice(0, 12)
     const result = await compileStyleAsync({
       filename: parsed.filename, id, source: lowerSfcCssBindings(css.css, context), modules: true,

@@ -46,7 +46,7 @@ export class PackageSfcResolver {
 
   private trace(path: string, binding: string, seen: Set<string>): string | undefined {
     if (path.endsWith('.vue')) {
-      return binding === 'default' && existsSync(path) ? realpathSync(path) : undefined
+      return binding === 'default' && existsSync(path) ? resolve(path) : undefined
     }
     const file = [path, ...['.js', '.mjs', '.ts', '.mts', '/index.js', '/index.ts'].map(ext => path + ext)]
       .find(candidate => /\.(?:[mc]?js|[mc]?ts|tsx|jsx)$/.test(candidate) && existsSync(candidate))

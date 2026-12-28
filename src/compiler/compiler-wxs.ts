@@ -8,7 +8,7 @@ import type { NodePath } from '@babel/traverse'
 import type { Node } from '@babel/types'
 import { WxsError, type WxsDeclaration } from '@/parser/wxs-declarations.js'
 import type { TransformContext } from '@/types/index.js'
-import { traverseAST, type PathResolver } from '@/utils/index.js'
+import { canonicalPath, projectPath, projectRelativePath, traverseAST, type PathResolver } from '@/utils/index.js'
 
 const portable = (path: string) => path.replace(/\\/g, '/')
 const external = (path: string) => isAbsolute(path) || path === '..' || path.startsWith('../')
@@ -61,7 +61,9 @@ export class CompilerWxs {
   }
 
   getConsumers(source: string) {
-    return [...this.consumers].filter(([, { dependencies }]) => dependencies.has(source))
+    const canonical = canonicalPath(source)
+    return [...this.consumers].filter(([, { dependencies }]) =>
+      dependencies.has(source) || [...dependencies].some(dependency => canonicalPath(dependency) === canonical))
   }
 
   removeConsumer(outputSource: string): void {
@@ -73,7 +75,7 @@ export class CompilerWxs {
   }
 
   async removeSourceFile(file: string, input: string, output: string): Promise<void> {
-    const path = portable(relative(input, file))
+    const path = portable(projectRelativePath(input, file))
     if (external(path) || path === 'helpers.wxs') return
     const target = resolve(output, path)
     await rm(target, { force: true })
@@ -85,8 +87,10 @@ export class CompilerWxs {
     input: string, output: string, resolver: PathResolver, methods: Readonly<Record<string, unknown>> | undefined,
     warn: WxsWarning, dependencies: Set<string>, independentRoot?: string
   ): Promise<string[]> {
-    const destination = resolve(output, relative(input, outputSource))
+    const destination = resolve(output, projectRelativePath(input, outputSource))
     const root = realpathSync(input)
+    const reportFile = (file: string) => projectPath(input, file)
+    const reportWarn: WxsWarning = (file, line, message) => warn(reportFile(file), line, message)
     const files = new Map<string, string>()
     const content = new Map<string, string>()
     const pending = new Set<string>()
@@ -105,7 +109,7 @@ export class CompilerWxs {
       return target
     }
     const resolveFile = (source: string, file: string, line: number) => {
-      if (!/\.wxs$/i.test(source)) throw new WxsError(file, line, `只能引用 .wxs 文件：${source}`)
+      if (!/\.wxs$/i.test(source)) throw new WxsError(reportFile(file), line, `只能引用 .wxs 文件：${source}`)
       const candidates = [source.startsWith('/') ? resolve(input, '.' + source) : resolve(dirname(file), resolver.resolveAlias(source))]
       if (!/^[./]/.test(source)) {
         try { candidates.push(createRequire(file).resolve(source)) } catch {}
@@ -120,17 +124,17 @@ export class CompilerWxs {
           }
         } catch {}
       }
-      throw new WxsError(file, line, `找不到 WXS 文件：${source}`)
+      throw new WxsError(reportFile(file), line, `找不到 WXS 文件：${source}`)
     }
     const rewrite = async (code: string, file: string, line: number, from: string, inline = false) => {
-      const { dependencies, terminators } = inspectWxs(code, file, line, methods, warn)
+      const { dependencies, terminators } = inspectWxs(code, reportFile(file), line, methods, reportWarn)
       const replacements: { start: number; end: number; text: string }[] = []
       for (const { source, line, start, end } of dependencies) {
         const dependency = resolveFile(source, file, line)
         if (pending.has(dependency)) {
           const chain = [...pending]
           const cycle = [...chain.slice(chain.indexOf(dependency)), dependency]
-          throw new WxsError(file, line, `不支持循环 require：${cycle.map(path => portable(relative(root, path))).join(' → ')}`)
+          throw new WxsError(reportFile(file), line, `不支持循环 require：${cycle.map(path => portable(relative(root, path))).join(' → ')}`)
         }
         const target = await visit(dependency)
         const relativePath = link(from, target)

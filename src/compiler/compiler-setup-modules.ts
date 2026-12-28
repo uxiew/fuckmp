@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { dirname, extname, relative, resolve } from 'node:path'
+import { dirname, extname, resolve } from 'node:path'
 import { build, type BuildFailure, type Plugin } from 'esbuild'
-import { writeFile } from '@/utils/index.js'
+import { projectPath, projectRelativePath, writeFile } from '@/utils/index.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import type { SetupModuleImports } from '@/parser/script-setup-modules.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
@@ -20,7 +20,7 @@ export async function emitSetupModules(
   independentRoot?: string, trackDependency?: (file: string, missing?: boolean) => void, inputRoot = process.cwd()
 ): Promise<CompiledRuntimeRecord['setupModule']> {
   const sourceRoot = resolve(inputRoot)
-  const sourceId = (file: string) => relative(sourceRoot, file).replace(/\\/g, '/')
+  const sourceId = (file: string) => projectRelativePath(sourceRoot, file).replace(/\\/g, '/')
   const moduleSources = new Map<string, string>()
   const files = new Map<string, string>()
   const locations = new Map<string, number>()
@@ -138,7 +138,7 @@ export async function emitSetupModules(
     }
     if (diagnostic?.location?.file === '<stdin>') line = bindings[diagnostic.location.line - 1]?.line ?? line
     const location = diagnostic?.location
-    const origin = location?.file && location.file !== '<stdin>' ? ` (${resolve(sourceRoot, location.file)}:${location.line})` : ''
+    const origin = location?.file && location.file !== '<stdin>' ? ` (${projectPath(sourceRoot, resolve(sourceRoot, location.file))}:${location.line})` : ''
     const alternative = typeof diagnostic?.detail === 'string' ? diagnostic.detail : '请改用可在小程序运行的 JavaScript/TypeScript 模块'
     throw new NativeFunctionCodegenError(scriptStart + line - 1,
       `setup 导入不能生成原生模块：${diagnostic?.text ?? String(error)}${origin}；${alternative}`, importer, error)

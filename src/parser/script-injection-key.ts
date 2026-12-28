@@ -1,8 +1,8 @@
 import { readFileSync, realpathSync } from 'node:fs'
-import { relative, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import type { Scope } from '@babel/traverse'
 import * as t from '@babel/types'
-import { parseScript, traverseAST } from '@/utils/index.js'
+import { parseScript, projectRelativePath, traverseAST } from '@/utils/index.js'
 import { resolveLocalComposableFile } from './script-composable-resolver.js'
 import { readStaticScriptValue, unwrapSetupLiteral } from './script-static-value.js'
 
@@ -31,7 +31,7 @@ export function resolveInjectionKey(node: t.Node | undefined, scope: Scope, file
   }
   if (path.isVariableDeclarator() && binding.kind === 'const' &&
     !path.scope.getBinding('Symbol') && isSymbolDeclaration(path.node.init)) {
-    const key = relative(inputRoot, filename) + '#' + node.name
+    const key = projectRelativePath(inputRoot, filename) + '#' + node.name
     return { key, packetKey: 's_' + encodeKey(key) }
   }
   if ((!path.isImportSpecifier() && !path.isImportDefaultSpecifier()) || !path.parentPath.isImportDeclaration()) return null
@@ -76,7 +76,7 @@ export function resolveInjectionKey(node: t.Node | undefined, scope: Scope, file
     }
     const local = exports.get(name)
     if (!local || !symbols.has(local)) return null
-    const key = relative(inputRoot, target) + '#' + local
+    const key = projectRelativePath(inputRoot, target) + '#' + local
     return { key, packetKey: 's_' + encodeKey(key) }
   } catch {
     return null

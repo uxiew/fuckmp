@@ -45,7 +45,9 @@ export function addScopedStyles(css: string, scopeId: string, preserveKeyframes 
  * 将 scoped 标记追加到选择器末端，同时保留 `:nth-child(...)` 这类函数伪类的括号。
  */
 function addScopeToSelector(selector: string, scopeId: string, deepAnchor = false): string {
-  if (selector === ':host' || selector === 'page') return selector
+  // 注释会跟在选择器前面。:host 是组件宿主，不能改成 [data-v]:host，否则满宽规则不会生效。
+  const bare = selector.replace(/\/\*[\s\S]*?\*\//g, '').trim()
+  if (bare === ':host' || bare === 'page' || /^:host(?:[.:#[(]|$)/.test(bare)) return selector
   const deep = selector.match(/^(.*?):deep\(([^()]*)\)(.*)$/)
   if (deep) {
     const [, ancestor, target, suffix] = deep

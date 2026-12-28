@@ -1,11 +1,11 @@
-import { isAbsolute, relative, resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import type { UserConfig } from '@/config/user-config.js'
 import { buildSubpackages, configuredSubpackages, findSubpackageRoot, isDeclaredPage } from '@/generator/config-generator-utils.js'
 import { NativeFunctionCodegenError } from '@/parser/native-function-codegen.js'
 import { toKebabCase } from '@/transformer/vue-template-node-basic-utils.js'
 import { nativeComponentPlaceholders } from '@/transformer/vue-template-refs.js'
 import type { TransformContext } from '@/types/index.js'
-import { scanVueFiles } from '@/utils/index.js'
+import { canonicalPath, projectRelativePath, scanVueFiles } from '@/utils/index.js'
 import { InlineSfcError } from './compiler-result-utils.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 
@@ -53,13 +53,13 @@ export async function registerCrossPackageComponent(context: TransformContext, i
       `原生 ${asyncLoader ? 'defineAsyncComponent' : '静态组件导入'} 无法注册 <${name}>：${reason}；请将组件移至当前包，或改用普通分包中的本地 .vue 组件`, context.filename)
   }
   if (!target || target.isPackage) return asyncLoader ? fail('找不到可静态注册的项目内组件') : false
-  const route = (file: string) => relative(input, file).replaceAll('\\', '/').replace(/\.vue$/, '')
+  const route = (file: string) => projectRelativePath(input, file).replaceAll('\\', '/').replace(/\.vue$/, '')
   const destination = route(target.target)
   if (destination.startsWith('../') || isAbsolute(destination)) return fail('组件位于项目源码目录之外')
   const caller = route(output)
   const configured = configuredSubpackages(app)
   const inferPackages = async () => {
-    const pages = (await scanVueFiles(input)).filter(file => !localComponents.has(file))
+    const pages = (await scanVueFiles(input)).filter(file => !localComponents.has(canonicalPath(file)))
       .map(route).filter(file => file.includes('/pages/') || file.startsWith('pages/') || isDeclaredPage(file, app))
     return buildSubpackages(pages, configured, app?.pages)
   }

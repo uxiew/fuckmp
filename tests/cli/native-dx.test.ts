@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
+import { realpathSync } from 'node:fs'
 import { access, cp, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { checkAndRemoveCliProject } from '../helpers/cli-output.js'
 import { tmpdir } from 'node:os'
@@ -48,7 +49,8 @@ export const make = () => ref(1)`
     expect(result.status, log).toBe(1)
     expect(log).toMatch(/pages[/\\]i\.vue:4:.*工具模块不能依赖 Vue/)
     const origin = log.match(/\(([^()\n]*usesVue\.ts):1\)/)?.[1]
-    expect(origin).toBe(join(root, 'src/utils/usesVue.ts'))
+    // Node 子进程会把 macOS 的 /var 收成 /private/var，这里比的是同一个文件。
+    expect(realpathSync(origin!)).toBe(realpathSync(join(root, 'src/utils/usesVue.ts')))
     await expect(access(origin!)).resolves.toBeUndefined()
   }
 })

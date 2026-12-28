@@ -2,6 +2,7 @@
  * 路径处理工具
  */
 
+import { existsSync, realpathSync } from 'node:fs'
 import { resolve, relative, dirname, basename, extname, join, normalize, sep } from 'path'
 import { fileURLToPath } from 'url'
 
@@ -24,6 +25,45 @@ export function resolvePath(...paths: string[]): string {
  */
 export function getRelativePath(from: string, to: string): string {
   return normalizePath(relative(from, to))
+}
+
+/**
+ * 把路径收成磁盘上的真实路径。
+ * macOS 上 `/var` 是 `/private/var` 的符号链接；一边 realpath、一边不 realpath 时，
+ * `relative()` 会算出 `../../private/var/...`，编译器就会把项目内文件误判成目录外。
+ */
+export function canonicalPath(filePath: string): string {
+  const resolved = resolve(filePath)
+  const missing: string[] = []
+  let current = resolved
+  try {
+    while (!existsSync(current)) {
+      const parent = dirname(current)
+      if (parent === current) return resolved
+      missing.unshift(basename(current))
+      current = parent
+    }
+    return missing.length ? resolve(realpathSync(current), ...missing) : realpathSync(current)
+  } catch {
+    return resolved
+  }
+}
+
+/**
+ * 计算文件相对项目根的路径，两边都先收成真实路径。
+ */
+export function projectRelativePath(root: string, filePath: string): string {
+  return relative(canonicalPath(root), canonicalPath(filePath))
+}
+
+/**
+ * 把项目内文件收成与项目根同一前缀的路径。
+ * 诊断和扫描结果继续用调用方传入的根路径，内部引用则不再混用 `/var` 与 `/private/var`。
+ */
+export function projectPath(root: string, filePath: string): string {
+  const relativePath = projectRelativePath(root, filePath)
+  if (relativePath.startsWith('..') || isAbsolutePath(relativePath)) return resolve(filePath)
+  return resolve(root, relativePath)
 }
 
 /**
@@ -119,7 +159,7 @@ export function getOutputPath(
   outputDir: string,
   newExt?: string
 ): string {
-  const relativePath = getRelativePath(inputDir, inputPath)
+  const relativePath = normalizePath(projectRelativePath(inputDir, inputPath))
   let outputPath = resolvePath(outputDir, relativePath)
 
   if (newExt) {

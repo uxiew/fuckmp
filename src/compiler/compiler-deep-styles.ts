@@ -1,11 +1,11 @@
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import type { SFCStyleBlock } from '@vue/compiler-sfc'
 import { parse, type HTMLElement } from 'node-html-parser'
 import postcss from 'postcss'
 import type { UserConfig } from '@/config/user-config.js'
 import type { StyleTransformResult } from '@/transformer/index.js'
 import type { CompileResult } from '@/types/index.js'
-import { getOutputPath, logger, writeFile, type PathResolver } from '@/utils/index.js'
+import { getOutputPath, logger, projectRelativePath, writeFile, type PathResolver } from '@/utils/index.js'
 import { applyUserConfigToJson } from './compiler-config-utils.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 
@@ -69,7 +69,7 @@ export async function refreshDeepStyles(
           .replace(/(?:\.vue|\.js|\.ts)?$/, '.vue')
         if (seen.has(target)) continue
         const child = components.get(target)
-        const override = userConfig?.components?.[relative(inputRoot, target).replace(/\\/g, '/').replace(/\.vue$/, '')]
+        const override = userConfig?.components?.[projectRelativePath(inputRoot, target).replace(/\\/g, '/').replace(/\.vue$/, '')]
         const boundary = { tag, target, isolated: override?.styleIsolation === 'isolated' || override?.options?.styleIsolation === 'isolated' }
         if (!child?.renderedWxml) {
           if (!parents.length) opaque.set(host, boundary)

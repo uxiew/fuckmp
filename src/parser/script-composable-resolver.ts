@@ -2,11 +2,11 @@
  * 跨文件本地 composable 模块解析工具。
  */
 
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, extname, relative, resolve } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, extname, resolve } from 'node:path'
 import * as t from '@babel/types'
 import { NATIVE_PAGE_LIFECYCLE_HOOKS } from '@/types/index.js'
-import { parseScript, traverseAST } from '@/utils/index.js'
+import { parseScript, projectRelativePath, traverseAST } from '@/utils/index.js'
 import { getVueCallName } from './script-binding-utils.js'
 import { readStaticScriptValue, type StaticValue } from './script-static-value.js'
 import { isSetupUtilityImport } from './script-setup-modules.js'
@@ -79,7 +79,7 @@ export function loadExternalComposable(
   const ast = parseScript(readFileSync(sourceFile, 'utf8'))
   const vueAliases = collectImportAliases(ast, 'vue')
   const pageHookAliases = collectImportAliases(ast, nativePageHookSources)
-  const { sharedState, moduleBindings } = collectModuleState(ast, relative(inputRoot, realpathSync(sourceFile)))
+  const { sharedState, moduleBindings } = collectModuleState(ast, projectRelativePath(inputRoot, sourceFile))
   const utilityImports: ResolvedExternalComposable['utilityImports'] = new Map()
   for (const stmt of ast.program.body) {
     if (!t.isImportDeclaration(stmt) || stmt.importKind === 'type' || !isSetupUtilityImport(stmt.source.value)) continue

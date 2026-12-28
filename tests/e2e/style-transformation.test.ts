@@ -485,5 +485,25 @@ $spacing: 20rpx;
       expect(wxssContent).toMatch(/\.content\[data-v-[a-z0-9]{6}\]/)
       expect(wxssContent).toMatch(/\.text\[data-v-[a-z0-9]{6}\]/)
     })
+    it('scoped 组件样式里的 :host 保持原样，注释也不能把它改成 [data-v]:host', async () => {
+      const vueContent = `<template>
+  <view class="host-fill">满宽</view>
+</template>
+<style scoped>
+/* 自定义组件默认按内容收缩 */
+:host { display: block; width: 100%; }
+.host-fill { width: 100%; }
+</style>`
+
+      const filePath = await createTestFile('components/HostFill.vue', vueContent)
+      testFiles.push('components/HostFill.vue')
+
+      await compiler.compileFile(filePath)
+
+      const wxssContent = await readTestFile('output/components/HostFill.wxss')
+      expect(wxssContent).toMatch(/:host\s*\{\s*display:\s*block;\s*width:\s*100%;\s*\}/)
+      expect(wxssContent).not.toMatch(/\[data-v-[a-z0-9]{6}\]:host/)
+      expect(wxssContent).toMatch(/\.host-fill\[data-v-[a-z0-9]{6}\]/)
+    })
   })
 })

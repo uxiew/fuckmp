@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 import postcss from 'postcss'
 import type { VueTemplateNode } from '@/parser/vue-template-ast.js'
+import { canonicalPath, projectRelativePath } from '@/utils/index.js'
 
 const extensions = new Set('png jpg jpeg gif webp svg ico bmp avif apng woff woff2 ttf otf eot wxs mp3 wav mp4 webm'.split(' '))
 const wxssTypes: Readonly<Record<string, string>> = {
@@ -24,12 +25,12 @@ export class PackageSfcAssets {
 
   constructor(private readonly source: string, private readonly output: string, private readonly projectRoot?: string) {
     if (projectRoot) {
-      this.packageRoot = realpathSync(projectRoot)
+      this.packageRoot = canonicalPath(projectRoot)
       return
     }
     let dir = dirname(source)
     while (dirname(dir) !== dir && !existsSync(resolve(dir, 'package.json'))) dir = dirname(dir)
-    this.packageRoot = dir === dirname(dir) ? dirname(source) : dir
+    this.packageRoot = canonicalPath(dir === dirname(dir) ? dirname(source) : dir)
   }
 
   rewriteWxml(wxml: string, destination: string): string {
@@ -130,8 +131,8 @@ export class PackageSfcAssets {
     const file = this.projectRoot && path.startsWith('/') ? resolve(this.packageRoot, path.slice(1)) :
       resolve(dirname(source), path)
     if (!existsSync(file)) return
-    const canonical = realpathSync(file)
-    const internal = relative(this.packageRoot, canonical)
+    const canonical = canonicalPath(file)
+    const internal = projectRelativePath(this.packageRoot, canonical)
     if (isAbsolute(internal) || internal === '..' || internal.startsWith('../') || internal.startsWith('..\\') || !statSync(canonical).isFile()) return
     return { file: canonical, suffix, extension }
   }

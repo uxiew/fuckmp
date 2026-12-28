@@ -1,7 +1,7 @@
-import { existsSync, realpathSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { parse } from '@vue/compiler-sfc'
-import { parseScript, readFile, type PathResolver } from '@/utils/index.js'
+import { canonicalPath, parseScript, projectRelativePath, readFile, type PathResolver } from '@/utils/index.js'
 import type { UserConfig } from '@/config/user-config.js'
 import { isDeclaredPage } from '@/generator/config-generator-utils.js'
 import { lowerNativeAsyncComponents } from '@/parser/script-native-async-component.js'
@@ -11,12 +11,12 @@ export async function collectLocalComponents(
 ): Promise<Set<string>> {
   const components = new Set<string>()
   const candidates = new Set(files.filter(file => {
-    const route = relative(input, file).replace(/\\/g, '/').replace(/\.vue$/, '')
+    const route = projectRelativePath(input, file).replace(/\\/g, '/').replace(/\.vue$/, '')
     return `/${route}`.includes('/pages/') &&
       !config.pages?.[route] && !isDeclaredPage(route, app)
-  }).map(file => resolve(file)))
+  }).map(file => canonicalPath(file)))
   if (typeof config.crossPackagePlaceholder === 'string') {
-    const target = resolve(input, config.crossPackagePlaceholder)
+    const target = canonicalPath(resolve(input, config.crossPackagePlaceholder))
     if (candidates.has(target)) components.add(target)
   }
   if (!candidates.size) return components
@@ -34,8 +34,8 @@ export async function collectLocalComponents(
           if (!source.endsWith('.vue')) continue
           const file = source.startsWith('.') ? resolve(dirname(filename), source) : resolver.resolveAlias(source)
           if (!file || !existsSync(file)) continue
-          const target = realpathSync(file)
-          if (target !== resolve(filename) && candidates.has(target)) components.add(target)
+          const target = canonicalPath(file)
+          if (target !== canonicalPath(filename) && candidates.has(target)) components.add(target)
         }
       }
     } catch {

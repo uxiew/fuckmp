@@ -32,6 +32,15 @@ describe('style-transformer utils', () => {
     )
   })
 
+  it('保留 :host，即使前面有注释', () => {
+    expect(addScopedStyles(':host { display: block; width: 100%; }', 'abc123'))
+      .toBe(':host { display: block; width: 100%; }')
+    expect(addScopedStyles('/* fill parent */\n:host { width: 100%; }', 'abc123'))
+      .toBe('/* fill parent */\n:host { width: 100%; }')
+    expect(addScopedStyles(':host(.wide) { width: 100%; }', 'abc123'))
+      .toBe(':host(.wide) { width: 100%; }')
+  })
+
   it('为带尾随伪类和伪元素的选择器添加 scoped 属性时不破坏伪类参数', () => {
     const css = [
       '.item:nth-child(2n) { color: red; }',
