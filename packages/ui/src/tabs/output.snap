@@ -1,0 +1,94 @@
+--- WXML ---
+<view class="fmp-ui-tabs" data-v-SCOPE><view class="fmp-ui-tabs__nav" data-v-SCOPE><view wx:for="{{options}}" wx:for-item="item" wx:for-index="__fmpIndex78" wx:key="name" bind:tap="select" data-arg0="{{item.name}}" data-fmp-args="v" class="{{'fmp-ui-tabs__tab' + ' ' + (value === item.name ? 'fmp-ui-tabs__tab--active' : '')}}" data-v-SCOPE><text class="fmp-ui-tabs__label" data-v-SCOPE>{{item.tab}}</text><view wx:if="{{value === item.name}}" class="fmp-ui-tabs__bar" data-v-SCOPE></view></view></view><view class="fmp-ui-tabs__pane" data-v-SCOPE><slot></slot></view></view>
+
+--- WXSS ---
+:host { display: block; width: 100%; }.fmp-ui-tabs[data-v-SCOPE] { width: 100%; color: var(--fmp-ui-text-color, rgb(51, 54, 57)); }.fmp-ui-tabs__nav[data-v-SCOPE] {
+  display: flex;
+  flex-direction: row;
+  -moz-column-gap: 36px;
+       column-gap: 36px;
+  border-bottom: 1px solid rgb(239, 239, 245);
+}.fmp-ui-tabs__tab[data-v-SCOPE] {
+  position: relative;
+  padding: 10px 0;
+}.fmp-ui-tabs__label[data-v-SCOPE] { font-size: 14px; color: rgb(31, 34, 37); }.fmp-ui-tabs__tab--active .fmp-ui-tabs__label[data-v-SCOPE] { color: var(--fmp-ui-primary-color, #18a058); }.fmp-ui-tabs__bar[data-v-SCOPE] {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--fmp-ui-primary-color, #18a058);
+}.fmp-ui-tabs__pane[data-v-SCOPE] { padding: 12px 0 0; }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "apply-shared"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: function() {
+            return {};
+          },
+    properties: {
+      options: {
+        type: Array,
+        value: []
+      },
+      value: {
+        type: null,
+        value: ""
+      }
+    },
+    methods: {
+      select: function(event) {
+    const dataset = event && event.currentTarget && event.currentTarget.dataset;
+    const types = dataset && dataset.fmpArgs;
+    const handler = (function(name) {
+  {
+    const _modelValue = name;
+    this.setData({
+      'value': _modelValue
+    });
+    this._updateComputed();
+    this.triggerEvent('update:value', _modelValue);
+  }
+});
+    if (typeof types !== 'string' || !types.length) {
+      
+      return handler.apply(this, arguments);
+    }
+    const args = Array.from(types, (type, index) => {
+      const value = dataset['arg' + index];
+      if (type === 'n') return Number(value);
+      if (type === 'b') return value === true || value === 'true';
+      if (type === 'l') return null;
+      if (type === 'u') return undefined;
+      return value;
+    });
+    return handler.apply(this, args);
+  },
+      _emitUpdateValue: function(detail) { this.triggerEvent('update:value', detail) },
+      _updateComputed: function() {
+    // 没有计算属性需要更新
+  }
+    },
+    options: {
+      multipleSlots: true
+    }
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

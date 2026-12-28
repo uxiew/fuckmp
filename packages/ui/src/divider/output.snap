@@ -1,0 +1,123 @@
+--- WXML ---
+<wxs module="fmpBindings">
+function isArray(value) { return value && value.constructor === 'Array'; }
+function pairs(value) {
+  var text = JSON.stringify(value);
+  var out = [];
+  var depth = 0;
+  var start = -1;
+  var key = true;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (start !== -1) {
+      if (ch.charCodeAt(0) === 92) i++;
+      else if (ch === '"') {
+        if (depth === 1 && key) {
+          var name = JSON.parse(text.slice(start, i + 1));
+          out.push([name, value[name]]);
+          key = false;
+        }
+        start = -1;
+      }
+    } else if (ch === '"') start = i;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth--;
+    else if (ch === ',' && depth === 1) key = true;
+  }
+  return out;
+}
+function classes(value, encoded) {
+  var kind = encoded ? value[0] : 0;
+  if (encoded) value = value[1];
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object') return '';
+  var out = [];
+  var i;
+  if (kind === 1 || (kind === 0 && isArray(value))) {
+    for (i = 0; i < value.length; i++) {
+      var entry = classes(value[i], kind === 1);
+      if (entry) out.push(entry);
+    }
+  } else {
+    var entries = kind === 2 ? value : pairs(value);
+    for (i = 0; i < entries.length; i++) if (entries[i] && entries[i][1]) out.push(entries[i][0]);
+  }
+  return out.join(' ').trim();
+}
+
+module.exports = { classes: classes };
+</wxs>
+<view wx:if="{{vertical}}" class="fmp-ui-divider fmp-ui-divider--vertical" data-v-SCOPE></view><view wx:else class="{{'fmp-ui-divider' + ' ' + (fmpBindings.classes([0, ('fmp-ui-divider--' + titlePlacement)], true))}}" data-v-SCOPE><view class="{{'fmp-ui-divider__line' + ' ' + (dashed ? 'fmp-ui-divider__line--dashed' : '')}}" data-v-SCOPE></view><view class="fmp-ui-divider__title" data-v-SCOPE><slot></slot></view><view class="{{'fmp-ui-divider__line' + ' ' + (dashed ? 'fmp-ui-divider__line--dashed' : '')}}" data-v-SCOPE></view></view>
+
+--- WXSS ---
+.fmp-ui-divider[data-v-SCOPE] {
+  display: flex;
+  align-items: center;
+  margin: 16px 0;
+  color: rgb(31, 34, 37);
+  font-size: 14px;
+}.fmp-ui-divider--vertical[data-v-SCOPE] {
+  display: inline-block;
+  width: 1px;
+  height: 32rpx;
+  margin: 0 8px;
+  vertical-align: middle;
+  background: var(--fmp-ui-divider-color, rgb(239, 239, 245));
+}.fmp-ui-divider__line[data-v-SCOPE] {
+  flex: 1;
+  height: 1px;
+  background: var(--fmp-ui-divider-color, rgb(239, 239, 245));
+}.fmp-ui-divider__line--dashed[data-v-SCOPE] {
+  height: 0;
+  background: transparent;
+  border-top: 1px dashed var(--fmp-ui-divider-color, rgb(239, 239, 245));
+}.fmp-ui-divider__title[data-v-SCOPE] { padding: 0 12px; }.fmp-ui-divider--left .fmp-ui-divider__line[data-v-SCOPE]:first-child { flex: 0 0 28px; }.fmp-ui-divider--right .fmp-ui-divider__line[data-v-SCOPE]:last-child { flex: 0 0 28px; }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "apply-shared"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: function() {
+            return {};
+          },
+    properties: {
+      dashed: {
+        type: Boolean,
+        value: false
+      },
+      vertical: {
+        type: Boolean,
+        value: false
+      },
+      titlePlacement: {
+        type: String,
+        value: "center"
+      }
+    },
+    methods: {
+      _updateComputed: function() {
+    // 没有计算属性需要更新
+  }
+    },
+    options: {
+      multipleSlots: true
+    }
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

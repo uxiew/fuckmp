@@ -1,0 +1,131 @@
+--- WXML ---
+<wxs module="fmpBindings">
+function isArray(value) { return value && value.constructor === 'Array'; }
+function pairs(value) {
+  var text = JSON.stringify(value);
+  var out = [];
+  var depth = 0;
+  var start = -1;
+  var key = true;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (start !== -1) {
+      if (ch.charCodeAt(0) === 92) i++;
+      else if (ch === '"') {
+        if (depth === 1 && key) {
+          var name = JSON.parse(text.slice(start, i + 1));
+          out.push([name, value[name]]);
+          key = false;
+        }
+        start = -1;
+      }
+    } else if (ch === '"') start = i;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth--;
+    else if (ch === ',' && depth === 1) key = true;
+  }
+  return out;
+}
+function classes(value, encoded) {
+  var kind = encoded ? value[0] : 0;
+  if (encoded) value = value[1];
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object') return '';
+  var out = [];
+  var i;
+  if (kind === 1 || (kind === 0 && isArray(value))) {
+    for (i = 0; i < value.length; i++) {
+      var entry = classes(value[i], kind === 1);
+      if (entry) out.push(entry);
+    }
+  } else {
+    var entries = kind === 2 ? value : pairs(value);
+    for (i = 0; i < entries.length; i++) if (entries[i] && entries[i][1]) out.push(entries[i][0]);
+  }
+  return out.join(' ').trim();
+}
+
+module.exports = { classes: classes };
+</wxs>
+<view wx:if="{{visible}}" class="{{'fmp-ui-card' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-card--' + size)], [2, [['fmp-ui-card--borderless', !bordered], ['fmp-ui-card--embedded', embedded]]]]], true))}}" data-v-SCOPE><view wx:if="{{title || closable}}" class="fmp-ui-card__header" data-v-SCOPE><text class="fmp-ui-card__title" data-v-SCOPE>{{title}}</text><slot name="header-extra"></slot><text wx:if="{{closable}}" bind:tap="onClose" class="fmp-ui-card__close" data-v-SCOPE>×</text></view><view class="fmp-ui-card__cover" data-v-SCOPE><slot name="cover"></slot></view><view class="fmp-ui-card__content" data-v-SCOPE><slot></slot></view><view class="fmp-ui-card__footer" data-v-SCOPE><slot name="footer"></slot></view><view class="fmp-ui-card__action" data-v-SCOPE><slot name="action"></slot></view></view>
+
+--- WXSS ---
+:host { display: block; width: 100%; }.fmp-ui-card[data-v-SCOPE] {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--fmp-ui-card-border, rgb(239, 239, 245));
+  border-radius: var(--fmp-ui-radius, 3px);
+  background: var(--fmp-ui-surface, #fff);
+  color: var(--fmp-ui-text-color, rgb(51, 54, 57));
+}.fmp-ui-card--borderless[data-v-SCOPE] { border-color: transparent; }.fmp-ui-card--embedded[data-v-SCOPE] { background: rgb(250, 250, 252); }.fmp-ui-card__header[data-v-SCOPE] {
+  display: flex;
+  align-items: center;
+  padding: 19px 24px 0;
+}.fmp-ui-card--small .fmp-ui-card__header[data-v-SCOPE] { padding: 12px 16px 0; }.fmp-ui-card--large .fmp-ui-card__header[data-v-SCOPE] { padding: 23px 28px 0; }.fmp-ui-card--huge .fmp-ui-card__header[data-v-SCOPE] { padding: 27px 32px 0; }.fmp-ui-card__title[data-v-SCOPE] { flex: 1; font-size: 18px; font-weight: 500; color: rgb(31, 34, 37); }.fmp-ui-card--small .fmp-ui-card__title[data-v-SCOPE] { font-size: 16px; }.fmp-ui-card__close[data-v-SCOPE] { padding-left: 8px; color: rgb(118, 124, 130); font-size: 18px; }.fmp-ui-card__content[data-v-SCOPE] { padding: 19px 24px 20px; font-size: 14px; line-height: 1.6; }.fmp-ui-card--small .fmp-ui-card__content[data-v-SCOPE] { padding: 12px 16px 16px; }.fmp-ui-card--large .fmp-ui-card__content[data-v-SCOPE] { padding: 23px 28px 24px; }.fmp-ui-card--huge .fmp-ui-card__content[data-v-SCOPE] { padding: 27px 32px 28px; }.fmp-ui-card__footer[data-v-SCOPE], .fmp-ui-card__action[data-v-SCOPE] { padding: 0 24px 16px; }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "apply-shared"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: {
+    visible: true
+  },
+    properties: {
+      title: {
+        type: String,
+        value: ""
+      },
+      size: {
+        type: String,
+        value: "medium"
+      },
+      bordered: {
+        type: Boolean,
+        value: true
+      },
+      embedded: {
+        type: Boolean,
+        value: false
+      },
+      closable: {
+        type: Boolean,
+        value: false
+      }
+    },
+    methods: {
+      onClose: function() {
+  this.visible.value = false;
+  this.triggerEvent('close');
+},
+      _emitClose: function(detail) { this.triggerEvent('close', detail) },
+      _updateComputed: function() {
+    // 没有计算属性需要更新
+  }
+    },
+    options: {
+      multipleSlots: true
+    },
+    _reactiveVariables: [{
+        name: "visible",
+        type: "ref",
+        initialValue: true
+      }]
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

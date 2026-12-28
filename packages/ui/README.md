@@ -2,7 +2,7 @@
 
 Vue 3 SFC 组件源码包，由支持原生小程序目标的 fuckmp 编译；不需要 Vue 渲染器，也不引用编译器的内部模块。
 
-按需引用 `fuckmp-ui/button`、`fuckmp-ui/input`、`fuckmp-ui/space`、`fuckmp-ui/checkbox` 或 `fuckmp-ui/checkbox-group`。目前是 Naive UI 风格的基础 API 子集，不是 Naive UI 的直接替代品。
+按需引用 `fuckmp-ui/<组件名>`。当前组件：`button`、`input`、`space`、`divider`、`checkbox`、`checkbox-group`、`radio`、`radio-group`、`switch`、`tag`、`card`、`alert`、`badge`、`avatar`、`empty`、`progress`、`spin`、`tabs`。展现对齐 Naive UI 默认浅色主题，API 是子集，不是 Naive UI 的直接替代品。
 
 需要兼容的 `fuckmp` 编译器（版本见 `peerDependencies`）。使用 `import type { ButtonProps } from 'fuckmp-ui/button/types'` 导入公开类型。
 

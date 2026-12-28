@@ -1,0 +1,202 @@
+--- WXML ---
+<wxs module="fmpBindings">
+function isArray(value) { return value && value.constructor === 'Array'; }
+function pairs(value) {
+  var text = JSON.stringify(value);
+  var out = [];
+  var depth = 0;
+  var start = -1;
+  var key = true;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (start !== -1) {
+      if (ch.charCodeAt(0) === 92) i++;
+      else if (ch === '"') {
+        if (depth === 1 && key) {
+          var name = JSON.parse(text.slice(start, i + 1));
+          out.push([name, value[name]]);
+          key = false;
+        }
+        start = -1;
+      }
+    } else if (ch === '"') start = i;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth--;
+    else if (ch === ',' && depth === 1) key = true;
+  }
+  return out;
+}
+function classes(value, encoded) {
+  var kind = encoded ? value[0] : 0;
+  if (encoded) value = value[1];
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object') return '';
+  var out = [];
+  var i;
+  if (kind === 1 || (kind === 0 && isArray(value))) {
+    for (i = 0; i < value.length; i++) {
+      var entry = classes(value[i], kind === 1);
+      if (entry) out.push(entry);
+    }
+  } else {
+    var entries = kind === 2 ? value : pairs(value);
+    for (i = 0; i < entries.length; i++) if (entries[i] && entries[i][1]) out.push(entries[i][0]);
+  }
+  return out.join(' ').trim();
+}
+var unitless = ' animation-iteration-count aspect-ratio border-image-outset border-image-slice border-image-width box-flex box-flex-group box-ordinal-group column-count columns fill-opacity flex flex-grow flex-negative flex-order flex-positive flex-shrink flood-opacity font-weight grid-area grid-column grid-column-end grid-column-span grid-column-start grid-row grid-row-end grid-row-span grid-row-start line-clamp line-height opacity order orphans scale stop-opacity stroke-dasharray stroke-dashoffset stroke-miterlimit stroke-opacity stroke-width tab-size widows z-index zoom ';
+function declaration(name, value) {
+  if (isArray(value)) {
+    var out = '';
+    for (var i = 0; i < value.length; i++) out += declaration(name, value[i]);
+    return out;
+  }
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  if (typeof value === 'number' && value !== 0 && name.slice(0, 2) !== '--') {
+    var property = name.replace(getRegExp('^-(webkit|moz|ms|o)-'), '');
+    if (unitless.indexOf(' ' + property + ' ') === -1) value += 'px';
+  }
+  return name + ': ' + value + ';';
+}
+function mergeStyles(value, names, values, encoded) {
+  var kind = encoded ? value[0] : 0;
+  if (encoded) value = value[1];
+  if (!value) return;
+  if (kind === 1 || (kind === 0 && isArray(value))) {
+    for (var i = 0; i < value.length; i++) mergeStyles(value[i], names, values, kind === 1);
+    return;
+  }
+  var entries = [];
+  if (typeof value === 'string') {
+    var list = value.split(getRegExp(';(?![^(]*[)])'));
+    for (var j = 0; j < list.length; j++) {
+      var colon = list[j].indexOf(':');
+      if (colon !== -1) entries.push([list[j].slice(0, colon).trim(), list[j].slice(colon + 1).trim()]);
+    }
+  } else if (typeof value === 'object') entries = kind === 2 ? value : pairs(value);
+  for (var k = 0; k < entries.length; k++) {
+    if (!entries[k]) continue;
+    var name = entries[k][0];
+    if (name.slice(0, 2) !== '--') {
+      var css = '';
+      for (var c = 0; c < name.length; c++) {
+        var ch = name.charAt(c);
+        css += ch.toLowerCase() === ch ? ch : '-' + ch.toLowerCase();
+      }
+      name = css.slice(0, 3) === 'ms-' ? '-' + css : css;
+    }
+    var index = names.indexOf(name);
+    if (index === -1) {
+      index = names.length;
+      names.push(name);
+    }
+    values[index] = entries[k][1];
+  }
+}
+function styles(value, encoded) {
+  if (encoded && value[0] === 0 && typeof value[1] === 'string') return value[1];
+  if (typeof value === 'string') return value;
+  var names = [], values = [], out = '';
+  mergeStyles(value, names, values, encoded);
+  for (var i = 0; i < names.length; i++) out += declaration(names[i], values[i]);
+  return out;
+}
+module.exports = { classes: classes, styles: styles };
+</wxs>
+<view class="{{'fmp-ui-progress' + ' ' + (fmpBindings.classes([0, ('fmp-ui-progress--' + status)], true))}}" data-v-SCOPE><view class="fmp-ui-progress__rail" style="{{fmpBindings.styles([2, [['height', height + 'px'], ['borderRadius', height / 2 + 'px']]], true)}}" data-v-SCOPE><view class="fmp-ui-progress__fill" style="{{fmpBindings.styles([2, [['width', clamped + '%'], ['borderRadius', height / 2 + 'px']]], true)}}" data-v-SCOPE></view></view><text wx:if="{{showIndicator}}" class="fmp-ui-progress__text" data-v-SCOPE>{{clamped}}%</text></view>
+
+--- WXSS ---
+/* 自定义组件默认按内容收缩。竖向 Space 又是 flex-start，不写满宽的话轨道会被挤成 0，只剩百分比文字。 */
+:host { display: block; width: 100%; }.fmp-ui-progress[data-v-SCOPE] { display: flex; align-items: center; -moz-column-gap: 8px; column-gap: 8px; width: 100%; }.fmp-ui-progress__rail[data-v-SCOPE] {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: rgb(235, 235, 235);
+}.fmp-ui-progress__fill[data-v-SCOPE] {
+  height: 100%;
+  background: var(--fmp-ui-info-color, #2080f0);
+}.fmp-ui-progress--info .fmp-ui-progress__fill[data-v-SCOPE] { background: var(--fmp-ui-info-color, #2080f0); }.fmp-ui-progress--success .fmp-ui-progress__fill[data-v-SCOPE] { background: var(--fmp-ui-success-color, #18a058); }.fmp-ui-progress--warning .fmp-ui-progress__fill[data-v-SCOPE] { background: var(--fmp-ui-warning-color, #f0a020); }.fmp-ui-progress--error .fmp-ui-progress__fill[data-v-SCOPE] { background: var(--fmp-ui-error-color, #d03050); }.fmp-ui-progress__text[data-v-SCOPE] { min-width: 36px; color: rgb(51, 54, 57); font-size: 14px; }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "isolated"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: function() {
+            return {};
+          },
+    properties: {
+      percentage: {
+        type: Number,
+        value: 0
+      },
+      status: {
+        type: String,
+        value: "default"
+      },
+      showIndicator: {
+        type: Boolean,
+        value: true
+      },
+      height: {
+        type: Number,
+        value: 8
+      }
+    },
+    methods: {
+      _computed_clamped: function() {
+    return Math.max(0, Math.min(100, Number(this.properties.percentage) || 0))
+  },
+      _updateComputed: function(changes) {
+    const table = [["clamped",["percentage"]]];
+    const writes = changes?.map(key => key.replace(/\[(\d+)\]/g, '.$1'));
+    const affected = deps => !deps || writes.some(write => deps.some(dep =>
+      dep === write || dep.startsWith(write + '.') || write.startsWith(dep + '.')
+    ));
+    if (writes) {
+      for (const [key, deps] of table) {
+        if (this[key]?._isComputed && affected(deps)) this[key]._dirty = true;
+      }
+    }
+    const patch = {};
+    for (const [key, deps] of table) {
+      const computed = this[key];
+      if (computed?._isComputed) {
+        void computed.value;
+      } else if (!writes || affected(deps)) {
+        const value = this['_computed_' + key]();
+        if ((value !== null && typeof value === 'object') || !Object.is(this.data?.[key], value)) patch[key] = value;
+      }
+    }
+    if (Object.keys(patch).length) (this._setComputedData || this.setData).call(this, patch);
+  }
+    },
+    observers: {
+      percentage: function() {
+    if (this.__computedReady) this._updateComputed(["percentage"]);
+    if (typeof this._queueWatchers === 'function') this._queueWatchers();
+  }
+    },
+    _reactiveVariables: [{
+        name: "clamped",
+        type: "computed",
+        initialValue: function() { return Math.max(0, Math.min(100, Number(this.properties.percentage) || 0)) }
+      }]
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

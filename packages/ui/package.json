@@ -18,9 +18,25 @@
     "docs/authoring.md"
   ],
   "exports": {
+    "./alert": "./src/alert/Comp.vue",
+    "./alert/types": {
+      "types": "./src/alert/types.ts"
+    },
+    "./avatar": "./src/avatar/Comp.vue",
+    "./avatar/types": {
+      "types": "./src/avatar/types.ts"
+    },
+    "./badge": "./src/badge/Comp.vue",
+    "./badge/types": {
+      "types": "./src/badge/types.ts"
+    },
     "./button": "./src/button/Comp.vue",
     "./button/types": {
       "types": "./src/button/types.ts"
+    },
+    "./card": "./src/card/Comp.vue",
+    "./card/types": {
+      "types": "./src/card/types.ts"
     },
     "./checkbox": "./src/checkbox/Comp.vue",
     "./checkbox/types": {
@@ -30,13 +46,49 @@
     "./checkbox-group/types": {
       "types": "./src/checkbox-group/types.ts"
     },
+    "./divider": "./src/divider/Comp.vue",
+    "./divider/types": {
+      "types": "./src/divider/types.ts"
+    },
+    "./empty": "./src/empty/Comp.vue",
+    "./empty/types": {
+      "types": "./src/empty/types.ts"
+    },
     "./input": "./src/input/Comp.vue",
     "./input/types": {
       "types": "./src/input/types.ts"
     },
+    "./progress": "./src/progress/Comp.vue",
+    "./progress/types": {
+      "types": "./src/progress/types.ts"
+    },
+    "./radio": "./src/radio/Comp.vue",
+    "./radio/types": {
+      "types": "./src/radio/types.ts"
+    },
+    "./radio-group": "./src/radio-group/Comp.vue",
+    "./radio-group/types": {
+      "types": "./src/radio-group/types.ts"
+    },
     "./space": "./src/space/Comp.vue",
     "./space/types": {
       "types": "./src/space/types.ts"
+    },
+    "./spin": "./src/spin/Comp.vue",
+    "./spin/types": {
+      "types": "./src/spin/types.ts"
+    },
+    "./switch": "./src/switch/Comp.vue",
+    "./switch/types": {
+      "types": "./src/switch/types.ts"
+    },
+    "./tabs": "./src/tabs/Comp.vue",
+    "./tabs/types": {
+      "types": "./src/tabs/types.ts"
+    },
+    "./tag": "./src/tag/Comp.vue",
+    "./tag/types": {
+      "types": "./src/tag/types.ts"
     }
   },
   "peerDependencies": {

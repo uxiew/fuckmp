@@ -21,5 +21,5 @@ provide('fmp-ui-checkbox-group', { value, disabled: mergedDisabled, toggle })
 </script>
 
 <style scoped fmp-css-vars="preserve">
-.fmp-ui-checkbox-group { color: var(--fmp-ui-text-color, #182032); }
+.fmp-ui-checkbox-group { color: var(--fmp-ui-text-color, rgb(51, 54, 57)); }
 </style>

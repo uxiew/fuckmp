@@ -1,0 +1,154 @@
+--- WXML ---
+<wxs module="fmpBindings">
+function isArray(value) { return value && value.constructor === 'Array'; }
+function pairs(value) {
+  var text = JSON.stringify(value);
+  var out = [];
+  var depth = 0;
+  var start = -1;
+  var key = true;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (start !== -1) {
+      if (ch.charCodeAt(0) === 92) i++;
+      else if (ch === '"') {
+        if (depth === 1 && key) {
+          var name = JSON.parse(text.slice(start, i + 1));
+          out.push([name, value[name]]);
+          key = false;
+        }
+        start = -1;
+      }
+    } else if (ch === '"') start = i;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth--;
+    else if (ch === ',' && depth === 1) key = true;
+  }
+  return out;
+}
+function classes(value, encoded) {
+  var kind = encoded ? value[0] : 0;
+  if (encoded) value = value[1];
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object') return '';
+  var out = [];
+  var i;
+  if (kind === 1 || (kind === 0 && isArray(value))) {
+    for (i = 0; i < value.length; i++) {
+      var entry = classes(value[i], kind === 1);
+      if (entry) out.push(entry);
+    }
+  } else {
+    var entries = kind === 2 ? value : pairs(value);
+    for (i = 0; i < entries.length; i++) if (entries[i] && entries[i][1]) out.push(entries[i][0]);
+  }
+  return out.join(' ').trim();
+}
+
+module.exports = { classes: classes };
+</wxs>
+<view bind:tap="onTap" class="{{'fmp-ui-tag' + ' ' + (fmpBindings.classes([1, [[0, ('fmp-ui-tag--' + type)], [0, ('fmp-ui-tag--' + size)], [2, [['fmp-ui-tag--round', round], ['fmp-ui-tag--borderless', !bordered], ['fmp-ui-tag--disabled', disabled], ['fmp-ui-tag--checked', checkable && checked]]]]], true))}}" data-v-SCOPE><slot></slot><text wx:if="{{closable}}" catch:tap="onClose" class="fmp-ui-tag__close" data-v-SCOPE>×</text></view>
+
+--- WXSS ---
+.fmp-ui-tag[data-v-SCOPE] {
+  display: inline-flex;
+  align-items: center;
+  -moz-column-gap: 4px;
+       column-gap: 4px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--fmp-ui-border-color, rgb(224, 224, 230));
+  border-radius: var(--fmp-ui-radius, 3px);
+  background: rgb(250, 250, 252);
+  color: var(--fmp-ui-text-color, rgb(51, 54, 57));
+  font-size: 14px;
+}.fmp-ui-tag--tiny[data-v-SCOPE] { height: 16px; padding: 0 4px; font-size: 12px; border-radius: 2px; }.fmp-ui-tag--small[data-v-SCOPE] { height: 22px; padding: 0 6px; font-size: 12px; }.fmp-ui-tag--large[data-v-SCOPE] { height: 34px; padding: 0 10px; font-size: 15px; }.fmp-ui-tag--round[data-v-SCOPE] { border-radius: 14px; }.fmp-ui-tag--borderless[data-v-SCOPE] { border-color: transparent; }.fmp-ui-tag--primary[data-v-SCOPE] { color: #18a058; background: rgba(24, 160, 88, 0.1); border-color: rgba(24, 160, 88, 0.3); }.fmp-ui-tag--info[data-v-SCOPE] { color: #2080f0; background: rgba(32, 128, 240, 0.1); border-color: rgba(32, 128, 240, 0.3); }.fmp-ui-tag--success[data-v-SCOPE] { color: #18a058; background: rgba(24, 160, 88, 0.1); border-color: rgba(24, 160, 88, 0.3); }.fmp-ui-tag--warning[data-v-SCOPE] { color: #f0a020; background: rgba(240, 160, 32, 0.12); border-color: rgba(240, 160, 32, 0.35); }.fmp-ui-tag--error[data-v-SCOPE] { color: #d03050; background: rgba(208, 48, 80, 0.08); border-color: rgba(208, 48, 80, 0.23); }.fmp-ui-tag--checked[data-v-SCOPE] { background: var(--fmp-ui-primary-color, #18a058); border-color: var(--fmp-ui-primary-color, #18a058); color: #fff; }.fmp-ui-tag--disabled[data-v-SCOPE] { opacity: 0.5; }.fmp-ui-tag__close[data-v-SCOPE] { font-size: 14px; line-height: 1; opacity: 0.7; }
+
+--- JSON ---
+{
+  "component": true,
+  "usingComponents": {},
+  "styleIsolation": "apply-shared"
+}
+
+--- JS ---
+// 由 Vue3 微信小程序编译器自动生成
+// 运行时版本: 1.0.0
+// 目标平台: wechat
+'use strict';
+
+
+// 引入运行时
+const { createComponent, __fmpComposition } = require('../runtime-injection.js');
+
+// 组件选项
+const componentOptions = {
+    data: function() {
+            return {};
+          },
+    properties: {
+      type: {
+        type: String,
+        value: "default"
+      },
+      size: {
+        type: String,
+        value: "medium"
+      },
+      round: {
+        type: Boolean,
+        value: false
+      },
+      bordered: {
+        type: Boolean,
+        value: true
+      },
+      closable: {
+        type: Boolean,
+        value: false
+      },
+      disabled: {
+        type: Boolean,
+        value: false
+      },
+      checkable: {
+        type: Boolean,
+        value: false
+      },
+      checked: {
+        type: null,
+        value: false
+      }
+    },
+    methods: {
+      onTap: function() {
+  if (this.properties.disabled) return;
+  if (this.properties.checkable) {
+    const _modelValue = !this.data.checked;
+    this.setData({
+      'checked': _modelValue
+    });
+    this._updateComputed();
+    this.triggerEvent('update:checked', _modelValue);
+  }
+  this.triggerEvent('click');
+},
+      onClose: function() {
+  if (this.properties.disabled) return;
+  this.triggerEvent('close');
+},
+      _emitClose: function(detail) { this.triggerEvent('close', detail) },
+      _emitClick: function(detail) { this.triggerEvent('click', detail) },
+      _emitUpdateChecked: function(detail) { this.triggerEvent('update:checked', detail) },
+      _updateComputed: function() {
+    // 没有计算属性需要更新
+  }
+    },
+    options: {
+      multipleSlots: true
+    }
+  };
+
+// 创建组件
+Component(createComponent(componentOptions));

@@ -6,9 +6,9 @@ WXML 表达式和实体、WXS 与 WXSS 的实测例子见[微信原生行为与�
 
 | Vue 写法 | 产物和支持边界 |
 | --- | --- |
-| 插值、静态属性、静态参数的 v-bind | WXML 文本及 Mustache 属性；部分 HTML 标签/属性映射到微信原生（如 a/href → navigator/url）。括号参数若是合法属性名或事件名的字符串字面量，按静态参数处理；真正动态的属性名、事件名、模型名及无参数绑定/监听对象明确降级并省略。 |
+| 插值、静态属性、静态参数的 v-bind | WXML 文本及 Mustache 属性；部分 HTML 标签/属性映射到微信原生（如 a/href → navigator/url）。括号参数若是合法属性名或事件名的字符串字面量，按静态参数处理。静态键的对象字面量 `v-bind` 可展开为原生属性。真正动态的属性名、事件名、模型名、对象展开及无参数绑定/监听对象明确降级并省略。 |
 | v-if / v-else-if / v-else、v-show | wx:if / wx:elif / wx:else（必要时用 block），以及反向 hidden。 |
-| v-for | 数组映射 wx:for / wx:for-item / wx:for-index，未声明的循环索引不会覆盖外层索引。直接 item 字段或原始值 *this 可作 wx:key；复合 key / 索引 key 标注并省略。整数常量区间用 WXS 生成 1 到 N。可识别的对象枚举和解构标注并省略；不对未知数据类型做 Vue 运行时枚举。 |
+| v-for | 数组映射 wx:for / wx:for-item / wx:for-index，未声明的循环索引不会覆盖外层索引。直接 item 字段或原始值 *this 可作 wx:key；复合 key / 索引 key 标注并省略。整数常量区间用 WXS 生成 1 到 N。数组浅层对象解构静态改写为行字段读取；带默认值、rest 或计算键的解构，以及可识别的对象枚举，标注并省略。不对未知数据类型做 Vue 运行时枚举。 |
 | 静态和动态 class/style | 静态字符串保留；class 对象为条件类名；style 对象展开为 CSS 声明。数组按顺序组合字符串、对象或嵌套数组；动态值仅支持已规范化的字符串而非任意运行时对象。 |
 | 模板表达式 | WXML 可表达的值、属性读取、基础运算使用原生表达式；已知方法可走 wxsH，也允许显式声明的 WXS 模块调用。JS 函数调用、可选链等非原生表达式标注并以 null 替换；不存在通用 JS 表达式执行器。 |
 | v-on | 事件名按原生映射（如 click → tap），普通监听 bind:；.stop → catch:；.capture → capture-bind:；.capture.stop → capture-catch:，按微信事件本身是否支持冒泡/捕获。方法名和仅传 `$event` 的调用直接绑定；其他可表达的参数使用 `data-arg*`，由生成的处理器解码静态字面量并透传动态绑定值。 |

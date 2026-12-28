@@ -6,9 +6,9 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 
 | 写法 | 编译行为与边界 |
 | --- | --- |
-| 插值、静态属性、`v-bind` | 生成 WXML 文本与数据绑定。支持静态参数和可静态解析的字符串字面量参数；不支持动态属性名或整对象绑定。 |
+| 插值、静态属性、`v-bind` | 生成 WXML 文本与数据绑定。支持静态参数和可静态解析的字符串字面量参数；静态键的对象字面量可展开。不支持动态属性名、对象展开或运行时整对象绑定。 |
 | `v-if / v-else-if / v-else`、`v-show` | 分别映射到 `wx:if / wx:elif / wx:else` 和反向 `hidden`。 |
-| `v-for` | 支持数组和整数常量区间。数组生成 `wx:for`；`:key="item.id"` 或原始值本身可映射，不支持复合 key、索引 key、对象枚举或解构。 |
+| `v-for` | 支持数组和整数常量区间。数组生成 `wx:for`；`:key="item.id"` 或原始值本身可映射。数组浅层对象解构会静态改写为行字段读取。不支持复合 key、索引 key、对象枚举，以及带默认值、rest 或计算键的解构。 |
 | class / style | 支持字符串、对象以及受支持值组成的数组。动态值应使用已规范化的字符串，不能传任意运行时对象给编译器合并。 |
 | `v-on` | 普通监听生成 `bind:`，如 `@click` → `bind:tap`。`.stop`、`.capture`、`.capture.stop` 分别生成 `catch:`、`capture-bind:`、`capture-catch:`；实际行为取决于微信事件是否支持冒泡或捕获。 |
 | 事件参数 | 支持方法名、`$event`，以及可表示为 WXML 绑定的实参。动态事件名、整对象监听、`.prevent`、`.self`、`.once`、`.passive` 和按键／鼠标修饰符等不做模拟。 |
@@ -74,7 +74,7 @@ Node.js 中从包根入口 `fuckmp` 导入 `FuckMPCompiler`（即 `Vue3Miniprogr
 
 ## UI 组件库与展示页
 
-[`fuckmp-ui`](../packages/ui/README.md) 是独立的 SFC 源码包。通过 `fuckmp-ui/button`、`fuckmp-ui/input`、`fuckmp-ui/space`、`fuckmp-ui/checkbox`、`fuckmp-ui/checkbox-group` 按需导入；公开类型位于对应的 `/types` 子路径。它是 Naive UI 风格的基础 API 子集，不是完整兼容层。Space 走内联，Button、Input、Checkbox 和 CheckboxGroup 保留原生组件边界。
+[`fuckmp-ui`](../packages/ui/README.md) 是独立的 SFC 源码包。通过 `fuckmp-ui/<组件名>` 按需导入；公开类型位于对应的 `/types` 子路径。展现对齐 Naive UI 默认浅色主题，API 是子集，不是完整兼容层。Space 走内联，其余组件保留原生组件边界。
 
 [展示页](../examples/ui-showcase/) 有分类索引、可交互示例和可复制的模板片段。构建及导入步骤见 [UI 组件开发指南](../packages/ui/docs/authoring.md)。它与编译器另有的[内置虚拟入口 `fuckmp/ui`](ui-component-contract.md)不是同一套组件。
 

@@ -9,12 +9,12 @@
 - `Comp.vue`：组件入口，使用 Vue 3 `<script setup lang="ts">`。
 - `types.ts`：props 和公开类型，通过 `fuckmp-ui/<name>/types` 做类型导入。
 - `README.md` 和 `demo.md`：API、限制与最小用法。README **必须列出未支持的 Naive UI props**。
-- `Demo.vue` 和 `demo.json`：可运行示例、标题和分类（`basic`、`layout` 或 `form`）。在真实示例元素上标记一次 `data-demo-source`，生成器从该元素提取代码片段，不另写字符串。示例通过公开包名导入组件；组件标签采用 `N` 加目录名的 PascalCase（如 `checkbox-group` 对应 `NCheckboxGroup`）。
+- `Demo.vue` 和 `demo.json`：可运行示例、标题和分类（`basic`、`layout`、`form`、`display`、`feedback` 或 `navigation`）。在真实示例元素上标记一次 `data-demo-source`，生成器从该元素提取代码片段，不另写字符串。示例通过公开包名导入组件；组件标签采用 `N` 加目录名的 PascalCase（如 `checkbox-group` 对应 `NCheckboxGroup`）。
 - `output.snap`：原生 WXML、WXSS、JSON 和相关 JS 契约，由 UI 包自己的测试验证。使用 `pnpm --filter fuckmp-ui test --update` 更新并审查快照。
 
 新增组件只创建上述目录文件，然后运行 `pnpm generate:ui`。导出表、测试组件清单、展示目录、详情页和标题不手工维护；构建前用 `pnpm check:ui-generated` 检查生成物。
 
-以 `fmp-ui-<name>` 命名根类，使用 `--` 和 `__` 区分状态和内部节点。用 `<style scoped fmp-css-vars="preserve">` 保留运行时 CSS 变量及其默认值，例如 `var(--fmp-ui-primary-color, #2458c6)`。自定义属性须对使用处可见；不能假定页面样式自动穿透隔离组件。
+以 `fmp-ui-<name>` 命名根类，使用 `--` 和 `__` 区分状态和内部节点。用 `<style scoped fmp-css-vars="preserve">` 保留运行时 CSS 变量及其默认值，例如 `var(--fmp-ui-primary-color, #18a058)`。默认浅色对齐 Naive UI：主色 `#18a058`、信息 `#2080f0`、警告 `#f0a020`、错误 `#d03050`、圆角 `3px`、中号控件高度 `34px`、正文字号 `14px`。自定义属性须对使用处可见；不能假定页面样式自动穿透隔离组件。
 
 CSS 中的 `px` 默认原样保留，表示逻辑像素，不是单个物理像素。如需随屏宽缩放，可直接写 `rpx`，或在 `vue3mp.config.json` 中设置 `"css": { "pxToRpx": true }`，恢复样式表中 `1px → 2rpx` 的转换。
 

@@ -207,7 +207,12 @@ describe('workspace UI compiled from its package exports', () => {
     }
     const buttonPage = await read('pages/button.wxml')
     for (const attr of ['round', 'disabled', 'loading', 'user-select']) expect(buttonPage).toContain(attr + '="{{true}}"')
-    expect(await read(await nativePath('button') + '.wxss')).toMatch(/var\(--fmp-ui-primary-color,\s*#2458c6\)/)
+    expect(await read(await nativePath('button') + '.wxss')).toMatch(/var\(--fmp-ui-primary-color,\s*#18a058\)/)
+    for (const name of ['progress', 'input', 'alert', 'card', 'tabs', 'empty']) {
+      const wxss = await read(await nativePath(name) + '.wxss')
+      expect(wxss).toMatch(/:host\s*\{\s*display:\s*block;\s*width:\s*100%;\s*\}/)
+      expect(wxss).not.toMatch(/\[data-v-[a-z0-9]+\]:host/)
+    }
 
     const input = await register('input')
     const field = createWeChatInstance(input.options, { value: 'first' })
@@ -279,7 +284,7 @@ describe('workspace UI compiled from its package exports', () => {
   it('warns on unsupported literal enum values and names unsupported inline attrs', async () => {
     const compiler = new Vue3MiniprogramCompiler({ input, output, appId: 'test-app-id' })
     await writeFile(join(input, 'pages/enum-probe.vue'), `<template>
-  <NButton type="error" :size="'tiny'" />
+  <NButton type="danger" :size="'huge'" />
   <NSpace size="huge" />
 </template>
 <script setup lang="ts">
@@ -289,8 +294,8 @@ import NSpace from 'fuckmp-ui/space'
     const result = await compiler.compile()
     expect(result.errors).toEqual([])
     expect(result.warnings).toEqual([
-      expect.objectContaining({ line: 2, message: expect.stringContaining('type 不支持 "error"') }),
-      expect.objectContaining({ line: 2, message: expect.stringContaining('size 不支持 "tiny"') }),
+      expect.objectContaining({ line: 2, message: expect.stringContaining('type 不支持 "danger"') }),
+      expect.objectContaining({ line: 2, message: expect.stringContaining('size 不支持 "huge"') }),
       expect.objectContaining({ line: 3, message: expect.stringContaining('size 不支持 "huge"') })
     ])
     await writeFile(join(input, 'pages/inline-attr-probe.vue'), `<template><NSpace unsupported="x" /></template>
@@ -304,7 +309,7 @@ import NSpace from 'fuckmp-ui/space'
   it('keeps Space demo labels on one line without disabling wrapping in Space', async () => {
     expect(await read('app.wxss')).toMatch(/\.demo-tile\s*\{[^}]*flex-shrink:\s*0;\s*white-space:\s*nowrap;/)
     const space = await read('pages/space.wxml')
-    expect(space).toContain('flex-wrap: wrap; width: 140px')
-    expect(space).toContain('flex-wrap: nowrap; width: 140px')
+    expect(space).toContain('flex-wrap: wrap; flex-direction: row; width: 140px')
+    expect(space).toContain('flex-wrap: nowrap; flex-direction: row; width: 140px')
   })
 })
