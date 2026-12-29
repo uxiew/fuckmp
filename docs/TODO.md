@@ -8,6 +8,7 @@
 
 ## 当前已验证
 
+- [x] `fuckmp-ui` Wave 2 反向驱动编译器增强：原生 `relations` 三层及以上级联 `provide` / `inject`（如 `Form -> FormItem -> FormControl`）支持在 `refreshInjects` 与组件级 `setData` / `_setComputedData` 时同步带防环向下游广播；`provide(key, { ... })` 对象字面量成员原生支持内联 `toRef(props, 'key', default?)`、`props.key`、`computed(() => ...)`、`ref(...)`、`reactive(...)` 及 `toRef(reactive, 'key')` 自动提升与类型保真；`<script setup>` 顶层函数在生命周期/方法体内作为一等值（回调实参、对象简写属性等）传递时自动重写为 `this.<fn>.bind(this)`；连同泛型 `useTemplateRef<T>('formRef')` + `defineExpose({ validate, restoreValidation })` 跨实例同步/异步方法返回值在 `tests/e2e/ui-coevolution-wave2.test.ts` 中完成端到端回归覆盖。
 - [x] `fuckmp-ui` Wave 1 反向驱动编译器增强：动态数值范围 `v-for="n in count"`（`Number` prop / `ref<number>` / 数值型 `computed` / 算术表达式自动降级为 `1..N` 的 `wxsH.range`）、静态 `defineOptions({ name })` 编译期无告警擦除、原生自定义组件 `<template :fmp-host-style="...">` 声明式调用点宿主节点样式折叠/降级，以及 `defineProps<T>()` 跨多个相对类型模块的多跳 `import type` / re-export 联合类型递归展开；覆盖 `tests/e2e/ui-coevolution-wave1.test.ts`。
 - [x] Vue3 SFC 扫描与编译：支持 `app.vue`、`pages/**.vue`、`components/**.vue`，并过滤 `_` 开头的文件/目录。
 - [x] `<script setup lang="ts">` 基础解析：支持 `ref`、`reactive`、`computed`、函数方法、组件导入、样式导入。

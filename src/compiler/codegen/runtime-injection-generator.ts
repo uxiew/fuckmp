@@ -283,6 +283,18 @@ function decodeRouteQuery(options) {
   return decodeScalarRouteQuery(options);
 }
 
+function wrapProviderDataWrites(instance) {
+  for (const name of ['setData', '_setComputedData']) {
+    const write = instance[name];
+    if (typeof write !== 'function') continue;
+    instance[name] = function() {
+      const result = write.apply(this, arguments);
+      __fmpComposition.notifyProvide(instance);
+      return result;
+    };
+  }
+}
+
 function createPage(pageConfig) {
   const { _reactiveVariables: setup, _fmpTemplateRefs: templateRefs, ...options } = pageConfig;
   pageConfig = options;
@@ -295,18 +307,7 @@ function createPage(pageConfig) {
     initializeNativeTemplateRefs(this, templateRefs, true);
     this._fmpPrimeInject?.();
     this.__computedReady = !!setup?.some(variable => variable.type === 'computed');
-    if (pageConfig._fmpProvideKeys?.length) {
-      const page = this;
-      for (const name of ['setData', '_setComputedData']) {
-        const write = page[name];
-        if (typeof write !== 'function') continue;
-        page[name] = function() {
-          const result = write.apply(this, arguments);
-          __fmpComposition.notifyProvide(page);
-          return result;
-        };
-      }
-    }
+    if (pageConfig._fmpProvideKeys?.length) wrapProviderDataWrites(this);
     originalOnLoad.apply(this, args);
     if (this.__computedReady) this._updateComputed();
   };
@@ -386,6 +387,7 @@ function createComponent(componentConfig) {
     initializeNativeTemplateRefs(this, templateRefs, false);
     this._fmpPrimeInject?.();
     this.__computedReady = !!componentConfig._reactiveVariables?.some(variable => variable.type === 'computed');
+    if (componentConfig._fmpProvideKeys?.length) wrapProviderDataWrites(this);
     originalAttached.apply(this, arguments);
     if (this.__computedReady) this._updateComputed();
     if (originalReady) trackNativeMount(this);

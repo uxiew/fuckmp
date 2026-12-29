@@ -99,7 +99,7 @@ export function hoistInlineProvides(ast: t.File, filename: string, isPage: boole
       }
       function hoist(initializer: t.CallExpression, api: string): t.Identifier {
         const args = initializer.arguments
-        if (args.length > (api === 'toRef' ? 2 : 1) || (args.length === 0 && api !== 'ref' && api !== 'shallowRef') ||
+        if (args.length > (api === 'toRef' ? 3 : 1) || (args.length === 0 && api !== 'ref' && api !== 'shallowRef') ||
             (args.length > 0 && !t.isExpression(args[0]))) throw unsupportedInlineProvide(filename, line)
         const id = scope.generateUidIdentifier('fmpProvide')
         stmt.insertBefore(t.inherits(t.variableDeclaration('const', [
@@ -119,6 +119,39 @@ export function hoistInlineProvides(ast: t.File, filename: string, isPage: boole
       }
       if (propGetter) {
         call.arguments[1] = hoistProp(propGetter)
+        return
+      }
+      if (t.isObjectExpression(value)) {
+        for (const property of value.properties) {
+          if (!t.isObjectProperty(property) || property.computed || !t.isExpression(property.value)) continue
+          const member = unwrapSetupLiteral(property.value)
+          if (!member || !t.isExpression(member)) continue
+          const memberBinding = t.isIdentifier(member) ? scope.getBinding(member.name) : undefined
+          const memberSource = memberBinding?.constant && memberBinding.path.isVariableDeclarator() && t.isIdentifier(memberBinding.path.node.id)
+            ? unwrapSetupLiteral(memberBinding.path.node.init) : member
+          const memberProp = readPropProvide(memberSource, scope)
+          const memberDynamicProp = t.isMemberExpression(memberSource) && isPropsObject(memberSource.object, scope) && !memberProp
+          if (memberProp && (isPage || isAppComponent(filename))) {
+            throw unsupportedInlineProvide(filename, line, '页面和 app.vue 没有原生组件 props；请在组件中提供，或从 onLoad 路由参数初始化 ref 后提供该 ref')
+          }
+          if (memberDynamicProp) throw unsupportedInlineProvide(filename, line, 'props 提供值必须使用静态属性名')
+          if (t.isIdentifier(member)) {
+            property.value = memberProp?.kind === 'value' ? hoistProp(memberProp) : member
+            continue
+          }
+          if (memberProp) {
+            property.value = hoistProp(memberProp)
+            continue
+          }
+          if (t.isCallExpression(member)) {
+            const api = getVueCallName(member, scope)
+            if (api && (inlineReactiveApis.has(api) || (api === 'toRef' && (isReactivePropertyRef(member, scope) || member.arguments.length === 1)))) {
+              property.value = hoist(member, api)
+              continue
+            }
+          }
+        }
+        call.arguments[1] = value
         return
       }
       if (t.isCallExpression(value)) {
@@ -161,8 +194,15 @@ function readPropProvide(node: t.Node | undefined | null, scope: Scope): { kind:
   if (!t.isCallExpression(node)) return
   const api = getVueCallName(node, scope)
   const [source, key] = node.arguments
-  if (api === 'toRef' && node.arguments.length === 2 && t.isIdentifier(source) && isPropsObject(source, scope) && t.isStringLiteral(key)) {
-    return { kind: 'ref', expression: t.memberExpression(t.cloneNode(source), t.cloneNode(key), true) }
+  if (api === 'toRef' && (node.arguments.length === 2 || node.arguments.length === 3) &&
+    t.isIdentifier(source) && isPropsObject(source, scope) && t.isStringLiteral(key)) {
+    const fallback = node.arguments[2]
+    if (fallback !== undefined && !t.isExpression(fallback)) return undefined
+    const member = t.memberExpression(t.cloneNode(source), t.cloneNode(key), true)
+    return {
+      kind: 'ref',
+      expression: fallback ? t.logicalExpression('??', member, t.cloneNode(fallback)) : member
+    }
   }
   if (api === 'computed' && node.arguments.length === 1 &&
     (t.isArrowFunctionExpression(source) || t.isFunctionExpression(source)) && !source.async && !source.generator &&
@@ -276,7 +316,7 @@ export function extractNativeProvideInject(
           } else if (t.isIdentifier(value) && modelNames.has(value.name)) {
             nativeProvides.push({ ...key, valueKind: 'reactive', expression: modelNames.get(value.name)! })
           } else if (t.isObjectExpression(value)) {
-            const members = readProvideMembers(value, program, { reactiveNames, refNames, modelNames })
+            const members = readProvideMembers(value, program, { reactiveNames, refNames, modelNames, propInputs })
             if (!members) throw failInline()
             nativeProvides.push({ ...key, valueKind: 'object', expression: '', members })
           } else if (t.isArrowFunctionExpression(value) || t.isFunctionExpression(value)) {
@@ -459,7 +499,7 @@ function injectedWriteTargets(
 function readProvideMembers(
   value: t.ObjectExpression,
   program: NodePath<t.Program>,
-  names: { reactiveNames: Set<string>; refNames: Set<string>; modelNames: Map<string, string> }
+  names: { reactiveNames: Set<string>; refNames: Set<string>; modelNames: Map<string, string>; propInputs: ReadonlyMap<string, 'value' | 'ref'> }
 ): NativeProvideMember[] | null {
   const members: NativeProvideMember[] = []
   for (const property of value.properties) {
@@ -480,6 +520,8 @@ function readProvideMembers(
       members.push({ name, kind: 'static', expression: '', staticValue })
     } else if (t.isIdentifier(member) && names.modelNames.has(member.name)) {
       members.push({ name, kind: 'ref', expression: names.modelNames.get(member.name)! })
+    } else if (t.isIdentifier(member) && names.propInputs.get(member.name) === 'value' && names.refNames.has(member.name)) {
+      members.push({ name, kind: 'data', expression: member.name })
     } else if (t.isIdentifier(member) && names.refNames.has(member.name)) {
       members.push({ name, kind: 'ref', expression: member.name })
     } else if (t.isIdentifier(member) && names.reactiveNames.has(member.name)) {

@@ -192,6 +192,14 @@ export function lowerMacroReferences(ast: t.File, filename: string, writableSetu
           path.replaceWith(t.memberExpression(t.thisExpression(), t.identifier(path.node.name)))
         } else if (staticBindings.has(binding)) {
           path.replaceWith(modelData(path.node.name))
+        } else if (methodBindings.has(binding) &&
+          !((path.parentPath?.isCallExpression() || path.parentPath?.isOptionalCallExpression()) &&
+            path.parentPath.node.callee === path.node)) {
+          if (path.parentPath?.isObjectProperty({ value: path.node, shorthand: true })) {
+            path.parentPath.node.shorthand = false
+          }
+          const member = t.memberExpression(t.thisExpression(), t.identifier(path.node.name))
+          path.replaceWith(t.callExpression(t.memberExpression(member, t.identifier('bind')), [t.thisExpression()]))
         }
       }
     },

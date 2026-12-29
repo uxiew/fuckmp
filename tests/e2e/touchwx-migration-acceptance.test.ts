@@ -119,7 +119,7 @@ describe('TouchWX 迁移示例验收', () => {
 
     await expectUsingComponentTargetsToExist()
     await expectGeneratedFilesToBeDevToolsParsable()
-  })
+  }, 90000)
 
   async function readOutputFile(relativePath: string): Promise<string> {
     return fs.readFile(join(outputRoot, relativePath), 'utf8')

@@ -13,6 +13,7 @@ const relationBehaviors = new Map();
 const providerConsumers = new WeakMap();
 const consumerLinks = new WeakMap();
 const consumerProviders = new WeakMap();
+const refreshingInjectConsumers = new Set();
 const providedObjects = new WeakSet();
 const componentExports = new WeakMap();
 const exportedComponentInstances = new WeakMap();
@@ -83,9 +84,15 @@ function unsubscribeProvider(consumer, provider) {
 }
 
 function refreshInjects(consumer) {
-  if (consumer.__fmpInjectDetached) return;
-  if (consumer.__computedReady && typeof consumer._updateComputed === 'function') consumer._updateComputed(['fmpInject']);
-  if (typeof consumer._queueWatchers === 'function') consumer._queueWatchers();
+  if (consumer.__fmpInjectDetached || refreshingInjectConsumers.has(consumer)) return;
+  refreshingInjectConsumers.add(consumer);
+  try {
+    if (consumer.__computedReady && typeof consumer._updateComputed === 'function') consumer._updateComputed(['fmpInject']);
+    if (typeof consumer._queueWatchers === 'function') consumer._queueWatchers();
+    if (providerConsumers.has(consumer)) __fmpComposition.notifyProvide(consumer);
+  } finally {
+    refreshingInjectConsumers.delete(consumer);
+  }
 }
 
 function readProvided(provider, key, forWrite) {
