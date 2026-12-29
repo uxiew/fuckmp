@@ -12,7 +12,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | class / style | 支持字符串、对象以及受支持值组成的数组。动态值应使用已规范化的字符串，不能传任意运行时对象给编译器合并。 |
 | `v-on` | 普通监听生成 `bind:`，如 `@click` → `bind:tap`。`.stop`、`.capture`、`.capture.stop` 分别生成 `catch:`、`capture-bind:`、`capture-catch:`；实际行为取决于微信事件是否支持冒泡或捕获。 |
 | 事件参数 | 支持方法名、`$event`，以及可表示为 WXML 绑定的实参。动态事件名、整对象监听、`.prevent`、`.self`、`.once`、`.passive` 和按键／鼠标修饰符等不做模拟。 |
-| 模板表达式 | 支持 WXML 的属性读取和基本运算。`.includes()`、`.indexOf()`、`.toString()`、`.startsWith()`、`.endsWith()` 受支持的用法转换为 `wxsH` 调用，按需生成 `helpers.wxs`；也可显式声明 WXS 模块。任意 JS 调用、可选链等不等价表达式不支持。 |
+| 模板表达式 | 支持 WXML 的属性读取和基本运算。`.includes()`、`.indexOf()`、`.toString()`、`.startsWith()`、`.endsWith()`、`.slice()`、`.join()`、`.trim()` 受支持的用法（含链式调用与复杂接收者表达式）自底向上转换为 `wxsH` 调用，按需生成纯 ES5 `helpers.wxs`；也可显式声明 WXS 模块。任意 JS 调用、可选链等不等价表达式不支持。 |
 | `v-html` | 映射为微信 `rich-text` 的 `nodes`，不是 DOM 注入，不执行脚本，也不渲染其中的 Vue 组件或事件；只传入可信内容。 |
 
 **模板读取导入值**：模板读取的是页面或组件实例初始化时生成的可序列化快照，而不是对模块对象的实时引用。编译器会拒绝能静态识别的写入；即使通过 `mut(O)`、`reactive(O)` 或其他模块修改原对象而未报错，已初始化实例的视图也不会随之更新。需要更新视图时，请先复制所需数据，用本地 `ref` 或 `reactive` 保存副本，并让脚本和模板都使用该副本。
@@ -31,7 +31,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `ref`、`reactive`、`computed` | 可编译的状态和派生值通过原生 `setData` 发布；不是把整个 Vue 响应式运行时带进小程序。 |
 | 响应式工具 | 支持顶层 `shallowReactive` 和 `customRef` 初始化，以及 `shallowRef` / `triggerRef`、`toRef` / `toRefs`、`readonly` / `shallowReadonly`、`unref`、`toValue`、`isRef`、`markRaw`、`toRaw`、`nextTick` 的原生映射；`effectScope` 会在构建时拒绝。 |
 | `watch` / `watchEffect` | 静态可追踪的 ref、reactive、getter 和多源数组支持原生映射；支持可静态解析的 `immediate` / `deep` / `once`、effect 变体和 `onWatcherCleanup`。通过数据依赖变更与组件 `observers` 触发，并在卸载时清理；动态源、动态配置及无法分析的依赖降级，不补轮询。 |
-| 本地 composable | 可静态展开同一 SFC 或相对路径 JS / TS 模块中的状态、同步方法、顶层 watcher 和受支持的生命周期；支持静态初值的模块级共享状态，不等同于执行任意第三方 composable。 |
+| 静态 composable | 可静态展开同一 SFC、相对路径 JS / TS 模块以及声明了 `fuckmp` 生态兼容（`peerDependencies.fuckmp` 或 `exports` 含 `fuckmp` 条件）的源码包所导出的状态、带静态标量默认值的形参、同步方法、定时器清理、顶层 watcher 和受支持的生命周期；支持静态初值的模块级共享状态，不等同于执行任意通用第三方 Web composable。 |
 | 生命周期与 ID | 受支持的生命周期映射到微信钩子，如页面 `onMounted` 对应 `onReady`，组件对应 `ready`。`useId` 生成原生数据 ID。 |
 | 页面查询参数 | 生成页面在传给 `onLoad` 和 `this.options` 前对普通查询的字符串值做一次百分号解码，详见[页面查询参数解码](migration-guide.md#页面查询参数解码)。 |
 | `defineProps` / `withDefaults` | 转为 `Component.properties`，支持可解析的内联、本地和相对路径导入类型，以及静态默认值、静态数组／对象工厂和响应式 props 解构。 |

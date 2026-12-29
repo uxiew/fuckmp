@@ -141,12 +141,13 @@ export function generateWxsHelpersContent(): string {
 /**
  * Array.prototype.includes / String.prototype.includes 的 WXS 实现
  */
-function includes(arr, val) {
+function includes(arr, val, fromIndex) {
   if (!arr) return false
+  var start = typeof fromIndex === 'number' ? (fromIndex < 0 ? Math.max(0, arr.length + Math.floor(fromIndex)) : Math.floor(fromIndex)) : 0
   if (typeof arr === 'string') {
-    return arr.indexOf(val) !== -1
+    return arr.indexOf(val, start) !== -1
   }
-  for (var i = 0; i < arr.length; i++) {
+  for (var i = start; i < arr.length; i++) {
     if (arr[i] === val) return true
   }
   return false
@@ -155,12 +156,13 @@ function includes(arr, val) {
 /**
  * Array.prototype.indexOf / String.prototype.indexOf 的 WXS 实现
  */
-function indexOf(arr, val) {
+function indexOf(arr, val, fromIndex) {
   if (!arr) return -1
+  var start = typeof fromIndex === 'number' ? (fromIndex < 0 ? Math.max(0, arr.length + Math.floor(fromIndex)) : Math.floor(fromIndex)) : 0
   if (typeof arr === 'string') {
-    return arr.indexOf(val)
+    return arr.indexOf(val, start)
   }
-  for (var i = 0; i < arr.length; i++) {
+  for (var i = start; i < arr.length; i++) {
     if (arr[i] === val) return i
   }
   return -1
@@ -192,6 +194,48 @@ function endsWith(str, suffix) {
   return str.indexOf(suffix) === idx
 }
 
+function slice(target, start, end) {
+  if (!target) return ''
+  if (typeof target === 'string' || typeof target.slice === 'function') {
+    return end === undefined ? target.slice(start || 0) : target.slice(start || 0, end)
+  }
+  var len = target.length || 0
+  var s = typeof start === 'number' ? Math.floor(start) : 0
+  var e = end === undefined ? len : Math.floor(end)
+  if (s < 0) s = Math.max(0, len + s)
+  if (e < 0) e = Math.max(0, len + e)
+  if (e > len) e = len
+  var out = []
+  for (var i = s; i < e; i++) out.push(target[i])
+  return out
+}
+
+function join(arr, sep) {
+  if (!arr || !arr.length) return ''
+  var glue = sep === undefined ? ',' : '' + sep
+  var out = ''
+  for (var i = 0; i < arr.length; i++) {
+    if (i > 0) out += glue
+    var item = arr[i]
+    if (item !== null && item !== undefined) out += item
+  }
+  return out
+}
+
+function isWsCode(code) {
+  return code === 32 || (code >= 9 && code <= 13) || code === 160 || code === 65279
+}
+
+function trim(str) {
+  if (str === null || str === undefined) return ''
+  var s = '' + str
+  var start = 0
+  var end = s.length
+  while (start < end && isWsCode(s.charCodeAt(start))) start++
+  while (end > start && isWsCode(s.charCodeAt(end - 1))) end--
+  return s.slice(start, end)
+}
+
 function range(count) {
   var values = []
   var n = typeof count === 'number' ? Math.floor(count) : parseInt(count, 10)
@@ -206,6 +250,9 @@ module.exports = {
   toString: toString,
   startsWith: startsWith,
   endsWith: endsWith,
+  slice: slice,
+  join: join,
+  trim: trim,
   range: range
 }
 `

@@ -16,6 +16,7 @@ import type { TransformContext } from '@/types/index.js'
 import { applyPropAccessMappingsToTemplate } from './prop-access-mapping.js'
 import { applyNativeAttrsToTemplate } from './template-native-attrs.js'
 import { validateWxmlExpression } from './wxml-expression-utils.js'
+import { lowerJsMethodsToWxs } from './wxml-method-lowering.js'
 import {
   isCustomComponentTag,
   formatVueTemplateEventDataArgument,
@@ -263,7 +264,7 @@ export function transformVueTemplateVModel(
   } else if (elementType === 'checkbox-group') {
     handlerPrefix = '_handleCheckbox'
     eventType = 'bindchange'
-  } else if (elementType === 'picker') {
+  } else if (elementType === 'picker' || elementType === 'picker-view') {
     handlerPrefix = '_handlePicker'
     eventType = 'bindchange'
   } else if (elementType === 'switch' || elementType === 'slider') {
@@ -394,17 +395,10 @@ export function transformVueTemplateFallbackString(source: string, result: Templ
  * - `val.toString()` → `wxsH.toString(val)`
  * - `str.startsWith(val)` → `wxsH.startsWith(str, val)`
  * - `str.endsWith(val)` → `wxsH.endsWith(str, val)`
+ * - `arrOrStr.slice(start?, end?)` → `wxsH.slice(arrOrStr, start?, end?)`
+ * - `arr.join(sep?)` → `wxsH.join(arr, sep?)`
+ * - `str.trim()` → `wxsH.trim(str)`
  */
 export function transformJSMethodsToWXS(expression: string, context?: TransformContext): string {
-  return expression.replace(
-    /([\w.]+)\.(includes|indexOf|toString|startsWith|endsWith)\s*\(([^)]*)\)/g,
-    (match, obj, method, args) => {
-      if (context?.templateWxsModules?.has(obj.split('.')[0])) return match
-      if (context) context._needsWxsHelpers = true
-      if (method === 'toString' && !args.trim()) {
-        return `wxsH.toString(${obj})`
-      }
-      return `wxsH.${method}(${obj}, ${args})`
-    }
-  )
+  return lowerJsMethodsToWxs(expression, context)
 }

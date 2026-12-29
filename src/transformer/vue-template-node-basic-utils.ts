@@ -1,5 +1,6 @@
 import { parseExpression } from '@babel/parser'
 import { isExpression, type Expression } from '@babel/types'
+import { isMiniprogramNativeComponentTag } from '@/parser/template-parser-utils.js'
 import { getSimpleVueExpression, type VueTemplateExpression } from '@/parser/vue-template-ast.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 
@@ -145,11 +146,11 @@ export function renderVueTemplateComponentModelValue(expression: string, modelAr
  * 判断标签是否需要走自定义组件 v-model 转换。
  */
 export const nativeChangeModelTags: ReadonlySet<string> = new Set([
-  'radio-group', 'checkbox-group', 'picker', 'switch', 'slider'
+  'radio-group', 'checkbox-group', 'picker', 'picker-view', 'switch', 'slider'
 ])
 
 export function isCustomComponentTag(tagName?: string): boolean {
-  if (!tagName || nativeChangeModelTags.has(tagName)) return false
+  if (!tagName || nativeChangeModelTags.has(tagName) || isMiniprogramNativeComponentTag(tagName)) return false
   return /^[A-Z]/.test(tagName) || tagName.includes('-')
 }
 

@@ -3,7 +3,16 @@ import * as t from '@babel/types'
 import { VUE3_MACROS } from '@/types/index.js'
 import { traverseAST } from '@/utils/index.js'
 import { getVueCallName, loweredComposableApis } from './script-binding-utils.js'
-import { loadExternalComposable, nativeComposablePageHooks, nativePageHookSources, toFunctionDeclaration, type ResolvedExternalComposable } from './script-composable-resolver.js'
+import {
+  allowedComposableGlobals,
+  isFuckmpComposablePackage,
+  loadExternalComposable,
+  nativeComposablePageHooks,
+  nativePageHookSources,
+  resolveComposableArguments,
+  toFunctionDeclaration,
+  type ResolvedExternalComposable
+} from './script-composable-resolver.js'
 import { NativeFunctionCodegenError } from './native-function-codegen.js'
 import { getStaticPropertyKey, readStaticScriptValue } from './script-static-value.js'
 import { composableImportOrigins } from './script-setup-modules.js'
@@ -164,7 +173,8 @@ function resolveComposableTarget(
   if ((bindingPath.isImportSpecifier() || bindingPath.isImportDefaultSpecifier()) &&
     bindingPath.parentPath?.isImportDeclaration()) {
     const source = bindingPath.parentPath.node.source.value
-    if (!source.startsWith('.')) {
+    const isRelative = source.startsWith('.')
+    if (!isRelative && !isFuckmpComposablePackage(filename, source)) {
       return null
     }
     const exportName = bindingPath.isImportDefaultSpecifier()
@@ -176,10 +186,10 @@ function resolveComposableTarget(
     try {
       resolved = loadExternalComposable(filename, source, exportName, inputRoot, trackDependency)
     } catch (error) {
-      throw new ComposableCodegenError(filename, call, `无法读取或解析本地模块 ${source}`, error)
+      throw new ComposableCodegenError(filename, call, `无法读取或解析${isRelative ? '本地' : '包'}模块 ${source}`, error)
     }
     if (!resolved) {
-      throw new ComposableCodegenError(filename, call, `无法从本地模块 ${source} 解析静态 composable ${exportName}`)
+      throw new ComposableCodegenError(filename, call, `无法从${isRelative ? '本地' : '包'}模块 ${source} 解析静态 composable ${exportName}`)
     }
     return {
       fnNode: resolved.fnNode,
@@ -240,13 +250,9 @@ function expandComposable(
 ): t.Statement[] {
   const fail = (reason: string): never => { throw new ComposableCodegenError(filename, call, reason) }
   const { params, body, generator, async } = target.fnNode
-  if (generator || async || params.length !== call.arguments.length ||
-    !params.every(param => t.isIdentifier(param)) ||
-    !call.arguments.every(arg => {
-      const value = readStaticScriptValue(arg)
-      return value !== undefined && (value === null || typeof value !== 'object')
-    })) {
-    return fail('参数必须是简单标识符，调用时必须传入对应的静态标量')
+  const resolvedArgs = resolveComposableArguments(params, call.arguments)
+  if (generator || async || !resolvedArgs) {
+    return fail('参数必须是简单标识符（可带静态标量默认值），调用时必须传入对应的静态标量')
   }
 
   const last = body.body.at(-1)
@@ -393,10 +399,8 @@ function expandComposable(
         if (!locals.has(name)) getSharedId(name)
       }
 
-      const argumentValues = new Map(params.map((param, index) => [
-        (param as t.Identifier).name, t.valueToNode(readStaticScriptValue(call.arguments[index]))
-      ]))
-      if (params.some(param => !copy.scope.getBinding((param as t.Identifier).name)?.constant)) {
+      const argumentValues = resolvedArgs.values
+      if (resolvedArgs.paramNames.some(paramName => !copy.scope.getBinding(paramName)?.constant)) {
         return fail('不支持修改 composable 参数')
       }
 
@@ -409,7 +413,9 @@ function expandComposable(
           }
         },
         ReferencedIdentifier(path) {
-          if (vueCallees.has(path.node)) return
+          if (vueCallees.has(path.node) || path.findParent(parent => parent.isTSType() || parent.isTSTypeParameterDeclaration())) {
+            return
+          }
           const { name } = path.node
           const binding = path.scope.getBinding(name)
           if (binding && binding.scope !== copy.scope) return
@@ -440,7 +446,7 @@ function expandComposable(
             }
             if (target.external?.moduleBindings.has(name) ||
               (name === 'console' ? !target.external && program.scope.hasBinding(name, { noGlobals: true }) :
-                !['Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'JSON', 'wx'].includes(name))) {
+                !allowedComposableGlobals.has(name))) {
               fail(`不能捕获外部绑定：${name}`)
             }
             return
