@@ -194,7 +194,9 @@ function endsWith(str, suffix) {
 
 function range(count) {
   var values = []
-  for (var i = 1; i <= count; i++) values.push(i)
+  var n = typeof count === 'number' ? Math.floor(count) : parseInt(count, 10)
+  if (!(n > 0)) return values
+  for (var i = 1; i <= n; i++) values.push(i)
   return values
 }
 

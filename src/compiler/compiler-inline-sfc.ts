@@ -165,7 +165,7 @@ export function inlineScriptIssue({ filename: file, descriptor }: ParseResult): 
       return statement.importKind === 'type' || statement.specifiers.length > 0 &&
         statement.specifiers.every(spec => spec.type !== 'ImportNamespaceSpecifier')
     }
-    if (statement.type === 'ExpressionStatement') return isPropMacro(statement.expression)
+    if (statement.type === 'ExpressionStatement') return isPropMacro(statement.expression) || isInlineDefineOptions(statement.expression)
     if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') return false
     return statement.declarations.every(({ init, id }) => {
       if (id.type === 'ObjectPattern' && id.properties.some(prop => prop.type !== 'ObjectProperty' ||
@@ -185,6 +185,22 @@ export function nativeInlineDependencyIssue(input: ParseResult, mode: string | u
     if (issue) return issue
   } catch {}
   return { file, line, reason: '本地组件未设置 fmp-mode="inline"' }
+}
+
+function isInlineDefineOptions(init: Node | null | undefined): boolean {
+  if (init?.type !== 'CallExpression' || init.callee.type !== 'Identifier' || init.callee.name !== 'defineOptions') {
+    return false
+  }
+  const [arg] = init.arguments
+  return init.arguments.length === 1 && arg?.type === 'ObjectExpression' && arg.properties.length > 0 &&
+    arg.properties.every(prop =>
+      prop.type === 'ObjectProperty' &&
+      !prop.computed &&
+      ((prop.key.type === 'Identifier' && prop.key.name === 'name') ||
+        (prop.key.type === 'StringLiteral' && prop.key.value === 'name')) &&
+      prop.value.type === 'StringLiteral' &&
+      prop.value.value.trim() !== ''
+    )
 }
 
 function isPropMacro(init: Node | null | undefined): boolean {

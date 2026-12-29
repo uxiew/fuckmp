@@ -8,6 +8,7 @@
 
 ## 当前已验证
 
+- [x] `fuckmp-ui` Wave 1 反向驱动编译器增强：动态数值范围 `v-for="n in count"`（`Number` prop / `ref<number>` / 数值型 `computed` / 算术表达式自动降级为 `1..N` 的 `wxsH.range`）、静态 `defineOptions({ name })` 编译期无告警擦除、原生自定义组件 `<template :fmp-host-style="...">` 声明式调用点宿主节点样式折叠/降级，以及 `defineProps<T>()` 跨多个相对类型模块的多跳 `import type` / re-export 联合类型递归展开；覆盖 `tests/e2e/ui-coevolution-wave1.test.ts`。
 - [x] Vue3 SFC 扫描与编译：支持 `app.vue`、`pages/**.vue`、`components/**.vue`，并过滤 `_` 开头的文件/目录。
 - [x] `<script setup lang="ts">` 基础解析：支持 `ref`、`reactive`、`computed`、函数方法、组件导入、样式导入。
 - [x] 模板转换：支持插值、组件标签、动态属性、事件参数（含动态参数到 WXML dataset 绑定）、`v-if`、动态 `:class` 基础对象语法。

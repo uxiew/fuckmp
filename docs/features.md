@@ -8,7 +8,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | --- | --- |
 | 插值、静态属性、`v-bind` | 生成 WXML 文本与数据绑定。支持静态参数和可静态解析的字符串字面量参数；静态键的对象字面量可展开。不支持动态属性名、对象展开或运行时整对象绑定。 |
 | `v-if / v-else-if / v-else`、`v-show` | 分别映射到 `wx:if / wx:elif / wx:else` 和反向 `hidden`。 |
-| `v-for` | 支持数组和整数常量区间。数组生成 `wx:for`；`:key="item.id"` 或原始值本身可映射。数组浅层对象解构会静态改写为行字段读取。不支持复合 key、索引 key、对象枚举，以及带默认值、rest 或计算键的解构。 |
+| `v-for` | 支持数组及静态可判定为数值的区间（整数常量、`Number` prop、`ref<number>`、数值型 `computed` 与算术表达式均映射为 `1..N` 的 `wxsH.range`）。数组生成 `wx:for`；`:key="item.id"` 或原始值本身可映射。数组浅层对象解构会静态改写为行字段读取。不支持复合 key、索引 key、对象枚举，以及带默认值、rest 或计算键的解构。 |
 | class / style | 支持字符串、对象以及受支持值组成的数组。动态值应使用已规范化的字符串，不能传任意运行时对象给编译器合并。 |
 | `v-on` | 普通监听生成 `bind:`，如 `@click` → `bind:tap`。`.stop`、`.capture`、`.capture.stop` 分别生成 `catch:`、`capture-bind:`、`capture-catch:`；实际行为取决于微信事件是否支持冒泡或捕获。 |
 | 事件参数 | 支持方法名、`$event`，以及可表示为 WXML 绑定的实参。动态事件名、整对象监听、`.prevent`、`.self`、`.once`、`.passive` 和按键／鼠标修饰符等不做模拟。 |
@@ -37,7 +37,7 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | `defineProps` / `withDefaults` | 转为 `Component.properties`，支持可解析的内联、本地和相对路径导入类型，以及静态默认值、静态数组／对象工厂和响应式 props 解构。 |
 | `defineEmits` | 提取声明事件并映射到 `this.triggerEvent`；Vue 监听器直接拿到单个 payload。原生标签的事件监听器仍收到事件对象。类型声明支持可解析的调用签名、具名元组和相对导入类型。 |
 | `defineModel` / `v-model` | 默认或静态具名模型映射为属性、`update:*` 事件及写回。组件模型支持元组解构修饰符及内联同步 `get` / `set`；微信原生输入控件仍按原生规则处理 `.trim`、`.number`；不支持动态模型名。 |
-| `defineExpose`、`defineOptions`、`defineSlots` | 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。脚本中读取 `defineSlots` 返回值会在构建时报错。 |
+| `defineExpose`、`defineOptions`、`defineSlots` | `defineOptions` 静态支持 `name`（非空字符串字面量编译期擦除）与 `inheritAttrs: boolean`；其余选项与页面级 `defineExpose`、`defineSlots` 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。脚本中读取 `defineSlots` 返回值会在构建时报错。 |
 | 普通模板 ref、`useTemplateRef` | 静态引用返回微信原生组件或 SelectorQuery 句柄；不提供 Vue 公开实例或 DOM。 |
 
 每个独立分包各带一份运行时；composable 的跨页共享状态在独立分包与主包之间不共享。

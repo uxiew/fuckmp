@@ -53,12 +53,21 @@ export function applyDefineExposeMacro(macroCall: MacroCall, context: TransformC
  * 将 defineOptions 标记为原生小程序目标降级记录。
  */
 export function applyDefineOptionsMacro(macroCall: MacroCall, context: TransformContext): void {
-  const previousKeys = Array.isArray(context.defineOptions?.keys) ? context.defineOptions.keys : []
-  context.defineOptions = createDefineOptionsDegradeRecord(macroCall.arguments?.[0], previousKeys)
+  const previousKeys = Array.isArray(context.defineOptions?.keys) ? context.defineOptions.keys as string[] : []
+  const previousUnsupported = Array.isArray(context.defineOptions?.unsupportedKeys)
+    ? context.defineOptions.unsupportedKeys as string[]
+    : []
+  const record = createDefineOptionsDegradeRecord(
+    macroCall.arguments?.[0],
+    previousKeys,
+    macroCall.runtimeArgument,
+    previousUnsupported
+  )
+  context.defineOptions = record
 
-  if (context.defineOptions.unsupported) {
+  if (record.unsupported) {
     const line = Number.parseInt(macroCall.location, 10)
-    const keys = Array.isArray(context.defineOptions.keys) ? context.defineOptions.keys.filter(key => key !== 'inheritAttrs') : []
+    const keys = record.unsupportedKeys
     ;(context.scriptWarnings ??= []).push({
       message: `defineOptions 降级: 微信原生目标不支持${keys.length > 0 ? ` ${keys.join(', ')}` : '此宏配置'}`,
       ...(Number.isFinite(line) && { line })

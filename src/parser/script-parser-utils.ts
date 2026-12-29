@@ -95,7 +95,7 @@ export function createVueMacroCall(
     }),
     location: node.loc ? `${node.loc.start.line}:${node.loc.start.column}` : 'unknown',
     typeParameters: node.typeParameters,
-    ...(calleeName === 'defineProps' && node.arguments[0] && { runtimeArgument: node.arguments[0] }),
+    ...((calleeName === 'defineProps' || calleeName === 'defineOptions') && node.arguments[0] && { runtimeArgument: node.arguments[0] }),
     ...(calleeName === 'defineExpose' && exposeArgument && { runtimeArgument: exposeArgument }),
     ...(calleeName === 'withDefaults' && { propDefaults: extractWithDefaultsInfo(node, { variables }).defaults })
   }

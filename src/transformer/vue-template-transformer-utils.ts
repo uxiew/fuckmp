@@ -4,7 +4,7 @@ import { resolveScopedSlots } from './vue-template-scoped-slots.js'
  */
 
 import { parseExpression } from '@babel/parser'
-import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateFor, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
+import { getSimpleVueExpression, type VueTemplateDirective, type VueTemplateElement, type VueTemplateIf, type VueTemplateNode, type VueTemplateProp } from '@/parser/vue-template-ast.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/index.js'
 import { lowerInlineUpdate } from './vue-template-inline-update.js'
 import type { TransformContext } from '@/types/index.js'
@@ -15,7 +15,6 @@ import {
   renderWxsEvent,
   isVueTemplateSelfClosingTag,
   mapVueTemplateEventName,
-  resolveVueTemplateForKeyExpression,
   transformVueTemplateEventHandler,
   transformVueTemplateInterpolationNode,
   transformVueTemplateTextNode,
@@ -43,6 +42,8 @@ import { getSfcCssBindings } from './sfc-css-bindings.js'
 import { addTemplateRefClass, isTemplateRefProp, registerNativeTemplateRef, stripVirtualTemplateRefs } from './vue-template-refs.js'
 import { getDynamicSelectorEvent, isDynamicComponentTag, renderDynamicComponent } from './vue-template-dynamic-components.js'
 import { expandStaticObjectBindings, readLoopPattern, rewriteLoopChild } from './vue-template-static-lowering.js'
+import { getForAliases, transformVueTemplateForNode } from './vue-template-numeric-for.js'
+export { transformVueTemplateForNode } from './vue-template-numeric-for.js'
 
 /**
  * Renders a Vue template AST child node to WXML.
@@ -152,50 +153,7 @@ export function transformVueTemplateIfNode(
   return output
 }
 
-/**
- * 转换 Vue template v-for AST 节点。
- */
-export function transformVueTemplateForNode(
-  node: VueTemplateFor,
-  context: TransformContext,
-  renderChild: VueTemplateChildRenderer,
-  pattern = readLoopPattern(node, context)
-): string {
-  const source = extractWxmlTemplateExpression(node.source, context)
-  const { item: valueAlias, index: keyAlias } = getForAliases(node, pattern?.item)
-  if (!/^[\w$]+$/.test(valueAlias) || !/^[\w$]+$/.test(keyAlias)) {
-    recordUnsupportedTemplateFeatures(context, 'v-for destructured alias')
-    return ''
-  }
-  const keyExpression = resolveVueTemplateForKeyExpression(node, valueAlias, context, pattern?.bindings)
-  const data = context.data?.[source]
-  if (node.objectIndexAlias || source.trimStart().startsWith('{') ||
-      (data !== null && typeof data === 'object' && !Array.isArray(data))) {
-    warnUnsupported(context, 'v-for object enumeration', node.loc?.start?.line)
-    return ''
-  }
-  const iterable = /^\d+$/.test(source) ? `wxsH.range(${source})` : source
-  const key = keyExpression ? ` wx:key="${keyExpression}"` : ''
-  const forAttrs = `wx:for="{{${escapeAttributeExpression(iterable)}}}" wx:for-item="${valueAlias}" wx:for-index="${keyAlias}"${key}`
 
-  const children = node.children || []
-  // 当只有一个元素节点时，直接在该元素上注入 wx:for 属性
-  const [firstChild] = children
-  if (children.length === 1 && firstChild?.type === 1) {
-    const childWxml = renderChild(firstChild)
-    return injectAttributeToOpenTag(childWxml, forAttrs)
-  }
-
-  const childrenWxml = children.map(child => renderChild(child)).join('')
-  return `<block ${forAttrs}>${childrenWxml}</block>`
-}
-
-function getForAliases(node: VueTemplateFor, item?: string) {
-  return {
-    item: item ?? node.valueAlias?.loc?.source ?? getSimpleVueExpression(node.valueAlias) ?? 'item',
-    index: node.keyAlias?.loc?.source ?? getSimpleVueExpression(node.keyAlias) ?? `__fmpIndex${node.loc?.start?.offset ?? 0}`
-  }
-}
 
 function injectAttributeToOpenTag(wxml: string, attributes: string): string {
   const match = wxml.match(/^(<[\w-]+)/)

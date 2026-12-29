@@ -12,12 +12,19 @@ import {
 } from '@/transformer/script-native-boundary-utils.js'
 
 describe('script-native-boundary-utils', () => {
-  it('合并 defineExpose 和 defineOptions 降级 keys', () => {
+  it('支持静态 defineOptions({ name }) 并合并后续不支持选项的降级 keys', () => {
     const context = createScriptTransformContext('components/card.vue', false)
 
     applyDefineExposeMacro({ arguments: [{ open: true }] }, context)
     applyDefineExposeMacro({ arguments: [{ close: true }] }, context)
     applyDefineOptionsMacro({ arguments: [{ name: 'Card' }] }, context)
+    expect(context.defineOptions).toMatchObject({
+      unsupported: false,
+      keys: ['name'],
+      name: 'Card'
+    })
+
+    applyDefineOptionsMacro({ arguments: [{ customOptions: true }] }, context)
 
     expect(context.expose).toMatchObject({
       unsupported: true,
@@ -27,7 +34,8 @@ describe('script-native-boundary-utils', () => {
     expect(context.defineOptions).toMatchObject({
       unsupported: true,
       strategy: 'degraded',
-      keys: ['name']
+      keys: ['name', 'customOptions'],
+      unsupportedKeys: ['customOptions']
     })
   })
 

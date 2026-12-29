@@ -6,6 +6,7 @@ import { ATTR_CLASS, encodeNativeAttrName, isReadableNativeAttr, nativeAttrPrope
 import { kebabCase } from '@/generator/shared-generator-utils.js'
 import type { TemplateTransformResult } from '@/transformer/template-transformer.js'
 import { bindWxmlLiteral, finalizeWxmlLiterals, renderWxmlString } from '@/transformer/wxml-literals.js'
+import { mergeCallSiteHostStyle, resolveCallSiteHostStyle } from './compiler-host-style.js'
 import type { CompiledRuntimeRecord } from './compiler-runtime-utils.js'
 
 interface Site {
@@ -263,6 +264,10 @@ function renderUnit(unit: Unit, boxedAttrs: ReadonlySet<string>, report: (unit: 
           next = bind(bindWxmlLiteral(next, result, context))
         }
         attrs.set(kebabCase(nativeAttrProperty(name)), next)
+      }
+      const hostStyle = resolveCallSiteHostStyle(target.record.context, attrs, expression)
+      if (hostStyle !== undefined) {
+        attrs.set('style', mergeCallSiteHostStyle(hostStyle, attrs.get('style')))
       }
     }
     if (site.refClass || site.scopeClass) {

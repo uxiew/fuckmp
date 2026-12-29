@@ -313,7 +313,7 @@ const [label, mods] = defineModel('label')
   <view>named</view>
 </template>
 <script setup>
-defineOptions({ name: 'ProbeNamedMacro' })
+defineOptions({ name: 'ProbeNamedMacro', customOptions: true })
 </script>`,
       'pages/index/index.vue': `<template>
   <view>

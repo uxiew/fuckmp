@@ -4,6 +4,7 @@ import type { VueTemplateElement } from '@/parser/vue-template-ast.js'
 import { ScriptTransformer, TemplateTransformer, StyleTransformer } from '@/transformer/index.js'
 import { refreshInjectionPackets } from './compiler-injection-packets.js'
 import { refreshNativeAttrs } from './compiler-native-attrs.js'
+import { extractTemplateHostStyleSpec } from './compiler-host-style.js'
 import { collectDeepStyles, refreshDeepStyles } from './compiler-deep-styles.js'
 import { CompilerWxs, validateWxs } from './compiler-wxs.js'
 import { ComponentGenerator, PageGenerator, ConfigGenerator } from '@/generator/index.js'
@@ -154,6 +155,8 @@ export class Vue3MiniprogramCompiler {
 
       const hasScoped = parseResult.styles.some(style => style.scoped)
       const context = createInitialTransformContext(filePath, hasScoped)
+      const hostStyleSpec = extractTemplateHostStyleSpec(parseResult.descriptor.template?.attrs, content)
+      if (hostStyleSpec) context.nativeHostStyle = hostStyleSpec
       const { input, output } = this.projectConfig.compiler
       const userConfig = this.projectConfig.loadedUserConfig
       const route = projectRelativePath(input, outputSource).replace(/\\/g, '/').replace(/\.vue$/, '')

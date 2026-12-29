@@ -153,6 +153,10 @@ export interface NativeProvideMember {
   staticValue?: unknown
 }
 
+export type NativeHostStyleSpec =
+  | { kind: 'static'; css: string }
+  | { kind: 'expr'; source: string }
+
 export interface TransformContext {
   uiBindings?: ReadonlyMap<string, import('@/transformer/ui/contract.js').UiComponent | null>
   uiInputRoot?: string
@@ -171,6 +175,8 @@ export interface TransformContext {
   sourcePath?: string
   /** 原生目标下降级的 defineOptions 选项 */
   defineOptions?: Record<string, unknown>
+  /** 原生自定义组件在调用点 `<n-*>` 宿主节点上的声明式样式 */
+  nativeHostStyle?: NativeHostStyleSpec
   nativeFallthrough?: { props: Record<string, TransformProp>; methods: Record<string, string>; externalClasses: string[] }
   nativeAttrs?: import('@/parser/script-native-attrs.js').NativeAttrsReads
   hasNativeSlotPresence?: boolean
