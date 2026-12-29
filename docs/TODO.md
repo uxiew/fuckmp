@@ -2,7 +2,7 @@
 
 更新时间：2026-12-29
 
-本文保留内部开发记录。用户可用能力以[特性与限制](features.md)为准；独立 UI 包和展示页的维护见 [UI 组件开发指南](../packages/ui/docs/authoring.md)。
+本文保留内部开发记录。用户可用能力以[特性与限制](features.md)为准；独立 UI 组件包与展示页的维护已拆至独立仓库 `github:uxiew/fuckmp-ui`（本地同级目录可通过 `pnpm test:linked-ui` 联动校验）。
 
 > **架构演进说明**：R1–R5 五阶段软件工程标准化最新基线见[软件工程整改与演进计划](remediation-plan.md)。下文早期里程碑中提及的 `src/plugins/*`、`src/runtime/*`、`src/optimization/*`、`[data-v-*]` 属性选择器及旧测试数量仅作为历史演进记录保留；当前主分支已物理移除全部 46 个未接入主链路的遗留/孤立源码文件，统一采用 `.fmp-scope-*` 类作用域、`resolveProjectConfig()` 单一深度冻结配置源、全工作区 ESLint 10（非测试代码强制 `no-explicit-any: error`）以及 `publint` + `attw` 发布契约门禁。
 
@@ -16,14 +16,14 @@
 - [x] 样式转换：支持 SCSS、`@import`、JS 导入样式、scoped 样式和基础单位转换。
 - [x] 运行时注入：支持按特性生成自包含 `runtime-injection.js`，Proxy ref/reactive/computed 已有回归测试覆盖。
 - [x] 错误处理：输入目录不存在时返回结构化失败结果，不再静默成功。
-- [x] 用户配置加载：支持 `vue3mp.config.js` / `.vue3mprc.js` 同步对象配置，兼容 CommonJS 与简单 `export default`，TypeScript 配置保持明确跳过并可 fallback 到 JSON。
+- [x] 用户配置加载：支持 `fuckmp.config.{ts,mts,js,mjs,json}` / `vue3mp.config.{ts,mts,js,mjs,json}` / `.vue3mprc.{js,mjs,json}` 与 `defineConfig` 类型辅助，并收敛至 `resolveProjectConfig()` 单一深度冻结配置源。
 - [x] 监听模式输出清理：删除 `.vue` 源文件时清理对应 `.js/.json/.wxml/.wxss/.js.map` 编译产物，并限定删除范围在输出目录内。
-- [x] 监听模式项目级刷新：新增、变更或删除 `.vue` 源文件后同步刷新 `app.json`、runtime injection 和项目配置，避免页面列表与运行时特性分析残留旧状态。
-- [x] 类型检查基线：`pnpm type-check` 当前通过，范围限定为源码 `src/**/*`。
-- [x] 测试基线：`pnpm test:run` 当前通过 123 个测试文件、跳过 1 个显式 opt-in 真机测试文件；544 个测试通过、5 个真机测试跳过。
-- [x] 构建基线：`pnpm build` 当前通过，DTS 生成通过。
+- [x] 监听模式项目级刷新：新增、变更或删除 `.vue` 源文件后同步刷新 `app.json`、runtime injection 和项目配置，避免页面列表与运行时特性分析残留旧状态；`chokidar` 监听句柄统一挂载 `error` 告警保护，避免平台监听句柄受限时触发未捕获异常。
+- [x] 类型与静态检查基线：`pnpm type-check` 严格检查 `src/**/*`、`scripts/**/*`、`tsup.config.ts`、`vitest.config.ts`；`pnpm lint:check` 覆盖全工作区且非测试代码强制 `@typescript-eslint/no-explicit-any: error`。
+- [x] 测试与覆盖率基线：`pnpm test:run` 执行编译器全量 Vitest 套件（含 `tests/e2e/compiler-inprocess-features.test.ts`、`tests/compiler/options-and-utils.test.ts`、`tests/transformer/macro-and-generator-coverage.test.ts` 等），`src/**/*.ts` 的 V8 `lines`、`functions`、`statements`、`branches` 四项覆盖率均超 `80%` 门禁要求；`pnpm test:linked-ui` 自动联动同级独立仓库 `../fuckmp-ui` 运行 32 项快照、原生运行时与展示页集成测试。
+- [x] 构建与包契约基线：`pnpm build` 与 `pnpm check:exports`（`publint` + `attw`）均通过，双仓版本统一收敛至预发布 Beta 轨道（`fuckmp@0.1.0-beta.1`、`fuckmp-ui@0.1.0-beta.1`，`publishConfig.tag = 'beta'`）。
 - [x] Sass 弃用告警：运行时代码使用 Dart Sass namespace import，测试 SCSS 使用 `sass:color` 模块函数。
-- [x] 旧运行时兼容层：删除无引用旧文件和 `setupRuntime/cleanupRuntime` 兼容导出，当前保留 `src/runtime/core/*`。
+- [x] 旧运行时与孤立模块清理：已物理删除未接入主链路的 `src/plugins/*`、`src/runtime/*`、`src/optimization/*` 全部 46 个遗留/孤立源码文件，并由 `tests/quality/architecture-boundaries.test.ts` 锁定根入口与 CLI 的 100% 源码可达性。
 - [x] runtime 入口瘦身：移除 eager `runtime` 单例导出，`initVue3Runtime(config)` 首次配置可正确生效；组件管理器不再重复创建一套核心依赖。
 - [x] runtime 打包流程瘦身：`RuntimeBundler` 仅负责模块选择与清单，删除未使用且易误导的 TS 字符串拼接“假打包”逻辑；实际自包含注入仍由 `CodeGenerator` 生成。
 - [x] runtime 注入产物瘦身：`CodeGenerator` 不再输出未接入调用链的生命周期/模板/事件/组件占位模块和 `defineApp` 兼容别名，已补生成产物回归断言。

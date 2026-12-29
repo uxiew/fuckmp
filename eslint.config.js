@@ -4,7 +4,6 @@ import prettierConfig from 'eslint-config-prettier'
 
 const WORKSPACE_LINT_FILES = [
   'src/**/*.ts',
-  'packages/ui/**/*.{ts,mjs}',
   'scripts/**/*.ts',
   'tests/**/*.ts',
   'tsup.config.ts',

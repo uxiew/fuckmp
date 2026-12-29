@@ -4,6 +4,8 @@
 
 让开发者像写 Vue 3 项目一样写微信小程序：优先支持地道的 Composition API 与 `<script setup>`，由编译器抹平可映射的体验差异。产物是原生 WXML、WXSS、JS、JSON，从 `Page` / `Component` 运行；不引入 Vue 渲染器、VDOM 或 DOM 模拟。只保留响应式与 `setData` 所需的薄桥。不能原生等价实现时，给出源码文件、行号、降级行为和可用替代，不做无声失效。
 
+当前 `fuckmp` 与独立组件库 `fuckmp-ui`（`github:uxiew/fuckmp-ui`）均处于 `0.1.0-beta.x` 预发布迭代期（`publishConfig.tag = "beta"`），全仓强制 Pure ESM（`"type": "module"`，严禁新增 `.cjs`、`require()`、`__dirname`、`__filename`）。
+
 ## 改哪里
 
 | 任务 | 主要入口 |
@@ -11,9 +13,17 @@
 | 模板、表达式、事件、模型 | `src/parser/template-parser.ts`、`src/transformer/vue-template-*`、`src/transformer/wxml-*`；静态映射优先。 |
 | setup、宏、作用域、脚本生成 | `src/parser/script-*`、`src/transformer/script-*`、`src/transformer/macro-handlers/`。 |
 | 项目级配置、产物与薄运行时 | `src/config/project-config.ts`、`src/compiler/`、`src/compiler/codegen/`、`src/generator/`；薄运行时仅保留 `core` 与 `reactivity` 注入生成。 |
-| UI | 独立 `fuckmp-ui` 在 `packages/ui/`、展示页在 `examples/ui-showcase/`；编译器内置虚拟入口 `fuckmp/ui` 已冻结（不再新增组件），不混改。 |
+| UI | 独立 `fuckmp-ui` 与展示页 `examples/ui-showcase/` 位于独立仓库 `uxiew/fuckmp-ui`（本地同级 `../fuckmp-ui`，用 `pnpm test:linked-ui` 联动回归，见该仓 `AGENTS.md`）；编译器内置虚拟入口 `fuckmp/ui` 已冻结（不再新增组件），不混改。 |
 
 共享 `TransformContext`（`src/types/compiler.ts`）只做增量扩展：新增字段应可选，不重命名、移除或改变既有字段契约；让不相关的调用方无需跟改。
+
+## 必选技能与微信开发者工具联调
+
+凡涉及编译产物在微信端的渲染、原生事件、样式隔离、WXS 或 WebView / Skyline（`glass-easel`）验证，**必须优先加载并遵循 `miniprogram-dev` 与微信开发者工具 2.x 官方内置 `wechatide-skill`（`wechatide -c <clientName>`，含 `initializer` / `compiler` / `automator` / `debugger` / `simulator`）**：
+
+1. **首选官方 `wechatide` CLI（非沙箱环境执行）**：`check_wechatide_status` → `open_project_window` → `simulator_open_page` → `automation_page_action`（`querySelectorAll` / `getData` / `callMethod`）与 `automation_element_action` → `get_simulator_console --command "grep -i error"`；仅在版式、间距、颜色、1px 边线或 Skyline 渲染差异必须看画面时调用 `simulator_screenshot` 取证。在启用命令白名单的宿主（如 gld）中可按需放行 `wechatide`。
+2. **静态与回归门禁**：显式用微信内置 `wcc -d`（传入全部 `.wxml` + `.wxs`）与 `wcsc -db`（全部 `.wxss`）校验退出码 0 且 `stderr` 为空；旧 `9420` 自动化端口（`miniprogram-automator`）仅用于 Vitest 回归脚本（`FUCKMP_REAL_DEVICE_TESTS=1` 或 `../fuckmp-ui` 的 `pnpm test:devtools`），其中 Skyline 断言统一走 `wechatide`。
+3. **AppID 与产物卫生**：DevTools 2.x 自动化拒绝空 AppID 与 `touristappid`（报 `APPID_ERROR`），联调时通过 `get_user_appids --type miniprogram` 选用接口测试号并在临时副本或环境变量中注入；**严禁将个人 AppID、微信昵称、`openid` 或本机路径写入代码、文档或 commit**，临时窗口用完立即执行 `close_project_window` + `project_remove` 并清理目录。
 
 ## 交付
 

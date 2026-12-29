@@ -13,7 +13,7 @@ FuckMP 是面向微信小程序的 Vue 3 SFC 编译器。它把页面和组件�
 | [配置指南](config-guide.md) | 设置编译参数、应用、页面、组件与微信项目配置。 |
 | [项目迁移指南](migration-guide.md) | 逐页迁移已有项目，排查问题并核对验收项。 |
 | [平台基线与 Vue 能力矩阵](latest-platform-baseline.md) | 查 Vue 版本、宏支持和对应的编译回归覆盖。 |
-| [fuckmp-ui 组件包](../packages/ui/README.md) | 查可用组件与公开导入路径。 |
+| `fuckmp-ui` 独立组件包（`github:uxiew/fuckmp-ui`，同级 `../fuckmp-ui/README.md`） | 查独立组件包可用组件、展示页与公开导入路径。 |
 
 CLI 未显式配置 `mode` 时，单次 `build` 默认是 `production`，`dev` 和 `build --watch` 默认是 `development`。
 
@@ -24,7 +24,7 @@ CLI 未显式配置 `mode` 时，单次 `build` 默认是 `production`，`dev` �
 | [自动化测试与验收](automation.md) | 单测、原生产物验收、DevTools 和 npm 打包的可选检查。 |
 | [微信开发者工具验收](acceptance/devtools-acceptance.md) | 原样产物的模拟器复跑、UI / Vue 3 DX 验收及报告格式。 |
 | [微信原生行为与最小复现](acceptance/wechat-native-gotchas.md) | 模拟器和原生编译器中的边界、对照及复现。 |
-| [UI 组件开发指南](../packages/ui/docs/authoring.md) | 维护独立的 `fuckmp-ui` 包并构建展示页。 |
+| `fuckmp-ui` 组件开发指南（同级 `../fuckmp-ui/docs/authoring.md`） | 维护独立的 `fuckmp-ui` 仓库并构建展示页。 |
 | [编译器内置 UI 契约](ui-component-contract.md) | 维护编译器内的虚拟入口 `fuckmp/ui`；不是独立 UI 包文档。 |
 | [模板编译契约](native-template-contract.md) | Vue 模板到 WXML 的映射、诊断及编译阶段接口。 |
 | [Native-first 运行时边界](native-first-runtime-boundary.md) | 解释哪些能力留在产物中，哪些必须在编译期处理。 |

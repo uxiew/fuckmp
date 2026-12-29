@@ -88,7 +88,7 @@ import fmt from './fmt.wxs'
 <template>{{ fmt.number(12) }}</template>`)
   ])
   await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit'], packageRoot)
-  await runCommand(join(cwd, 'packages/ui/node_modules/.bin/vue-tsc'), ['--noEmit'], packageRoot)
+  await runCommand(join(cwd, 'node_modules/.bin/vue-tsc'), ['--noEmit'], packageRoot)
   await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit', '-p', 'tsconfig.typed-shim.json'], packageRoot)
   console.log('✅ .wxs 类型：已安装包的 tsc 和 vue-tsc 均通过（无 shim）')
   console.log('✅ .wxs 自定义类型：导入 fuckmp 根入口后仍检查模块成员')
@@ -112,7 +112,7 @@ const T = defineComponent({ props: { title: String } })
 </template>`)
   ])
   await runCommand(join(cwd, 'node_modules/.bin/tsc'), ['--noEmit'], packageRoot)
-  const vueTsc = join(cwd, 'packages/ui/node_modules/.bin/vue-tsc')
+  const vueTsc = join(cwd, 'node_modules/.bin/vue-tsc')
   await runCommand(vueTsc, ['--noEmit'], packageRoot)
   const probe = join(packageRoot, 'TypesProbe.vue')
   await writeFile(probe, (await readFile(probe, 'utf8')).replace('fmt.amount(12)', 'fmt.amonut(12)'))
@@ -210,6 +210,9 @@ async function verifyPublicApi(packageRoot: string): Promise<void> {
 }
 
 async function verifyCliBins(packageRoot: string): Promise<void> {
+  const { version: expectedVersion } = JSON.parse(
+    await readFile(join(packageRoot, 'node_modules/fuckmp/package.json'), 'utf8')
+  ) as { version: string }
   for (const binName of ['fuckmp', 'fmp']) {
     const bin = join(packageRoot, 'node_modules/.bin', binName)
     for (const { args, expected } of [
@@ -217,7 +220,7 @@ async function verifyCliBins(packageRoot: string): Promise<void> {
       { args: ['-h'], expected: 'Usage: fuckmp [options] [command]' },
       { args: ['help'], expected: 'Usage: fuckmp [options] [command]' },
       { args: ['build', '--help'], expected: 'Usage: fuckmp build [options]' },
-      { args: ['--version'], expected: '1.0.0' }
+      { args: ['--version'], expected: expectedVersion }
     ]) {
       const { stdout, stderr } = await runCommand(bin, args, packageRoot)
       if (!stdout.includes(expected) || stderr.trim() || /CommanderError|命令执行失败/.test(stdout)) {

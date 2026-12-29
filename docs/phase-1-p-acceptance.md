@@ -1,5 +1,7 @@
 # Phase 1 P：真实样例与原生产物验收
 
+> **后续演进说明（2026-12-29）**：本文保留 Phase 1 P 阶段在 Linux 社区构建上的原始复现与修复档案（彼时 scoped 样式仍使用 `data-v-*` 属性）。此后 R3（2026-12-28）已将 scoped 样式统一迁移为 Skyline 兼容的 `.fmp-scope-*` 类选择器（产物零 `data-v-*` 残留），并在 macOS 微信开发者工具 `2.02.2612010`（`WeChatLib: 3.8.12`）上完成了 WebView 与 Skyline 双引擎模拟器验收；详见[微信开发者工具验收](acceptance/devtools-acceptance.md)与[软件工程整改与演进计划](remediation-plan.md)。
+
 | 验收项 | 结果 |
 | --- | --- |
 | 真实工程 | `real-miniprogram` 覆盖资料页、props/emits、v-model、插槽、图片和 WXS；`community-pickup` 覆盖组件预订事件、列表/条件渲染、响应式计数和非 Tab 页导航。TouchWX 迁移工程继续由现有 E2E 验收。 |

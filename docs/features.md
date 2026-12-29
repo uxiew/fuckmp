@@ -74,9 +74,9 @@ Node.js 中从包根入口 `fuckmp` 导入 `FuckMPCompiler`（即 `Vue3Miniprogr
 
 ## UI 组件库与展示页
 
-[`fuckmp-ui`](../packages/ui/README.md) 是独立的 SFC 源码包。通过 `fuckmp-ui/<组件名>` 按需导入；公开类型位于对应的 `/types` 子路径。展现对齐 Naive UI 默认浅色主题，API 是子集，不是完整兼容层。Space 走内联，其余组件保留原生组件边界。
+`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`）是独立维护的 SFC 源码包。通过 `fuckmp-ui/<组件名>` 按需导入；公开类型位于对应的 `/types` 子路径。展现对齐 Naive UI 默认浅色主题，API 是子集，不是完整兼容层。Space 走内联，其余组件保留原生组件边界。
 
-[展示页](../examples/ui-showcase/) 有分类索引、可交互示例和可复制的模板片段。构建及导入步骤见 [UI 组件开发指南](../packages/ui/docs/authoring.md)。它与编译器另有的[内置虚拟入口 `fuckmp/ui`](ui-component-contract.md)不是同一套组件。
+展示页与组件开发指南位于 `uxiew/fuckmp-ui` 仓库内（本地同级联调可通过 `pnpm test:linked-ui` 一键构建并校验）。它与编译器另有的[内置虚拟入口 `fuckmp/ui`](ui-component-contract.md)不是同一套组件。
 
 ## 遇到编译降级
 

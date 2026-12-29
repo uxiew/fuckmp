@@ -7,14 +7,16 @@ FuckMP 使用 Vitest 作为测试框架，测试覆盖编译器核心、端到�
 ### 运行测试
 
 ```bash
-# 全量非交互测试（主包 + packages/ui）
+# 全量非交互测试
 pnpm test:run
 
-# 质量与发布契约门禁（类型检查 / 全仓 ESLint / UI 生成物 / publint + attw）
+# 质量与发布契约门禁（类型检查 / 全仓 ESLint / publint + attw）
 pnpm type-check
 pnpm lint:check
-pnpm check:ui-generated
 pnpm check:exports
+
+# 同级双仓协同回归（自动检测 ../fuckmp-ui 并运行 UI 全套门禁）
+pnpm test:linked-ui
 
 # 交互式监听模式
 pnpm test
@@ -44,15 +46,16 @@ tests/
 └── transformer/       # 模板/脚本转换器测试
 ```
 
-独立组件包 `fuckmp-ui` 的原生编译产物快照测试位于 `packages/ui/tests/`，由 `pnpm test:run` 一并执行。
+独立组件包 `fuckmp-ui`（`github:uxiew/fuckmp-ui`）的原生编译产物快照测试、原生 `Component()` 运行时交互及父子 `relations` 测试与展示页集成测试位于独立仓库 `fuckmp-ui` 中；当同级目录存在 `../fuckmp-ui` 时，可通过 `pnpm test:linked-ui` 一键联动执行。
 
 ### 编译回归测试索引
 
 - TS + SCSS 基础模板：[脚手架编译测试](../tests/cli/create-templates.test.ts)。
 - 宏与模型：[类型 props](../tests/e2e/define-props-type-based.test.ts)、[类型 emits](../tests/e2e/typed-emits.test.ts)、[原生 v-model](../tests/e2e/native-v-model.test.ts)、[默认值](../tests/e2e/with-defaults-props.test.ts)、[props 解构](../tests/e2e/reactive-props-destructure.test.ts)。
-- 原生映射：[插槽与依赖注入](../tests/e2e/slots-provide-inject-boundary.test.ts)、[组合式 API](../tests/e2e/composition-api-native.test.ts)、[useId](../tests/e2e/use-id-native.test.ts)。
+- 原生映射：[插槽与依赖注入](../tests/e2e/slots-provide-inject-boundary.test.ts)、[组合式 API](../tests/e2e/composition-api-native.test.ts)、[useId](../tests/e2e/use-id-native.test.ts)、[进程内核心特性与模块解析](../tests/e2e/compiler-inprocess-features.test.ts)。
 - 降级边界：[模板](../tests/e2e/unsupported-template-boundary.test.ts)、[watcher](../tests/e2e/watcher-degrade.test.ts)、[defineExpose](../tests/e2e/define-expose-degrade.test.ts)、[defineOptions](../tests/e2e/define-options-degrade.test.ts)、[defineSlots](../tests/e2e/define-slots-degrade.test.ts)、[模板 ref 原生映射与降级](../tests/e2e/use-template-ref-native.test.ts)。
-- 可选冒烟：[DevTools](#自动化冒烟测试)（执行 `tsx scripts/real-miniprogram-devtools-smoke.ts`）和 [npm 打包安装](#npm-包发布验收)，两者默认跳过。
+- 编译器基建与监听：[监听与依赖恢复](../tests/compiler/compiler-watch-utils.test.ts)、[选项/缓存/路径与诊断工具](../tests/compiler/options-and-utils.test.ts)、[宏处理器与配置生成](../tests/transformer/macro-and-generator-coverage.test.ts)。
+- 可选冒烟与真机自动化：[DevTools](#自动化冒烟测试)（执行 `tsx scripts/real-miniprogram-devtools-smoke.ts`）、[miniprogram-automator 真机交互](../tests/e2e/real-device.test.ts)（`FUCKMP_REAL_DEVICE_TESTS=1`，自动先编译 `examples/real-miniprogram`）和 [npm 打包安装](#npm-包发布验收)，默认均安全跳过。
 
 ### 真实示例验收
 
@@ -69,6 +72,18 @@ fuckmp build --input examples/real-miniprogram --output test-output/real-minipro
 `examples/community-pickup` 补充了从商品列表、组件预订事件到页面更新和自提须知的业务链。两个项目的原生产物验收及已知不通过用例见 [Phase 1 P 验收记录](phase-1-p-acceptance.md)。
 
 ## 微信开发者工具集成
+
+日常联调与 UI/交互核验**优先使用微信开发者工具 2.x 自带的官方 `wechatide` CLI / Skills**（配合 `wechatide-skill` 与 `miniprogram-dev` 技能），无需额外安装第三方社区 MCP 包：
+
+```bash
+wechatide -c <clientName> check_wechatide_status
+wechatide -c <clientName> open_project_window --project <编译产物绝对路径>
+wechatide -c <clientName> simulator_open_page --project <编译产物绝对路径> --page pages/index/index
+wechatide -c <clientName> automation_page_action --project <编译产物绝对路径> --action getData
+wechatide -c <clientName> get_simulator_console --project <编译产物绝对路径> --command "grep -i error"
+```
+
+注意：微信开发者工具 2.x 自动化不支持空 AppID 或 `touristappid`，联调时需在临时副本或环境变量中使用接口测试号 AppID（切勿将真实 AppID 提交入库）。同级 `../fuckmp-ui` 仓库同时提供 `FUCKMP_UI_DEVTOOLS_E2E=1 FUCKMP_UI_DEVTOOLS_APPID=<测试号> pnpm test:devtools` 一键完成 `wcc`/`wcsc`、WebView 20 路由交互及 Skyline（`glass-easel`）端到端验证。
 
 自动化冒烟只检查打开流程；逐项 UI、交互与原样产物复验见[微信开发者工具验收](acceptance/devtools-acceptance.md)。
 
@@ -98,25 +113,9 @@ pnpm test:real-devtools
 | `FUCKMP_REAL_MINIPROGRAM_OUTPUT` | 覆盖输出目录 | `test-output/real-miniprogram` |
 | `WECHAT_DEVTOOLS_AUTO_PORT` | 自动化端口 | `9420` |
 
-### MCP 集成
+### 官方 MCP 接入（可选）
 
-可通过 wechat-devtools-mcp 接入微信开发者工具：
-
-```json
-{
-  "mcpServers": {
-    "wechat-devtools": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "wechat-devtools-mcp",
-        "--projectPath=./test-output/real-miniprogram",
-        "--cliPath=/Applications/wechatwebdevtools.app/Contents/MacOS/cli"
-      ]
-    }
-  }
-}
-```
+当宿主未直接调用 `wechatide` CLI Skills、需要通过 MCP 协议接入时，在微信开发者工具「设置 → 安全」中开启并直接复制官方内置的 `wechatide mcp` 配置（使用独立 MCP Token，勿安装同名第三方社区包）。
 
 ## npm 包发布验收
 

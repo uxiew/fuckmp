@@ -1,6 +1,6 @@
 # 原生 UI 组件编译约定
 
-本文只说明编译器内置的虚拟入口 `fuckmp/ui`（**已进入维护冻结状态**：仅保留既有 23 个基础组件契约以维持向后兼容，禁止继续新增内置虚拟组件）。所有新组件与新视觉/交互能力统一在独立的 `fuckmp-ui` SFC 包（`packages/ui/`，导入路径 `fuckmp-ui` 或 `fuckmp-ui/<组件名>`）中演进，其组件 API 与维护方式见[包说明](../packages/ui/README.md)和[开发指南](../packages/ui/docs/authoring.md)。
+本文只说明编译器内置的虚拟入口 `fuckmp/ui`（**已进入维护冻结状态**：仅保留既有 23 个基础组件契约以维持向后兼容，禁止继续新增内置虚拟组件）。所有新组件与新视觉/交互能力统一在独立仓库维护的 `fuckmp-ui`（`github:uxiew/fuckmp-ui`，导入路径 `fuckmp-ui/<组件名>`）SFC 包中演进。
 
 ```vue
 <script setup>

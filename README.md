@@ -22,7 +22,7 @@ npm pack
 cd ..
 node fuckmp/dist/cli/index.js create my-miniprogram --typescript --scss
 cd my-miniprogram
-npm install --save-dev ../fuckmp/fuckmp-1.0.0.tgz
+npm install --save-dev ../fuckmp/fuckmp-0.1.0-beta.1.tgz
 npm run build
 ```
 
@@ -51,18 +51,9 @@ function increment() {
 
 ## UI 组件与展示页
 
-[`fuckmp-ui`](packages/ui/README.md) 是独立的 Vue SFC 源码包，提供 18 个组件（Button、Input、Space、Divider、Checkbox、CheckboxGroup、Radio、RadioGroup、Switch、Tag、Card、Alert、Badge、Avatar、Empty、Progress、Spin 和 Tabs）。它借鉴 Naive UI 的基础 API，不是 Naive UI 的直接替代品。组件从各自的公开子路径导入，例如 `import NButton from 'fuckmp-ui/button'`。
+`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`，当前同处 `0.1.0-beta.x` 预发布阶段）是独立维护的 Vue 3 SFC 源码包，提供 18 个组件（Button、Input、Space、Divider、Checkbox、CheckboxGroup、Radio、RadioGroup、Switch、Tag、Card、Alert、Badge、Avatar、Empty、Progress、Spin 和 Tabs）。它借鉴 Naive UI 的基础 API，不是 Naive UI 的直接替代品。组件从各自的公开子路径导入，例如 `import NButton from 'fuckmp-ui/button'`。
 
-想先看效果？在仓库根目录执行以下命令，再用微信开发者工具导入 `examples/ui-showcase/dist`：
-
-```bash
-pnpm install --frozen-lockfile
-pnpm build
-cd examples/ui-showcase
-node ../../dist/cli/index.js build --app-id touristappid --clean
-```
-
-[展示项目源码](examples/ui-showcase/) · [展示构建与 UI 组件开发指南](packages/ui/docs/authoring.md)
+本地协同开发时，将 `fuckmp` 与 `fuckmp-ui` 并排放在同级目录（`../fuckmp-ui`）：在本仓库执行 `pnpm test:linked-ui` 即可自动构建最新编译器并联动运行 `fuckmp-ui` 的全套快照、运行时与展示页构建门禁，随后用微信开发者工具导入 `../fuckmp-ui/examples/ui-showcase/dist`。
 
 ## 支持到哪里
 

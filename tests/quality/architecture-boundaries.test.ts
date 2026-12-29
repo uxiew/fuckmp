@@ -138,7 +138,6 @@ describe('编译主链路架构边界门禁', () => {
         'README.md',
         'AGENTS.md',
         'docs/**/*.md',
-        'packages/ui/**/*.md',
         'examples/*/README.md',
         'scripts/**/*.ts'
       ],

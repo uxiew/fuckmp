@@ -132,37 +132,6 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(sass@1.109.0)(tsx@4.23.16))
-
-  examples/ui-showcase:
-    dependencies:
-      fuckmp:
-        specifier: workspace:^
-        version: link:../..
-      fuckmp-ui:
-        specifier: workspace:*
-        version: link:../../packages/ui
-
-  packages/ui:
-    dependencies:
-      vue:
-        specifier: ^3.5.35
-        version: 3.5.35(typescript@5.9.3)
-    devDependencies:
-      '@vue/compiler-sfc':
-        specifier: ^3.5.48
-        version: 3.5.48
-      fuckmp:
-        specifier: workspace:^
-        version: link:../..
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-      vite:
-        specifier: ^8.4.6
-        version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(sass@1.109.0)(tsx@4.23.16)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(sass@1.109.0)(tsx@4.23.16))
       vue-tsc:
         specifier: ^3.4.5
         version: 3.4.5(typescript@5.9.3)

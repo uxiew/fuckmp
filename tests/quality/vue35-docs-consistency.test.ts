@@ -189,7 +189,9 @@ function projectPath(relativePath: string): string {
  * 从 Markdown 内容中提取测试文件引用。
  */
 function extractTestRefs(content: string): string[] {
-  return Array.from(new Set(content.match(/tests\/[\w/-]+\.test\.ts/g) ?? [])).sort()
+  return Array.from(
+    new Set(content.match(/(?:packages\/[\w-]+\/)?tests\/[\w/-]+\.test\.ts/g) ?? [])
+  ).sort()
 }
 
 /**
