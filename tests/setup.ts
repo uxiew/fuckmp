@@ -139,7 +139,9 @@ export const testUtils = {
       throw new Error('Expected function to throw an error')
     } catch (error) {
       if (expectedMessage && !(error as Error).message.includes(expectedMessage)) {
-        throw new Error(`Expected error message to contain "${expectedMessage}", got "${(error as Error).message}"`)
+        throw new Error(`Expected error message to contain "${expectedMessage}", got "${(error as Error).message}"`, {
+          cause: error
+        })
       }
     }
   }

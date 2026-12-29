@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'fs'
+import { tmpdir } from 'node:os'
 import { join } from 'path'
 import { UserConfigManager, defineConfig, resolveProjectConfig } from '@/config/user-config.js'
+
+const tempDirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map(dir => fs.rm(dir, { recursive: true, force: true })))
+})
 
 describe('UserConfigManager', () => {
   it('加载 CommonJS JavaScript 配置文件', async () => {
@@ -190,9 +197,8 @@ export default defineConfig({
  * 创建隔离的临时项目根目录。
  */
 async function createProjectRoot(name: string): Promise<string> {
-  const projectRoot = join(process.cwd(), 'tests/temp/user-config', name)
-  await fs.rm(projectRoot, { recursive: true, force: true })
-  await fs.mkdir(projectRoot, { recursive: true })
+  const projectRoot = await fs.mkdtemp(join(tmpdir(), `fuckmp-user-config-${name}-`))
+  tempDirs.push(projectRoot)
 
   return projectRoot
 }

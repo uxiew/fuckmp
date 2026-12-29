@@ -1,6 +1,6 @@
 # 软件工程全量整改与架构演进计划
 
-更新日期：2026-12-28
+更新日期：2026-12-29
 
 本文档用于固化 `fuckmp` 编译器与 `fuckmp-ui` 组件库的软件工程整改基准与后续演进顺序。所有改动严格遵循两个核心前提：
 
@@ -15,7 +15,7 @@
 | **R2** | 主编译链路与 CLI 传递依赖图彻底解耦遗留模块、样式重复遍历消除、废弃 API 契约与依赖图门禁固化 | 已完成 | `esbuild` `metafile` 校验 CLI 与 `compiler.ts` 传递依赖图遗留模块数 `16 → 0`（削减约 85 KB 遗留源码 / ~72 KB 打包体积）；Sass 弃用警告 0 条 |
 | **R3** | 微信基础库 3.x / `glass-easel` / Skyline 样式合规化与 UI 视觉还原 | 已完成 | 微信开发者工具（基础库 `3.8.12`）WebView + Skyline 双引擎实测通过：`<style scoped>` 收敛至 `.fmp-scope-*`（`data-v-` 残留 0 处）；保留合法 `@media` / `box-shadow` / `text-shadow` / 单函数 `filter` / `@keyframes` 与原生 `vh`/`vw`；`ui-showcase` 经 `wcc` / `wcsc` 与双引擎运行 0 报错 |
 | **R4** | 开发期架构收敛：物理删除 41 个遗留文件、合并单一冻结配置源、冻结内置虚拟 UI（保持 dogfood 版本号不变） | 已完成 | 已物理移除 41 个遗留源码文件（7,717 行）及 23 个专属旧测试（`dist/index.d.ts` `104.99 KB → 81.29 KB`）；落地 `resolveProjectConfig()` 单一深度冻结配置快照；冻结内置 `fuckmp/ui` 23 个基础原语；项目保持 dogfood 开发期版本号（`fuckmp@1.0.0`、`fuckmp-ui@0.1.0`） |
-| **R5** | 现代纯 ESM 工具链、锁文件升级与发布类型契约门禁 | 已完成 | 升级 ESLint `10.17.0` + `typescript-eslint@8.77.0`、Vitest `5.1.2` + Vite `8.4.6`、`chokidar@6.0.1`、`commander@15.1.0`、`@vue/*@3.5.48`、`@babel/*@^7.29.0`、`tsup@8.5.1`、`esbuild@0.28.2`、`typescript@5.9.3` + `vue-tsc@3.4.5`；CI 与 `prepublishOnly` 接入 `publint --strict` + `attw --pack . --profile esm-only` |
+| **R5** | 现代纯 ESM 工具链、全工作区 Lint 收紧、孤立模块清零与发布类型契约门禁 | 已完成 | 升级 ESLint `10.17.0` + `typescript-eslint@8.77.0`（扩展至 `src` + `packages/ui` + `scripts` + `tests` + 根配置，非测试代码开启 `no-explicit-any: error`）、Vitest `5.1.2` + Vite `8.4.6`、`chokidar@6.0.1`、`commander@15.1.0`、`@vue/*@3.5.48`、`@babel/*@^7.29.0`、`tsup@8.5.1`、`esbuild@0.28.2`、`typescript@5.9.3` + `vue-tsc@3.4.5`；清理孤立模块 `src/optimization/*`（5 文件）与失效脚本 `scripts/run-tests.ts` 并固化 `src` 运行时模块 100% 可达门禁；CI 与 `prepublishOnly` 接入 `publint --strict` + `attw --pack . --profile esm-only` |
 | **R6** | 可选低优维护项：平铺源码目录按编译阶段子目录分层 | 低优可选 | 仅在 R4 删减死代码与配置合并稳定后按需推进，不与功能或架构删减捆绑 |
 
 ## R1：工程基线、纯 ESM 发布契约与工具链止血（已完成）
@@ -82,12 +82,15 @@
 2. **五大核心上游破坏性变更适配**：
    - **`@babel/traverse@7.29.20` ESM 实时绑定常量性修正**：Babel `7.29` 将 ES Module 导入绑定（`binding.kind === 'module'`）的 `binding.constant` 修正为 `false`；已在 `src/parser/script-injection-key.ts` 精确放行无本地违规（`constantViolations.length === 0`）的模块导入绑定，并继续由被导入模块的 AST 常量性校验兜底，恢复跨文件 `Symbol` 注入键静态解析（已全量排查 `src/` 内全部 54 处 `constant` 引用，确认其余调用点均限定于本地 `VariableDeclarator` / `FunctionDeclaration`）。
    - **`chokidar@6.0.1` 纯 ESM 与移除 glob 监听适配**：移除 `src/compiler/compiler-watch-utils.ts` 与 `src/cli/commands/build-wxs-types.ts` 中已废弃的 `useFsEvents` 选项及 glob 模式，切换为目录根监听 + 基于 `fs.Stats` 的 `ignored` 过滤谓词与 `unknown` 错误类型收窄。
-   - **`eslint@10.17.0` + `@eslint/js@10.0.1` + `typescript-eslint@8.77.0` 扁平配置迁移**：移除旧拆分包 `@typescript-eslint/eslint-plugin`、`@typescript-eslint/parser` 与未使用的 `eslint-plugin-prettier`；修复 ESLint 10 新增 `preserve-caught-error`（补齐 `{ cause: error }`）与 `no-useless-assignment` 检出的 6 处源码问题，保持规则开启而非屏蔽。
+   - **`eslint@10.17.0` + `@eslint/js@10.0.1` + `typescript-eslint@8.77.0` 全工作区覆盖与规则收紧**：移除旧拆分包 `@typescript-eslint/eslint-plugin`、`@typescript-eslint/parser` 与未使用的 `eslint-plugin-prettier`；将 `pnpm lint` / `pnpm lint:check` 从仅检查 `src` 扩展至全工作区（`src`、`packages/ui`、`scripts`、`tests`、`tsup.config.ts`、`vitest.config.ts`、`eslint.config.js`），全仓统一拦截 CommonJS `__dirname` / `__filename` / `require`，在全部非测试源码中开启 `@typescript-eslint/no-explicit-any: 'error'` 与 `@typescript-eslint/no-unused-vars: 'error'`，并将遗留写入仓库内 `tests/temp` 的 5 个测试全部收敛至 `os.tmpdir()` 独立临时目录。
    - **`commander@15.1.0` 严格参数校验**：适配 Commander 15 默认 `allowExcessArguments(false)` 行为，规范化 5 个 CLI 子命令单测的父命令挂载方式。
    - **`vitest@5.1.2` + `vite@8.4.6` 进程池隔离与构造器 Mock 规范**：将 `vitest.config.ts` 与 `packages/ui/vitest.config.mjs` 中已移除的 `poolOptions` 迁移至顶层 `pool: 'forks'` 与 `maxWorkers: 4`（隔离多 Worker 并发下的 `chokidar` 监听与 `libuv` 线程池竞争，并对齐 CLI 子进程超时预算），同步清理残留 `@/runtime` 别名并补齐 `@/config`；将单测中用作 `new` 构造器的箭头函数 Mock 改为标准 `function` 声明。
 3. **发布契约自动化门禁（`publint` + `attw`）**：
    - 新增根脚本 `"check:exports": "publint --strict && publint packages/ui --strict && attw --pack . --profile esm-only"`，并接入 `prepublishOnly` 与 `.github/workflows/ci.yml`。
    - 实测 `fuckmp` 与 `fuckmp-ui` 均通过 `publint --strict`（0 告警），`attw --pack . --profile esm-only` 对全部 4 个公开子路径（`fuckmp`、`fuckmp/wxs`、`fuckmp/wxs.d.ts`、`fuckmp/package.json`）在 `node16 (from ESM)` 与 `bundler` 解析模式下全部绿灯。
+4. **孤立模块清零、全模块可达性与文档隐私/基线一致性门禁**：
+   - 物理移除最后 5 个零引用的孤立源码文件 `src/optimization/*`（及对应 3 个单测）与已失效脚本 `scripts/run-tests.ts`，将 `scripts/**/*`、`tsup.config.ts` 与 `vitest.config.ts` 一并纳入根 `tsconfig.json` 严格类型检查（`noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`），并在 `tests/quality/architecture-boundaries.test.ts` 增加 **`src/` 全量非纯类型源码文件 100% 可由公开入口（`src/index.ts` + `src/cli/index.ts`）传递到达** 的强断言，从根源杜绝孤立死代码与脚本腐化。
+   - 清理文档与迁移脚本中的本机开发目录硬编码与时区后缀，同步更新 `README.md`、`docs/latest-platform-baseline.md`、`docs/native-first-runtime-boundary.md`、`docs/migration-guide.md`、`docs/vue3_to_miniprogram_guide.md`、`docs/automation.md`、`docs/TODO.md` 的 Node `>=22.12.0`、`@vue/*@^3.5.48` 与 `.fmp-scope-*` 基线，并在 `architecture-boundaries.test.ts` 固化本机路径与时区后缀零泄漏门禁。
 
 ## R6：可选低优维护项——平铺目录分层
 

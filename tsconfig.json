@@ -13,7 +13,6 @@
     "declarationMap": true,
     "sourceMap": true,
     "outDir": "./dist",
-    "rootDir": "./src",
     "removeComments": false,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
@@ -39,15 +38,14 @@
     }
   },
   "include": [
-    "src/**/*"
+    "src/**/*",
+    "scripts/**/*",
+    "tsup.config.ts",
+    "vitest.config.ts"
   ],
   "exclude": [
     "node_modules",
     "dist",
     "**/*.js"
-  ],
-  "ts-node": {
-    "esm": true,
-    "experimentalSpecifierResolution": "node"
-  }
+  ]
 }

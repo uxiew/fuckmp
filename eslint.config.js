@@ -2,14 +2,24 @@ import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 import prettierConfig from 'eslint-config-prettier'
 
+const WORKSPACE_LINT_FILES = [
+  'src/**/*.ts',
+  'packages/ui/**/*.{ts,mjs}',
+  'scripts/**/*.ts',
+  'tests/**/*.ts',
+  'tsup.config.ts',
+  'vitest.config.ts',
+  'eslint.config.js'
+]
+
 export default [
   js.configs.recommended,
   ...tseslint.configs.recommended.map(config => ({
     ...config,
-    files: ['src/**/*.ts']
+    files: WORKSPACE_LINT_FILES
   })),
   {
-    files: ['src/**/*.ts'],
+    files: WORKSPACE_LINT_FILES,
     languageOptions: {
       parserOptions: {
         ecmaVersion: 2022,
@@ -43,8 +53,11 @@ export default [
         { name: 'require', message: 'Pure ESM 代码禁止直接调用 CommonJS require()，请使用静态/动态 import 或 node:module createRequire。' }
       ],
       '@typescript-eslint/no-namespace': ['error', { allowDeclarations: true }],
-      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
-      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }
+      ],
+      '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-empty-object-type': 'off',
       '@typescript-eslint/no-unsafe-function-type': 'off',
       '@typescript-eslint/explicit-function-return-type': 'off',
@@ -53,8 +66,14 @@ export default [
       '@typescript-eslint/no-require-imports': 'error',
       'no-console': 'off',
       'no-debugger': 'warn',
-      'prefer-const': 'error',
+      'prefer-const': ['error', { ignoreReadBeforeAssign: true }],
       'no-var': 'error'
+    }
+  },
+  {
+    files: ['tests/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off'
     }
   },
   {
@@ -62,6 +81,8 @@ export default [
       'node_modules/',
       'dist/',
       'coverage/',
+      'tests/fixtures/',
+      'tests/temp/',
       'examples/*/dist/',
       'examples/*/node_modules/'
     ]

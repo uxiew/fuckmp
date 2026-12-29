@@ -1,6 +1,6 @@
 # Latest Platform Baseline
 
-更新时间：2026-06-06
+更新时间：2026-12-29
 
 ## 当前基线
 
@@ -8,9 +8,9 @@
 
 | 范围 | 当前采用 | 事实来源 |
 |---|---:|---|
-| Vue runtime / peer | `vue@3.5.35` | `peerDependencies.vue` + `pnpm view vue version` |
-| Vue SFC compiler | `@vue/compiler-sfc@3.5.35` | `dependencies.@vue/compiler-sfc` + `pnpm view @vue/compiler-sfc version` |
-| Vue reactivity bridge | `@vue/reactivity@3.5.35` | `dependencies.@vue/reactivity` + `pnpm view @vue/reactivity version` |
+| Vue runtime / peer | `vue@^3.5.35` | `peerDependencies.vue`（兼容 `3.5.35 ~ 3.5.48`） |
+| Vue SFC compiler | `@vue/compiler-sfc@^3.5.48` | `dependencies.@vue/compiler-sfc` |
+| Vue reactivity bridge | `@vue/reactivity@^3.5.48` | `dependencies.@vue/reactivity` |
 | 微信小程序目标 | 原生 `Page / Component / WXML / WXSS / JSON` | 微信开放文档 |
 
 ## Vue 3.5 编译能力约束

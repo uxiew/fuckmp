@@ -1,6 +1,6 @@
 # 真实项目迁移指南
 
-更新时间：2026-06-07
+更新时间：2026-12-29
 
 本文面向已有 Vue3 项目或小程序项目迁移到 FuckMP 的场景。迁移目标是把 Vue3 SFC 编译为原生微信小程序 `Page / Component / WXML / WXSS / JSON`，架构边界保持 **Native-first + Thin Runtime**：能静态映射的能力输出原生小程序代码，无法等价映射的 Vue runtime 语义必须明确降级，不用伪 runtime 冒充支持。
 
@@ -23,9 +23,9 @@
 
 TouchWX 旧工程必须先迁移 `_original`，再迁移真实应用：
 
-1. 运行 `pnpm exec tsx scripts/migrate-touchwx-original.ts`，生成 `examples/touchwx-original-migrated`。
+1. 运行 `TOUCHWX_ORIGINAL_ROOT=/path/to/touchwx/_original pnpm exec tsx scripts/migrate-touchwx-original.ts`，生成 `examples/touchwx-original-migrated`。
 2. 运行 `pnpm vitest run tests/e2e/touchwx-original-migration-acceptance.test.ts`，从仓库内快照验证 4 个 scaffold 页面、41 个原始组件和缺失引用补位组件可完整编译。如需同时验收重新迁移，运行 `TOUCHWX_ORIGINAL_ROOT=/path/to/touchwx/_original pnpm vitest run tests/e2e/touchwx-original-migration-acceptance.test.ts`；该用例只在临时目录重新生成，不修改快照。
-3. `_original` 通过后，才继续运行 `scripts/migrate-touchwx.ts` 迁移 `/Users/bing/Workspace/touchwx/touchwx`。
+3. `_original` 通过后，才继续运行 `TOUCHWX_SOURCE_ROOT=/path/to/touchwx/touchwx pnpm exec tsx scripts/migrate-touchwx.ts` 迁移外部 TouchWX 应用源码。
 
 1. **建立迁移分支和基线**
    - 保留原项目可运行分支。
@@ -146,9 +146,9 @@ function onPick(payload: { id: number }) {
 
 当前基线：
 
-- `vue@3.5.35`
-- `@vue/compiler-sfc@3.5.35`
-- `@vue/reactivity@3.5.35`
+- `vue@^3.5.35`（`peerDependencies`，兼容消费端 `3.5.35 ~ 3.5.48`）
+- `@vue/compiler-sfc@^3.5.48`
+- `@vue/reactivity@^3.5.48`
 
 兼容原则：
 

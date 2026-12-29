@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { ScriptTransformer } from '@/transformer/script-transformer'
-import { readFixture, parseVueScript, transformScript, assertObjectContains, assertFunctionBodyContains } from '../utils/test-helpers'
+import { readFixture, parseVueScript, transformScript, assertFunctionBodyContains } from '../utils/test-helpers'
 
 describe('ScriptTransformer', () => {
   const transformer = new ScriptTransformer()

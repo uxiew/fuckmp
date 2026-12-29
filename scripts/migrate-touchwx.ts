@@ -14,9 +14,7 @@ import fs from 'fs-extra'
 import { dirname, join, relative } from 'node:path'
 import { migrateTouchWxOriginalProject } from './migrate-touchwx-original.js'
 
-const DEFAULT_SOURCE_ROOT = '/Users/bing/Workspace/touchwx/touchwx'
 const DEFAULT_OUTPUT_ROOT = 'examples/touchwx-migrated'
-const DEFAULT_ORIGINAL_ROOT = '/Users/bing/Workspace/touchwx/_original'
 const DEFAULT_ORIGINAL_OUTPUT_ROOT = 'examples/touchwx-original-migrated'
 
 const generate = (generateModule as unknown as { default?: typeof generateModule }).default || generateModule
@@ -91,7 +89,10 @@ interface MigrationSummary {
 }
 
 async function main(): Promise<void> {
-  const sourceRoot = process.env.TOUCHWX_SOURCE_ROOT || DEFAULT_SOURCE_ROOT
+  const sourceRoot = process.env.TOUCHWX_SOURCE_ROOT || process.argv[2]
+  if (!sourceRoot) {
+    throw new Error('请通过环境变量 TOUCHWX_SOURCE_ROOT 或第一个命令行参数指定外部 TouchWX 源工程目录')
+  }
   const outputRoot = process.env.TOUCHWX_OUTPUT_ROOT || join(process.cwd(), DEFAULT_OUTPUT_ROOT)
 
   const summary = await migrateTouchWxProject(sourceRoot, outputRoot)
@@ -136,7 +137,7 @@ export async function migrateTouchWxProject(sourceRoot: string, outputRoot: stri
   await writeVue3MpConfig(absoluteOutputRoot, appConfig, pages.map(page => page.route))
   const componentMigration = await writeUiComponentsFromOriginalFirst(absoluteOutputRoot, Array.from(uiTags).sort())
   const copiedAssets = await copyTouchWxAssets(absoluteSourceRoot, absoluteOutputRoot)
-  await writeMigrationReadme(absoluteOutputRoot, absoluteSourceRoot, pages, Array.from(uiTags).sort(), copiedAssets, componentMigration)
+  await writeMigrationReadme(absoluteOutputRoot, pages, Array.from(uiTags).sort(), copiedAssets, componentMigration)
 
   return {
     sourceRoot: absoluteSourceRoot,
@@ -498,8 +499,11 @@ function extractTouchWxAppConfig(script: string): TouchWxAppConfig {
     const configProp = findObjectProperty(objectExpression, 'config')
     if (!configProp?.value || configProp.value.type !== 'ObjectExpression') return { pages: [] }
 
-    const value = literalObjectFromExpression(configProp.value) as TouchWxAppConfig
-    return value || { pages: [] }
+    const raw = literalObjectFromExpression(configProp.value)
+    return {
+      ...raw,
+      pages: Array.isArray(raw.pages) ? raw.pages.filter((page): page is string => typeof page === 'string') : []
+    }
   } catch {
     return { pages: [] }
   }
@@ -587,7 +591,8 @@ function collectUiTags(template: string, tags: Set<string>): void {
   const regex = /<\/?(ui-[a-zA-Z0-9-]+)\b/g
   let match: RegExpExecArray | null
   while ((match = regex.exec(template))) {
-    tags.add(match[1])
+    const tag = match[1]
+    if (tag) tags.add(tag)
   }
 }
 
@@ -667,10 +672,13 @@ async function writeUiComponentsFromOriginalFirst(outputRoot: string, tags: stri
 }
 
 async function ensureOriginalMigratedOutput(): Promise<string> {
-  const originalRoot = process.env.TOUCHWX_ORIGINAL_ROOT || DEFAULT_ORIGINAL_ROOT
   const originalOutputRoot = process.env.TOUCHWX_ORIGINAL_OUTPUT_ROOT || join(process.cwd(), DEFAULT_ORIGINAL_OUTPUT_ROOT)
 
   if (!(await fs.pathExists(join(originalOutputRoot, 'components', 'ui-accordion.vue')))) {
+    const originalRoot = process.env.TOUCHWX_ORIGINAL_ROOT
+    if (!originalRoot) {
+      throw new Error('缺少 examples/touchwx-original-migrated 快照，请通过环境变量 TOUCHWX_ORIGINAL_ROOT 指定 TouchWX _original 源目录')
+    }
     await migrateTouchWxOriginalProject(originalRoot, originalOutputRoot)
   }
 
@@ -719,7 +727,6 @@ async function copyTouchWxAssets(sourceRoot: string, outputRoot: string): Promis
 
 async function writeMigrationReadme(
   outputRoot: string,
-  sourceRoot: string,
   pages: PageMigrationResult[],
   tags: string[],
   copiedAssets: string[],
@@ -727,7 +734,7 @@ async function writeMigrationReadme(
 ): Promise<void> {
   const content = `# TouchWX 迁移示例
 
-该目录由 \`scripts/migrate-touchwx.ts\` 从 \`${sourceRoot}\` 生成，用于真实测试 FuckMP 对 Vue3 SFC → 原生微信小程序的编译能力。
+该目录由 \`scripts/migrate-touchwx.ts\` 从外部 TouchWX 源工程（通过 \`TOUCHWX_SOURCE_ROOT\` 指定）生成，用于真实测试 FuckMP 对 Vue3 SFC → 原生微信小程序的编译能力。
 
 ## 迁移范围
 
@@ -745,7 +752,7 @@ async function writeMigrationReadme(
 ## 重新生成
 
 \`\`\`bash
-pnpm tsx scripts/migrate-touchwx.ts
+TOUCHWX_SOURCE_ROOT=/path/to/touchwx/touchwx pnpm tsx scripts/migrate-touchwx.ts
 \`\`\`
 `
 

@@ -1,6 +1,6 @@
 # TouchWX 迁移示例
 
-该目录由 `scripts/migrate-touchwx.ts` 从 `/Users/bing/Workspace/touchwx/touchwx` 生成，用于真实测试 FuckMP 对 Vue3 SFC → 原生微信小程序的编译能力。
+该目录由 `scripts/migrate-touchwx.ts` 从外部 TouchWX 源工程（通过 `TOUCHWX_SOURCE_ROOT` 指定）生成，用于真实测试 FuckMP 对 Vue3 SFC → 原生微信小程序的编译能力。
 
 ## 迁移范围
 
@@ -18,5 +18,5 @@
 ## 重新生成
 
 ```bash
-pnpm tsx scripts/migrate-touchwx.ts
+TOUCHWX_SOURCE_ROOT=/path/to/touchwx/touchwx pnpm tsx scripts/migrate-touchwx.ts
 ```

@@ -7,7 +7,16 @@ FuckMP 使用 Vitest 作为测试框架，测试覆盖编译器核心、端到�
 ### 运行测试
 
 ```bash
-# 全量测试
+# 全量非交互测试（主包 + packages/ui）
+pnpm test:run
+
+# 质量与发布契约门禁（类型检查 / 全仓 ESLint / UI 生成物 / publint + attw）
+pnpm type-check
+pnpm lint:check
+pnpm check:ui-generated
+pnpm check:exports
+
+# 交互式监听模式
 pnpm test
 
 # 指定目录
@@ -24,13 +33,18 @@ pnpm test:coverage
 
 ```
 tests/
+├── cli/               # CLI 子命令、监听恢复与原生 DX 集成测试
 ├── compiler/          # 编译器核心模块单元测试
+├── config/            # 单一冻结配置源与多格式配置加载测试
 ├── e2e/               # 端到端编译验收测试
 ├── generator/         # 代码生成器测试
-├── plugins/           # 插件功能测试
-├── quality/           # 源码质量检查
+├── parser/            # SFC / 脚本 / 模板 / 样式解析测试
+├── quality/           # 架构边界、单文件规模与文档/包契约门禁测试
+├── scripts/           # 自动化冒烟脚本测试
 └── transformer/       # 模板/脚本转换器测试
 ```
+
+独立组件包 `fuckmp-ui` 的原生编译产物快照测试位于 `packages/ui/tests/`，由 `pnpm test:run` 一并执行。
 
 ### 编译回归测试索引
 

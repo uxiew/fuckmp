@@ -18,7 +18,7 @@ import {
   setWeChatProperties
 } from '../helpers/native-wechat.js'
 
-const fixtures = join(__dirname, '../fixtures/naive-group')
+const fixtures = join(import.meta.dirname, '../fixtures/naive-group')
 const dirs: string[] = []
 
 afterEach(async () => {

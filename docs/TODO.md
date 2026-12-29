@@ -1,8 +1,10 @@
 # TODO / 当前支持状态
 
-更新时间：2026-06-08
+更新时间：2026-12-29
 
 本文保留内部开发记录。用户可用能力以[特性与限制](features.md)为准；独立 UI 包和展示页的维护见 [UI 组件开发指南](../packages/ui/docs/authoring.md)。
+
+> **架构演进说明**：R1–R5 五阶段软件工程标准化最新基线见[软件工程整改与演进计划](remediation-plan.md)。下文早期里程碑中提及的 `src/plugins/*`、`src/runtime/*`、`src/optimization/*`、`[data-v-*]` 属性选择器及旧测试数量仅作为历史演进记录保留；当前主分支已物理移除全部 46 个未接入主链路的遗留/孤立源码文件，统一采用 `.fmp-scope-*` 类作用域、`resolveProjectConfig()` 单一深度冻结配置源、全工作区 ESLint 10（非测试代码强制 `no-explicit-any: error`）以及 `publint` + `attw` 发布契约门禁。
 
 ## 当前已验证
 
@@ -161,13 +163,13 @@
 
 ## 后续约束 / 可选验收
 
-- [x] 真机测试可用性边界已核查（2026-05-21）：本机 `/Applications/wechatwebdevtools.app/Contents/MacOS/cli` 存在且可执行，`FUCKMP_REAL_DEVICE_TESTS=1 WECHAT_IDE_CLI=/Applications/wechatwebdevtools.app/Contents/MacOS/cli pnpm vitest run tests/e2e/real-device.test.ts` 当前无法完成；进一步执行 `cli auto --project /Users/bing/Projects/vue3-wx/test-output --auto-port 9420 --trust-project` 返回 `AppID 不合法, invalid appid`，原因是当前 `test-output/project.config.json` 使用测试占位 appid `test-miniprogram`。真实验收需要配置合法微信小程序 AppID / 项目并开启自动化 HTTP 端口后重跑，不将该环境失败伪造成通过。
-- [x] 真实示例 DevTools 自动化冒烟已核查（2026-05-22 16:07 CST）：`/Applications/wechatwebdevtools.app/Contents/MacOS/cli auto --project /Users/bing/Projects/vue3-wx/test-output/real-miniprogram --auto-port 9420 --trust-project` 返回 `IDE server has started`、`Using AppID: touristappid`、`auto`，说明真实示例输出可被微信开发者工具自动化打开；当前可通过 `FUCKMP_REAL_DEVTOOLS_SMOKE=1 WECHAT_IDE_CLI=/Applications/wechatwebdevtools.app/Contents/MacOS/cli pnpm test:real-devtools` 复跑该 opt-in 冒烟流程。
+- [x] 真机测试可用性边界已核查（2026-05-21）：开发机 `/Applications/wechatwebdevtools.app/Contents/MacOS/cli` 存在且可执行，`FUCKMP_REAL_DEVICE_TESTS=1 WECHAT_IDE_CLI=/Applications/wechatwebdevtools.app/Contents/MacOS/cli pnpm vitest run tests/e2e/real-device.test.ts` 需配置真实 AppID；对 `test-output` 执行 `cli auto --project ./test-output --auto-port 9420 --trust-project` 返回 `AppID 不合法, invalid appid`，原因是测试占位 appid 为 `test-miniprogram`。真实验收需要配置合法微信小程序 AppID / 项目并开启自动化 HTTP 端口后重跑，不将该环境失败伪造成通过。
+- [x] 真实示例 DevTools 自动化冒烟已核查（2026-05-22）：`/Applications/wechatwebdevtools.app/Contents/MacOS/cli auto --project ./test-output/real-miniprogram --auto-port 9420 --trust-project` 返回 `IDE server has started`、`Using AppID: touristappid`、`auto`，说明真实示例输出可被微信开发者工具自动化打开；当前可通过 `FUCKMP_REAL_DEVTOOLS_SMOKE=1 WECHAT_IDE_CLI=/Applications/wechatwebdevtools.app/Contents/MacOS/cli pnpm test:real-devtools` 复跑该 opt-in 冒烟流程。
 - [x] 维护性后续边界已记录：当前已无超过 600 行的源码文件；后续只继续收敛能降低核心回归风险的明确边界，避免为拆分而拆分；维护性风险收敛后优先转向真实验收矩阵、真实项目覆盖和可映射到微信原生能力的高价值新特性。
 
 ## 后续优先任务
 
 1. 下一阶段优先补真实验收矩阵：继续扩大 `examples/real-miniprogram` 覆盖面，并使用合法微信小程序 AppID / 登录态运行 opt-in 真机测试；可按 `examples/real-miniprogram/README.md` 接入 `wechat-devtools-mcp`，或通过 `pnpm test:real-devtools` 复跑微信开发者工具 opt-in 冒烟。
-2. 如需继续做维护性瘦身，只选择能明确降低核心回归风险的边界；当前可关注 `src/compiler/compiler.ts` 334 行、`src/runtime/core/lifecycle.ts` 317 行、`src/runtime/core/reactivity.ts` 306 行、`src/runtime/core/event.ts` 301 行、`src/generator/page-generator-utils.ts` 298 行、`src/runtime/index.ts` 297 行、`src/plugins/registry.ts` 295 行等模块，不再盲目追求拆分数量。
+2. 如需继续做维护性演进，只选择能明确降低核心回归风险的边界（遗留目录 `src/plugins`、`src/runtime` 与孤立目录 `src/optimization` 均已物理移除并由 `tests/quality/architecture-boundaries.test.ts` 全模块可达门禁锁定），不再盲目追求文件拆分数量。
 3. 新功能只选择能明确映射到微信原生能力、且能测试闭环的能力；对不可静态追踪的 watcher、动态 DI、不可静态解析的作用域插槽、动态插槽名、`Transition`、`KeepAlive` 等无法等价实现的 Vue 语义继续保持 Native-first 降级，不做伪 runtime。
 4. 发布与开发者体验继续补强：真实项目迁移指南和版本兼容策略已补齐；后续可继续完善错误诊断信息、发布流程与更多真实项目迁移案例。

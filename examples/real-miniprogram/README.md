@@ -49,7 +49,7 @@ scroll-view、swiper、video、movable-area / movable-view、cover-view / cover-
 
 ### 样式
 
-- Scoped 样式（`data-v-` 属性），自动排除 slot/block 控制标签
+- Scoped 样式（`.fmp-scope-*` 类选择器，兼容 WebView 与 Skyline），自动排除 slot/block 控制标签
 - SCSS 预处理
 - 有 slot 的组件自动 `styleIsolation: "apply-shared"`
 

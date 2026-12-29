@@ -237,7 +237,7 @@ it('库样式与混合页面的产物不生成通配选择器、插值引号实�
   const specs = collectUiBindings(parseScript(`import { ${names.join(', ')} } from 'fuckmp/ui'`, { sourceType: 'module' }))
   expect([...specs.values()].every(Boolean)).toBe(true)
   const noUniversalSelectors = (wxss: string) => parseWxss(wxss).walkRules(rule => {
-    expect(rule.selector).not.toMatch(/(^|[\s>+~,(|])\*(?=$|[\s>+~,.#:\[)])/)
+    expect(rule.selector).not.toMatch(/(^|[\s>+~,(|])\*(?=$|[\s>+~,.#:[)])/)
   })
   for (const spec of specs.values()) noUniversalSelectors(spec?.wxss ?? '')
   await usingProject(async ({ compile, read }) => {

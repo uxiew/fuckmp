@@ -3,19 +3,10 @@
  * 对比新的 Proxy 响应式系统与旧的 getter/setter 系统的性能
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { performance } from 'perf_hooks'
 
 describe('响应式系统性能基准测试', () => {
-  let mockContext: any
-
-  beforeEach(() => {
-    mockContext = {
-      setData: () => {}, // 空实现，专注于响应式系统性能
-      data: {}
-    }
-  })
-
   describe('Proxy 响应式系统性能', () => {
     it('应该在大量 ref 操作中保持高性能', () => {
       // 模拟新的 Proxy 响应式系统

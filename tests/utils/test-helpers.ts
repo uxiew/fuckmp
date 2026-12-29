@@ -13,7 +13,7 @@ import { DEFAULT_COMPILER_OPTIONS } from '@/compiler/options.js'
  * 读取测试fixture文件
  */
 export function readFixture(filename: string): string {
-  const fixturePath = resolve(__dirname, '../fixtures', filename)
+  const fixturePath = resolve(import.meta.dirname, '../fixtures', filename)
   return readFileSync(fixturePath, 'utf-8')
 }
 

@@ -3,7 +3,7 @@
 /**
  * TouchWX `_original` 迁移器。
  *
- * 第一阶段只读取 `/Users/bing/Workspace/touchwx/_original`，将原始 TouchWX scaffold
+ * 第一阶段只读取外部 TouchWX `_original` 源目录（通过 `TOUCHWX_ORIGINAL_ROOT` 指定），将原始 TouchWX scaffold
  * 与组件库 `.wxa` / `.wx` / `.wxc` 转成当前 FuckMP 可编译的 Vue3 SFC 示例工程。
  */
 
@@ -13,7 +13,6 @@ import * as t from '@babel/types'
 import fs from 'fs-extra'
 import { basename, dirname, join, relative } from 'node:path'
 
-const DEFAULT_ORIGINAL_ROOT = '/Users/bing/Workspace/touchwx/_original'
 const DEFAULT_OUTPUT_ROOT = 'examples/touchwx-original-migrated'
 
 const generate = (generateModule as unknown as { default?: typeof generateModule }).default || generateModule
@@ -117,7 +116,10 @@ interface OriginalMigrationSummary {
 }
 
 async function main(): Promise<void> {
-  const originalRoot = process.env.TOUCHWX_ORIGINAL_ROOT || DEFAULT_ORIGINAL_ROOT
+  const originalRoot = process.env.TOUCHWX_ORIGINAL_ROOT || process.argv[2]
+  if (!originalRoot) {
+    throw new Error('请通过环境变量 TOUCHWX_ORIGINAL_ROOT 或第一个命令行参数指定外部 TouchWX _original 源目录')
+  }
   const outputRoot = process.env.TOUCHWX_ORIGINAL_OUTPUT_ROOT || join(process.cwd(), DEFAULT_OUTPUT_ROOT)
   const summary = await migrateTouchWxOriginalProject(originalRoot, outputRoot)
 
@@ -127,7 +129,7 @@ async function main(): Promise<void> {
 
 /** 迁移 TouchWX `_original` 到当前 FuckMP Vue3 SFC 示例工程。 */
 export async function migrateTouchWxOriginalProject(
-  originalRoot = DEFAULT_ORIGINAL_ROOT,
+  originalRoot: string,
   outputRoot = join(process.cwd(), DEFAULT_OUTPUT_ROOT)
 ): Promise<OriginalMigrationSummary> {
   const appSourceRoot = join(originalRoot, DEFAULT_APP_SOURCE)
@@ -297,7 +299,7 @@ function collectCustomTags(template: string, tags: Set<string>): void {
   let match: RegExpExecArray | null
   while ((match = regex.exec(template))) {
     const tag = match[1]
-    if (tag.startsWith('ui-') || tag.startsWith('wxc-')) tags.add(tag)
+    if (tag && (tag.startsWith('ui-') || tag.startsWith('wxc-'))) tags.add(tag)
   }
 }
 
@@ -542,11 +544,12 @@ function extractPropBindings(prop: t.ObjectProperty | undefined): PropBinding[] 
 
     const localName = uniqueIdentifier(safeIdentifier(sourceKey, 'Prop'), usedNames)
     const config = item.value.type === 'ObjectExpression' ? item.value : null
+    const defaultCode = getPropDefaultCode(config)
     bindings.push({
       sourceKey,
       localName,
       typeName: getPropTypeName(config),
-      defaultCode: getPropDefaultCode(config)
+      ...(defaultCode !== undefined ? { defaultCode } : {})
     })
   }
 
@@ -735,7 +738,11 @@ function extractAppConfig(script: string): AppConfig {
     const configProp = findObjectProperty(objectExpression, 'config')
     if (!configProp?.value || configProp.value.type !== 'ObjectExpression') return { pages: [] }
 
-    return literalObjectFromExpression(configProp.value) as AppConfig
+    const raw = literalObjectFromExpression(configProp.value)
+    return {
+      ...raw,
+      pages: Array.isArray(raw.pages) ? raw.pages.filter((page): page is string => typeof page === 'string') : []
+    }
   } catch {
     return { pages: ['pages/home/index'] }
   }
@@ -848,7 +855,7 @@ async function copyOriginalAssets(appSourceRoot: string, componentsSourceRoot: s
 async function writeReadme(outputRoot: string, summary: Omit<OriginalMigrationSummary, 'outputRoot'>): Promise<void> {
   const content = `# TouchWX _original 迁移示例
 
-该目录由 \`scripts/migrate-touchwx-original.ts\` 从 \`${summary.originalRoot}\` 生成，是 TouchWX 迁移的第一阶段验收夹具。
+该目录由 \`scripts/migrate-touchwx-original.ts\` 从 TouchWX 的 \`_original\` 生成，是 TouchWX 迁移的第一阶段验收快照。
 
 ## 迁移范围
 

@@ -50,9 +50,9 @@ describe('compiler incremental project outputs', () => {
 
   it('删除页面后可刷新 app.json 与 runtime injection 状态', async () => {
     const compiler = createCompiler()
-    const appPath = await createTestFile('app.vue', createAppVue())
+    await createTestFile('app.vue', createAppVue())
     const reactivePagePath = await createTestFile('pages/reactive/index.vue', createReactivePage())
-    const staticPagePath = await createTestFile('pages/static/index.vue', createStaticPage('Static'))
+    await createTestFile('pages/static/index.vue', createStaticPage('Static'))
 
     try {
       await compiler.compile()

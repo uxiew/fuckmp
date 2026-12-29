@@ -29,9 +29,9 @@ describe('真实项目迁移文档一致性', () => {
 
     for (const requiredText of [
       'Native-first + Thin Runtime',
-      'vue@3.5.35',
-      '@vue/compiler-sfc@3.5.35',
-      '@vue/reactivity@3.5.35',
+      'vue@^3.5.35',
+      '@vue/compiler-sfc@^3.5.48',
+      '@vue/reactivity@^3.5.48',
       'docs/latest-platform-baseline.md',
       'docs/native-first-runtime-boundary.md',
       'examples/real-miniprogram',

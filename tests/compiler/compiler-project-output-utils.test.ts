@@ -1,14 +1,21 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'fs'
+import { tmpdir } from 'node:os'
 import { join } from 'path'
 import { refreshProjectOutputFiles } from '@/compiler/compiler-project-output-utils.js'
 
-const tempRoot = join(process.cwd(), 'tests/temp/compiler-project-output-utils')
-
 describe('compiler project output utils', () => {
+  let tempRoot = ''
+
+  beforeEach(async () => {
+    tempRoot = await fs.mkdtemp(join(tmpdir(), 'fuckmp-project-output-'))
+  })
+
   afterEach(async () => {
     vi.restoreAllMocks()
-    await fs.rm(tempRoot, { recursive: true, force: true })
+    if (tempRoot) {
+      await fs.rm(tempRoot, { recursive: true, force: true })
+    }
   })
 
   it('刷新项目级输出并为运行时注入提供页面和组件记录', async () => {

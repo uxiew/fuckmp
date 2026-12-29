@@ -7,8 +7,8 @@ import { RuntimeInjector, Vue3FeatureUsage } from '@/compiler/runtime-injector'
 import { RuntimeBundler } from '@/compiler/runtime-bundler'
 import { CodeGenerator } from '@/compiler/code-generator'
 import { CompilerOptions } from '@/types/compiler'
-import { logger } from '@/utils/logger'
 import fs from 'fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'path'
 
 describe('运行时注入功能', () => {
@@ -17,8 +17,7 @@ describe('运行时注入功能', () => {
 
   beforeEach(async () => {
     // 创建临时目录
-    tempDir = path.join(__dirname, 'temp', `test-${Date.now()}`)
-    await fs.mkdir(tempDir, { recursive: true })
+    tempDir = await fs.mkdtemp(path.join(tmpdir(), 'fuckmp-runtime-inject-'))
 
     // 创建编译器选项
     const options: CompilerOptions = {
@@ -46,7 +45,7 @@ describe('运行时注入功能', () => {
     // 清理临时目录
     try {
       await fs.rm(tempDir, { recursive: true, force: true })
-    } catch (error) {
+    } catch (_error) {
       // 忽略清理错误
     }
   })

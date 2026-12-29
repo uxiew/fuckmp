@@ -250,7 +250,7 @@ async function verifyCliBuild(cwd: string, packageRoot: string): Promise<void> {
     ['pages/booking.wxml', 'bind:reserve="_fmpUiEvent'],
     ['pages/booking.wxss', '.pickup-page.fmp-scope-'],
     ['components/PickupOffer.js', 'Component(']
-  ]) {
+  ] as const) {
     if (!(await readOutput(file)).includes(marker)) {
       throw new Error(`installed CLI generated unexpected output: ${file}`)
     }

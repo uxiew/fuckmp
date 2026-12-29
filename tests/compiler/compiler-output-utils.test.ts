@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'fs'
+import { tmpdir } from 'node:os'
 import { join } from 'path'
 import { createPathResolver, exists, writeFile } from '@/utils/index.js'
 import {
@@ -9,6 +10,12 @@ import {
   removeGeneratedOutputFiles,
   writeGeneratedOutputFiles
 } from '@/compiler/compiler-output-utils.js'
+
+const tempDirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map(dir => fs.rm(dir, { recursive: true, force: true })))
+})
 
 describe('compiler output utils', () => {
   it('计算 Vue 源文件对应的小程序输出产物路径', () => {
@@ -26,14 +33,14 @@ describe('compiler output utils', () => {
   })
 
   it('删除确定的编译产物并保留非编译产物', async () => {
-    const tempRoot = join(process.cwd(), 'tests/temp/compiler-output-cleanup')
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'fuckmp-output-cleanup-'))
+    tempDirs.push(tempRoot)
     const inputRoot = join(tempRoot, 'src')
     const outputRoot = join(tempRoot, 'dist')
     const inputPath = join(inputRoot, 'components/UserCard.vue')
     const generatedFiles = getGeneratedOutputFilePaths(inputPath, inputRoot, outputRoot)
     const unrelatedFile = join(outputRoot, 'components/UserCard.custom')
 
-    await fs.rm(tempRoot, { recursive: true, force: true })
     await Promise.all([
       ...generatedFiles.map(file => writeFile(file, 'generated')),
       writeFile(unrelatedFile, 'keep me')
@@ -78,12 +85,12 @@ describe('compiler output utils', () => {
   })
 
   it('写入生成产物并在 JSON 中合并用户配置', async () => {
-    const tempRoot = join(process.cwd(), 'tests/temp/compiler-output-write')
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'fuckmp-output-write-'))
+    tempDirs.push(tempRoot)
     const inputRoot = join(tempRoot, 'src')
     const outputRoot = join(tempRoot, 'dist')
     const inputPath = join(inputRoot, 'pages/home/index.vue')
 
-    await fs.rm(tempRoot, { recursive: true, force: true })
     await writeGeneratedOutputFiles({
       inputPath,
       inputRoot,

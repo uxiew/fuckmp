@@ -1,6 +1,7 @@
 import { promises as fs } from 'fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createImportedStyleParseOptions,
   createImportedStyleTransformOptions,
@@ -10,6 +11,12 @@ import {
   transformImportedStyleFiles,
   transformVueStyleBlocks
 } from '@/compiler/compiler-style-utils.js'
+
+const tempDirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map(dir => fs.rm(dir, { recursive: true, force: true })))
+})
 
 describe('compiler style utils', () => {
   it('为 Vue SFC style block 创建解析与转换选项', () => {
@@ -93,10 +100,10 @@ describe('compiler style utils', () => {
   })
 
   it('解析并转换 JavaScript 导入样式文件', async () => {
-    const tempRoot = join(process.cwd(), 'tests/temp/compiler-style-imports')
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'fuckmp-style-imports-'))
+    tempDirs.push(tempRoot)
     const vueFile = join(tempRoot, 'src/pages/index.vue')
     const styleFile = join(tempRoot, 'src/styles/theme.scss')
-    await fs.rm(tempRoot, { recursive: true, force: true })
     await fs.mkdir(dirname(styleFile), { recursive: true })
     await fs.writeFile(styleFile, '.theme{}')
 

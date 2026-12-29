@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { build } from 'esbuild'
+import fg from 'fast-glob'
 import { resolveProjectConfig } from '@/config/project-config.js'
 import { addScopeAttributes, generateScopeId } from '@/generator/shared-generator-utils.js'
 import { addScopedStyles, generateStyleScopeId, transformStyleUnits } from '@/transformer/style-transformer-utils.js'
@@ -16,6 +17,7 @@ import { FROZEN_BUILTIN_UI_COMPONENT_NAMES } from '@/transformer/ui/registry.js'
 const LEGACY_MODULE_PATH_PATTERNS = [
   /(?:^|\/)src\/plugins\//,
   /(?:^|\/)src\/runtime\//,
+  /(?:^|\/)src\/optimization\//,
   /(?:^|\/)src\/compiler\/runtime-integration(?:-utils)?\.ts$/,
   /(?:^|\/)src\/transformer\/enhanced-script-transformer\.ts$/
 ]
@@ -23,10 +25,21 @@ const LEGACY_MODULE_PATH_PATTERNS = [
 const REMOVED_LEGACY_PATHS = [
   'src/plugins',
   'src/runtime',
+  'src/optimization',
+  'scripts/run-tests.ts',
   'src/compiler/runtime-integration.ts',
   'src/compiler/runtime-integration-utils.ts',
   'src/transformer/enhanced-script-transformer.ts'
 ]
+
+const PURE_TYPE_DECLARATION_MODULES = new Set([
+  'src/config/user-config-types.ts',
+  'src/types/ast-base.ts',
+  'src/types/ast-expressions.ts',
+  'src/types/ast-statements.ts',
+  'src/types/ast-vue.ts',
+  'src/types/ast.ts'
+])
 
 describe('编译主链路架构边界门禁', () => {
   it('已物理移除的遗留目录与桥接文件不得重新出现，且根库入口与 CLI 完整传递依赖图零遗留耦合', async () => {
@@ -57,6 +70,15 @@ describe('编译主链路架构边界门禁', () => {
     )
 
     expect(leakedLegacyModules).toEqual([])
+
+    const reachedSet = new Set(inputs)
+    const allSourceFiles = (await fg('src/**/*.ts', { cwd: process.cwd() }))
+      .map(file => file.replace(/\\/g, '/'))
+      .sort()
+    const orphanedRuntimeModules = allSourceFiles.filter(
+      file => !PURE_TYPE_DECLARATION_MODULES.has(file) && !reachedSet.has(file)
+    )
+    expect(orphanedRuntimeModules).toEqual([])
   })
 
   it('StyleParser 不重复挂载单位转换插件（单位转换统一由 StyleTransformer 在 v-bind 降级后单次执行）', () => {
@@ -108,5 +130,35 @@ describe('编译主链路架构边界门禁', () => {
       'Button', 'Input', 'Textarea', 'Switch', 'Checkbox',
       'CheckboxGroup', 'Radio', 'RadioGroup'
     ])
+  })
+
+  it('公开文档与脚本不包含开发机本地用户目录硬编码或文档时区后缀', async () => {
+    const trackedDocsAndScripts = await fg(
+      [
+        'README.md',
+        'AGENTS.md',
+        'docs/**/*.md',
+        'packages/ui/**/*.md',
+        'examples/*/README.md',
+        'scripts/**/*.ts'
+      ],
+      {
+        cwd: process.cwd(),
+        ignore: ['**/node_modules/**', '**/dist/**', 'docs/history-session/**']
+      }
+    )
+
+    const violations: string[] = []
+    for (const relativeFile of trackedDocsAndScripts.sort()) {
+      const content = readFileSync(join(process.cwd(), relativeFile), 'utf8')
+      if (/\/Users\/[A-Za-z0-9_-]+\//.test(content)) {
+        violations.push(`${relativeFile}: 包含开发机本地用户目录路径 (/Users/...)`)
+      }
+      if (/(?:Asia\/Shanghai|Asia\/Tokyo|\b(?:CST|JST|UTC)\b)/.test(content)) {
+        violations.push(`${relativeFile}: 包含时区后缀`)
+      }
+    }
+
+    expect(violations).toEqual([])
   })
 })

@@ -297,7 +297,7 @@ const count = defineModel<number>('count')
 
 - 含 slot 的组件在生成的 JS 中向 `Component()` 传入 `options: { multipleSlots: true }`，该选项不写入组件 JSON
 - 组件 JSON 中设置 `styleIsolation: "apply-shared"`（确保父页面样式能穿透到 slot 内容）
-- `<slot>` 和 `<block>` 标签不添加 `data-v-` scoped 属性
+- `<slot>` 和 `<block>` 标签不添加 `.fmp-scope-*` 作用域类名
 
 ## 🎨 样式处理
 
@@ -311,9 +311,9 @@ const count = defineModel<number>('count')
 </style>
 ```
 
-编译器为每个元素添加 `data-v-xxxxx` 属性，并在样式选择器中添加对应的属性选择器。
+编译器为组件或页面生成确定性的 6 位哈希作用域类名（如 `fmp-scope-a1b2c3`），自动合并注入到 WXML 元素的 `class` 属性，并在 WXSS 选择器（含 `@media` 内部规则）上附加 `.fmp-scope-a1b2c3` 类选择器，从而在微信 WebView 与 Skyline 双渲染引擎下均保持稳定隔离（Skyline 不支持 `[data-v-*]` 属性选择器）。
 
-**例外**：`<slot>`、`<block>`、`<template>` 等控制标签不添加 scoped 属性。
+**例外**：`<slot>`、`<block>`、`<template>` 等控制标签不添加作用域类名。
 
 样式表中的 `px` 默认保留；如需换算为 `rpx`，见[样式单位配置](config-guide.md#样式单位转换csspxtorpx)。
 

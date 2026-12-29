@@ -13,7 +13,7 @@ FuckMP 采用 **Native-first + Thin Runtime**：模板、样式、事件和组�
 
 ## 快速开始
 
-准备 Node.js 22+、pnpm 10+ 和微信开发者工具。目前可从源码打包安装。在 `fuckmp` 仓库根目录运行：
+准备 Node.js 22.12+、pnpm 10+ 和微信开发者工具。目前可从源码打包安装。在 `fuckmp` 仓库根目录运行：
 
 ```bash
 pnpm install --frozen-lockfile

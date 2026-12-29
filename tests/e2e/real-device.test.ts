@@ -6,10 +6,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import automator from 'miniprogram-automator'
 import path from 'path'
-import { fileURLToPath } from 'url'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
 const runRealDeviceTests = process.env.FUCKMP_REAL_DEVICE_TESTS === '1'
 const describeRealDevice = runRealDeviceTests ? describe : describe.skip
 
@@ -21,7 +18,7 @@ describeRealDevice('真机测试 - 响应式变量', () => {
     // 启动小程序
     miniProgram = await automator.launch({
       cliPath: process.env.WECHAT_IDE_CLI || '/Applications/wechatwebdevtools.app/Contents/MacOS/cli',
-      projectPath: path.resolve(__dirname, '../../test-output'), // 编译输出的小程序项目路径
+      projectPath: path.resolve(import.meta.dirname, '../../test-output'), // 编译输出的小程序项目路径
       qr: false
     } as any)
 
