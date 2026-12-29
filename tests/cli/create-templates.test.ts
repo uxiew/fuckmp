@@ -7,6 +7,7 @@ import { getProjectTemplate } from '@/cli/commands/create-templates.js'
 import { createBasicTemplateFiles } from '@/cli/commands/create-basic-template-files.js'
 import { createAdvancedTemplateFiles, createEcommerceTemplateFiles } from '@/cli/commands/create-business-template-files.js'
 import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
+import { FUCKMP_TEMPLATE_VERSION_RANGE } from '@/version.js'
 
 describe('create templates', () => {
   it('生成 TypeScript + SCSS 基础模板', () => {
@@ -63,7 +64,7 @@ describe('create templates', () => {
     })
     expect(Object.values(packageJson.scripts)).not.toContain('fuckmp build --minify')
     expect(packageJson.devDependencies).toEqual(expect.objectContaining({
-      fuckmp: '^1.0.0',
+      fuckmp: FUCKMP_TEMPLATE_VERSION_RANGE,
       sass: '^1.69.0'
     }))
     expect(packageJson.devDependencies).not.toHaveProperty('@vue3-miniprogram/compiler')

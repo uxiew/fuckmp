@@ -3,13 +3,14 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import type { CompilerOptions } from '@/types/compiler.js'
-import type { RuntimeIntegrationConfig } from '@/compiler/runtime-integration.js'
 import {
   createRuntimeInjectionConfig,
-  writeRuntimeGeneratedFiles
+  writeRuntimeGeneratedFiles,
+  type RuntimeBaseConfig
 } from '@/compiler/runtime-injector-utils.js'
+import { FUCKMP_VERSION } from '@/version.js'
 
-const baseRuntimeConfig: RuntimeIntegrationConfig = {
+const baseRuntimeConfig: RuntimeBaseConfig = {
   enableRuntime: true,
   runtimePath: './runtime',
   autoInject: true,
@@ -77,7 +78,7 @@ describe('runtime injector utils', () => {
         minify: false,
         codeSplitting: true,
         chunkStrategy: 'feature',
-        runtimeVersion: '1.0.0',
+        runtimeVersion: FUCKMP_VERSION,
         customModules: []
       })
 

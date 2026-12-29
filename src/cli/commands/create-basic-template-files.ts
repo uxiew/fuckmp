@@ -2,6 +2,8 @@
  * create 命令基础模板文件内容生成。
  */
 
+import { FUCKMP_TEMPLATE_VERSION_RANGE } from '@/version.js'
+
 /**
  * create 命令模板特性开关。
  */
@@ -43,14 +45,14 @@ function createPackageJson(features: CreateTemplateFeatures): string {
   }
 
   const devDependencies = {
-    fuckmp: '^1.0.0',
+    fuckmp: FUCKMP_TEMPLATE_VERSION_RANGE,
     ...(features.typescript ? { typescript: '^5.6.2' } : {}),
     ...(features.scss ? { sass: '^1.69.0' } : {})
   }
 
   return JSON.stringify({
     name: '{{PROJECT_NAME}}',
-    version: '1.0.0',
+    version: '0.1.0',
     type: 'module',
     description: 'Vue3 微信小程序项目',
     scripts: {

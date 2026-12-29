@@ -4,6 +4,7 @@
 
 import type { CompilerOptions } from '../types/compiler.js'
 import type { RuntimeInjectionConfig } from './runtime-injector.js'
+import { FUCKMP_VERSION } from '../version.js'
 
 /**
  * 运行时基础配置（自包含定义，避免 RuntimeInjector 反向依赖遗留的 RuntimeIntegration 模块树）。
@@ -63,7 +64,7 @@ export function createRuntimeInjectionConfig(
     minify: compilerOptions.mode === 'production',
     codeSplitting: true,
     chunkStrategy: 'feature',
-    runtimeVersion: '1.0.0',
+    runtimeVersion: FUCKMP_VERSION,
     customModules: []
   }
 }

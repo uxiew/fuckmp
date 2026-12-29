@@ -68,10 +68,14 @@ export {
   type UserConfig
 } from './config/user-config.js'
 
+import { FUCKMP_VERSION } from './version.js'
+
+export { FUCKMP_VERSION, FUCKMP_TEMPLATE_VERSION_RANGE } from './version.js'
+
 /**
  * 版本信息
  */
-export const version = '1.0.0'
+export const version = FUCKMP_VERSION
 
 /**
  * 编译器信息

@@ -13,6 +13,7 @@ import { createCreateCommand } from './commands/create.js'
 import { createDevCommand } from './commands/dev.js'
 import { createWxsTypesCommand } from './commands/wxs-types.js'
 import { logger } from '@/utils/index.js'
+import { FUCKMP_VERSION } from '@/version.js'
 
 /**
  * 主程序
@@ -24,7 +25,7 @@ async function main(): Promise<void> {
   program
     .name('fuckmp')
     .description('FuckMP - 强大的 Vue3 微信小程序编译器，支持完整的 Vue3 语法和 SCSS 导入')
-    .version('1.0.0')
+    .version(FUCKMP_VERSION)
 
   // 添加全局选项
   program

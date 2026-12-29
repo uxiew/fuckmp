@@ -51,6 +51,7 @@ import type { ScriptParseResult } from '@/parser/index.js'
 import { composableImportOrigins } from '@/parser/script-setup-modules.js'
 import type { CompilerOptions, CompileResult, ParseResult, TransformContext } from '@/types/index.js'
 import { logger, scanVueFiles, isAppComponent, ensureDir, PathResolver, createPathResolver, readFile, isDirectory, canonicalPath, projectPath, projectRelativePath } from '@/utils/index.js'
+import { FUCKMP_VERSION } from '@/version.js'
 /**
  * 主编译器类
  */
@@ -525,7 +526,7 @@ export class Vue3MiniprogramCompiler {
    * 获取编译器版本
    */
   getVersion(): string {
-    return '1.0.0'
+    return FUCKMP_VERSION
   }
 
   /**

@@ -5,8 +5,12 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { FUCKMP_VERSION } from '@/version.js'
+import { version as entryVersion } from '@/index.js'
+import { Vue3MiniprogramCompiler } from '@/compiler/compiler.js'
 
 interface PackageJson {
+  version: string
   main: string
   types: string
   bin: Record<string, string>
@@ -54,6 +58,10 @@ describe('npm 发布包契约一致性', () => {
     expect(packageJson.files).toContain('LICENSE')
 
     const fullPkg = JSON.parse(readProjectFile('package.json')) as Record<string, unknown>
+    expect(fullPkg.version).toBe(FUCKMP_VERSION)
+    expect(entryVersion).toBe(FUCKMP_VERSION)
+    expect(new Vue3MiniprogramCompiler({ input: 'src', output: 'dist', appId: 'touristappid' }).getVersion()).toBe(FUCKMP_VERSION)
+    expect(fullPkg.publishConfig).toEqual({ access: 'public', tag: 'beta' })
     expect(fullPkg.type).toBe('module')
     expect(fullPkg.sideEffects).toBe(false)
     expect(fullPkg.engines).toMatchObject({
