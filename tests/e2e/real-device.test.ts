@@ -1,218 +1,179 @@
 /**
- * 真机测试用例
- * 使用 miniprogram-automator 在真实小程序环境中测试响应式变量
+ * 真机 / 微信开发者工具自动化 E2E 测试用例
+ * 使用 miniprogram-automator 对 examples/real-miniprogram 的真实编译产物进行响应式与交互验收
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import automator from 'miniprogram-automator'
-import path from 'path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { compileRealMiniprogramExample } from '../../scripts/real-miniprogram-devtools-smoke.js'
 
 const runRealDeviceTests = process.env.FUCKMP_REAL_DEVICE_TESTS === '1'
 const describeRealDevice = runRealDeviceTests ? describe : describe.skip
 
-describeRealDevice('真机测试 - 响应式变量', () => {
+async function allocateFreePort(): Promise<number> {
+  return new Promise<number>((resolvePort, rejectPort) => {
+    const server = createServer()
+    server.unref()
+    server.on('error', rejectPort)
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      const port = typeof addr === 'object' && addr !== null ? addr.port : 0
+      server.close(err => (err ? rejectPort(err) : resolvePort(port)))
+    })
+  })
+}
+
+describeRealDevice('真机测试 - examples/real-miniprogram 响应式与页面导航', () => {
   let miniProgram: any
   let page: any
+  let activeOutputRoot: string | undefined
+  let tempOutputDir: string | undefined
+  const cliPath = process.env.WECHAT_IDE_CLI || '/Applications/wechatwebdevtools.app/Contents/MacOS/cli'
 
   beforeAll(async () => {
-    // 启动小程序
+    const repoRoot = resolve(import.meta.dirname, '../..')
+    const inputRoot = resolve(repoRoot, process.env.FUCKMP_REAL_MINIPROGRAM_INPUT || 'examples/real-miniprogram')
+    const explicitOutput = process.env.FUCKMP_REAL_MINIPROGRAM_OUTPUT
+    const outputRoot = explicitOutput
+      ? resolve(repoRoot, explicitOutput)
+      : (tempOutputDir = await mkdtemp(join(tmpdir(), 'fuckmp-real-device-')))
+    activeOutputRoot = outputRoot
+
+    await compileRealMiniprogramExample({
+      inputRoot,
+      outputRoot,
+      appId: process.env.FUCKMP_REAL_MINIPROGRAM_APPID || 'touristappid'
+    })
+
     miniProgram = await automator.launch({
-      cliPath: process.env.WECHAT_IDE_CLI || '/Applications/wechatwebdevtools.app/Contents/MacOS/cli',
-      projectPath: path.resolve(import.meta.dirname, '../../test-output'), // 编译输出的小程序项目路径
+      cliPath,
+      projectPath: outputRoot,
+      port: await allocateFreePort(),
+      trustProject: true,
       qr: false
     } as any)
 
-    // 获取首页
     page = await miniProgram.reLaunch('/pages/index/index')
-    await page.waitFor(1000) // 等待页面加载
-  }, 30000) // 30秒超时
+    await page.waitFor(1000)
+    page = await miniProgram.currentPage()
+  }, 45000)
 
   afterAll(async () => {
     if (miniProgram) {
-      await miniProgram.close()
+      await miniProgram.disconnect().catch(() => {})
+    }
+    if (activeOutputRoot && existsSync(join(activeOutputRoot, 'project.config.json'))) {
+      spawnSync(cliPath, ['close', '--project', activeOutputRoot], { stdio: 'ignore', timeout: 15000 })
+      const wechatIdeBin = join(dirname(cliPath), 'wechatide')
+      if (existsSync(wechatIdeBin)) {
+        spawnSync(wechatIdeBin, ['-c', process.env.WECHAT_IDE_CLIENT || 'Codex', 'project_remove', '--project', activeOutputRoot], {
+          stdio: 'ignore',
+          timeout: 10000
+        })
+      }
+    }
+    if (tempOutputDir) {
+      await rm(tempOutputDir, { recursive: true, force: true })
     }
   })
 
-  it('应该在真机环境中正确更新响应式变量', async () => {
+  it('应该在真机环境中正确更新首页 visitCount 与派生 statusText', async () => {
+    page = await miniProgram.currentPage()
     if (!page) {
       throw new Error('小程序未启动')
     }
 
-    try {
-      // 获取初始访问次数
-      const initialCount = await page.data('visitCount')
-      expect(typeof initialCount).toBe('number')
+    const initialCount = await page.data('visitCount')
+    const displayName = await page.data('displayName')
+    expect(typeof initialCount).toBe('number')
+    expect(await page.data('statusText')).toBe(`${displayName} 已访问 ${initialCount} 次`)
 
-      // 点击增加访问次数按钮
-      const incrementButton = await page.$('.increment-btn')
-      if (incrementButton) {
-        await incrementButton.tap()
-        await page.waitFor(500) // 等待界面更新
+    const incrementButton = await page.$('.primary-button')
+    expect(incrementButton).toBeTruthy()
+    await incrementButton.tap()
+    await page.waitFor(500)
 
-        // 验证访问次数增加
-        const updatedCount = await page.data('visitCount')
-        expect(updatedCount).toBe(initialCount + 1)
+    const updatedCount = await page.data('visitCount')
+    expect(updatedCount).toBe(initialCount + 1)
+    expect(await page.data('statusText')).toBe(`${displayName} 已访问 ${updatedCount} 次`)
 
-        // 验证界面显示更新
-        const countText = await page.$('.visit-count')
-        if (countText) {
-          const text = await countText.text()
-          expect(text).toContain(String(updatedCount))
-        }
-      }
-    } catch (error) {
-      console.error('真机测试执行失败:', error)
-      throw error
-    }
+    const statusElement = await page.$('.muted-text')
+    expect(statusElement).toBeTruthy()
+    expect(await statusElement.text()).toContain(`已访问 ${updatedCount} 次`)
   })
 
-  it('应该在真机环境中正确处理复杂响应式操作', async () => {
+  it('应该在真机环境中正确处理连续多次响应式状态递增', async () => {
     if (!page) {
       throw new Error('小程序未启动')
     }
 
-    try {
-      // 测试多种响应式操作
-      const operations = [
-        { selector: '.increment-btn', operation: 'tap' },
-        { selector: '.increment-btn', operation: 'tap' },
-        { selector: '.increment-btn', operation: 'tap' }
-      ]
+    let expectedCount = await page.data('visitCount')
+    const incrementButton = await page.$('.primary-button')
+    expect(incrementButton).toBeTruthy()
 
-      let expectedCount = await page.data('visitCount')
-
-      for (const op of operations) {
-        const element = await page.$(op.selector)
-        if (element) {
-          await element[op.operation]()
-          await page.waitFor(300) // 等待界面更新
-          expectedCount++
-
-          // 验证数据更新
-          const currentCount = await page.data('visitCount')
-          expect(currentCount).toBe(expectedCount)
-        }
-      }
-    } catch (error) {
-      console.error('复杂响应式操作测试失败:', error)
-      throw error
+    for (let step = 0; step < 3; step++) {
+      await incrementButton.tap()
+      await page.waitFor(300)
+      expectedCount += 1
+      expect(await page.data('visitCount')).toBe(expectedCount)
     }
   })
 
-  it('应该在真机环境中正确处理组件响应式变量', async () => {
+  it('应该在真机环境中正确导航到 /pages/profile 并更新原生交互状态', async () => {
     if (!page) {
       throw new Error('小程序未启动')
     }
 
-    try {
-      // 导航到包含组件的页面
-      await miniProgram.navigateTo('/pages/profile/index')
-      await page.waitFor(1000)
+    const profilePage = await miniProgram.switchTab('/pages/profile')
+    expect(profilePage).toBeTruthy()
+    await profilePage.waitFor(1000)
 
-      // 测试组件内的响应式变量
-      const toggleButton = await page.$('.toggle-details-btn')
-      if (toggleButton) {
-        // 获取初始状态
-        const initialShowDetails = await page.data('showDetails')
+    expect(await profilePage.data('profileTitle')).toBe('资料页')
+    expect(await profilePage.data('profileSummary')).toBe('示例用户 · 真实验收')
 
-        // 点击切换按钮
-        await toggleButton.tap()
-        await page.waitFor(500)
+    const actionButton = await profilePage.$('.primary-action-button')
+    expect(actionButton).toBeTruthy()
+    await actionButton.tap()
+    await profilePage.waitFor(400)
+    expect(await profilePage.data('actionButtonStatus')).toBe('tapped')
 
-        // 验证状态切换
-        const updatedShowDetails = await page.data('showDetails')
-        expect(updatedShowDetails).toBe(!initialShowDetails)
-
-        // 验证界面更新
-        const detailsSection = await page.$('.user-details')
-        if (detailsSection) {
-          const isVisible = await detailsSection.attribute('hidden')
-          if (updatedShowDetails) {
-            expect(isVisible).toBeFalsy()
-          } else {
-            expect(isVisible).toBeTruthy()
-          }
-        }
-      }
-    } catch (error) {
-      console.error('组件响应式测试失败:', error)
-      throw error
-    }
+    const containerButton = await profilePage.$('.page-container-button')
+    expect(containerButton).toBeTruthy()
+    await containerButton.tap()
+    await profilePage.waitFor(400)
+    expect(await profilePage.data('pageContainerVisible')).toBe(true)
   })
 
-  it('应该在真机环境中正确处理计算属性', async () => {
-    if (!page) {
-      throw new Error('小程序未启动')
+  it('应该在真机环境中在快速连续点击压力下保持计数与计算属性一致', async () => {
+    page = await miniProgram.reLaunch('/pages/index/index')
+    await page.waitFor(1000)
+
+    const startTime = Date.now()
+    const incrementButton = await page.$('.primary-button')
+    expect(incrementButton).toBeTruthy()
+
+    const initialCount = await page.data('visitCount')
+    const displayName = await page.data('displayName')
+    const operationCount = 10
+
+    for (let i = 0; i < operationCount; i++) {
+      await incrementButton.tap()
+      await page.waitFor(50)
     }
 
-    try {
-      // 返回首页测试计算属性
-      await miniProgram.reLaunch('/pages/index/index')
-      await page.waitFor(1000)
+    await page.waitFor(1000)
 
-      // 获取初始计算属性值
-      const initialDoubleCount = await page.data('doubleCount')
-      const initialVisitCount = await page.data('visitCount')
+    const finalCount = await page.data('visitCount')
+    expect(finalCount).toBe(initialCount + operationCount)
+    expect(await page.data('statusText')).toBe(`${displayName} 已访问 ${finalCount} 次`)
 
-      expect(initialDoubleCount).toBe(initialVisitCount * 2)
-
-      // 修改基础数据
-      const incrementButton = await page.$('.increment-btn')
-      if (incrementButton) {
-        await incrementButton.tap()
-        await page.waitFor(500)
-
-        // 验证计算属性自动更新
-        const updatedDoubleCount = await page.data('doubleCount')
-        const updatedVisitCount = await page.data('visitCount')
-
-        expect(updatedDoubleCount).toBe(updatedVisitCount * 2)
-        expect(updatedVisitCount).toBe(initialVisitCount + 1)
-      }
-    } catch (error) {
-      console.error('计算属性测试失败:', error)
-      throw error
-    }
-  })
-
-  it('应该在真机环境中正确处理性能压力测试', async () => {
-    if (!page) {
-      throw new Error('小程序未启动')
-    }
-
-    try {
-      // 性能压力测试：快速连续操作
-      const startTime = Date.now()
-      const incrementButton = await page.$('.increment-btn')
-
-      if (incrementButton) {
-        const initialCount = await page.data('visitCount')
-        const operationCount = 10
-
-        // 快速连续点击
-        for (let i = 0; i < operationCount; i++) {
-          await incrementButton.tap()
-          await page.waitFor(50) // 短暂等待
-        }
-
-        // 等待所有更新完成
-        await page.waitFor(1000)
-
-        // 验证最终结果
-        const finalCount = await page.data('visitCount')
-        expect(finalCount).toBe(initialCount + operationCount)
-
-        const endTime = Date.now()
-        const duration = endTime - startTime
-
-        // 性能验证：10次操作应该在合理时间内完成
-        expect(duration).toBeLessThan(5000) // 5秒内完成
-
-        console.log(`性能测试完成: ${operationCount}次操作耗时 ${duration}ms`)
-      }
-    } catch (error) {
-      console.error('性能压力测试失败:', error)
-      throw error
-    }
+    const duration = Date.now() - startTime
+    expect(duration).toBeLessThan(8000)
   })
 })

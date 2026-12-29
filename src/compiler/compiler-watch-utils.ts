@@ -139,6 +139,11 @@ export async function watchCompiler(input: string, output: string, wxs: Compiler
   const { watch } = await import('chokidar')
   const watcher = watch(inputRoot, { ...options, ignored })
   const modules = watch([], { ...options, ignoreInitial: true })
+  const reportWatchError = (error: unknown) => {
+    logger.warn(`文件监听告警: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  watcher.on('error', reportWatchError)
+  modules.on('error', reportWatchError)
   const wxsRevisions = new Map<string, string | null>()
   const moduleRevisions = new Map<string, string | null>()
   const close = watcher.close.bind(watcher)

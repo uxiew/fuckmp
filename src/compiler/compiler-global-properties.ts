@@ -97,9 +97,9 @@ export async function prepareGlobalProperties(parsed: ParseResult, root: string,
         if (!t.isMemberExpression(gp) || memberName(gp) !== 'globalProperties' ||
           !t.isMemberExpression(gp.object) || memberName(gp.object) !== 'config' ||
           !t.isMemberExpression(gp.object.object) || memberName(gp.object.object) !== 'appContext') return
-        const instance = gp.object.object.object
+        const instance = unwrapExpression(gp.object.object.object)
         const binding = t.isIdentifier(instance) ? path.scope.getBinding(instance.name) : undefined
-        const call = binding?.path.isVariableDeclarator() ? binding.path.node.init : instance
+        const call = unwrapExpression(binding?.path.isVariableDeclarator() ? binding.path.node.init : instance)
         if (!t.isCallExpression(call) || !t.isIdentifier(call.callee) ||
           getVueImportName(path.scope.getBinding(call.callee.name)?.path) !== 'getCurrentInstance') return
         const key = memberName(node)
@@ -165,6 +165,19 @@ export async function prepareGlobalProperties(parsed: ParseResult, root: string,
       }
     } catch { /* The template parser reports invalid bindings. */ }
   }
+}
+
+function unwrapExpression(node: t.Node | null | undefined): t.Node | null | undefined {
+  while (
+    t.isTSNonNullExpression(node) ||
+    t.isTSAsExpression(node) ||
+    t.isTSSatisfiesExpression(node) ||
+    t.isTSTypeAssertion(node) ||
+    t.isParenthesizedExpression(node)
+  ) {
+    node = node.expression
+  }
+  return node
 }
 
 function memberName(node: t.MemberExpression): string | undefined {
