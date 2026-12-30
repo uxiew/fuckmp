@@ -83,7 +83,7 @@ wechatide -c <clientName> automation_page_action --project <编译产物绝对�
 wechatide -c <clientName> get_simulator_console --project <编译产物绝对路径> --command "grep -i error"
 ```
 
-注意：微信开发者工具 2.x 自动化不支持空 AppID 或 `touristappid`，联调时需在临时副本或环境变量中使用接口测试号 AppID（切勿将真实 AppID 提交入库）。同级 `../fuckmp-ui` 仓库同时提供 `FUCKMP_UI_DEVTOOLS_E2E=1 FUCKMP_UI_DEVTOOLS_APPID=<测试号> pnpm test:devtools` 一键完成 `wcc`/`wcsc`、WebView 20 路由交互及 Skyline（`glass-easel`）端到端验证。
+注意：微信开发者工具 2.x 自动化不支持空 AppID 或 `touristappid`，联调时需在临时副本或环境变量中使用接口测试号 AppID（切勿将真实 AppID 提交入库）。同级 `../fuckmp-ui` 仓库同时提供 `FUCKMP_UI_DEVTOOLS_E2E=1 FUCKMP_UI_DEVTOOLS_APPID=<测试号> pnpm test:devtools` 一键完成 `wcc`/`wcsc`、WebView 全量 116 路由与搜索／分类／进退栈交互及 Skyline（`glass-easel`）双引擎端到端验证。
 
 自动化冒烟只检查打开流程；逐项 UI、交互与原样产物复验见[微信开发者工具验收](acceptance/devtools-acceptance.md)。
 

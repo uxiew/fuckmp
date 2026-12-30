@@ -46,7 +46,7 @@ export default defineConfig({
 })
 ```
 
-- 编译器会自动把 `src/` 下的页面、本地组件以及被引用的 `fuckmp-ui/*` 按需编译到 `dist/`（含 `dist/npm/fuckmp-ui/...`），无需在微信开发者工具中额外执行“构建 npm”。
+- 编译器会自动把 `src/` 下的页面、本地组件以及被引用的 `fuckmp-ui/*` 按需编译到 `dist/`（按源文件去重输出至 `dist/__fmp_packages/...`，`fmp-mode="inline"` 组件直接原地展开），无需在微信开发者工具中额外执行“构建 npm”。
 
 ## 静态产物编译门禁（wcc 与 wcsc）
 

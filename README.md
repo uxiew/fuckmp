@@ -51,9 +51,9 @@ function increment() {
 
 ## UI 组件与展示页
 
-`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`，当前同处 `0.1.0-beta.x` 预发布阶段）是独立维护的 Vue 3 SFC 源码包，提供 18 个组件（Button、Input、Space、Divider、Checkbox、CheckboxGroup、Radio、RadioGroup、Switch、Tag、Card、Alert、Badge、Avatar、Empty、Progress、Spin 和 Tabs）。它借鉴 Naive UI 的基础 API，不是 Naive UI 的直接替代品。组件从各自的公开子路径导入，例如 `import NButton from 'fuckmp-ui/button'`。
+`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`，当前同处 `0.1.0-beta.x` 预发布阶段）是独立维护的 Vue 3 SFC 源码包，提供 **114 款**对标 Naive UI 视觉与过渡动效的小程序组件（覆盖上游 Naive UI 全部 92 个可移植组件目录，含 12 个 `fmp-mode="inline"` 零实例布局容器与 4 个编译期静态组合式函数 `useMessage`、`useDialog`、`useNotification`、`useLoadingBar`），支持微信 WebView 与 Skyline（`glass-easel`）双渲染引擎。组件与组合式函数从各自的公开子路径按需导入，例如 `import NButton from 'fuckmp-ui/button'`、`import { useMessage } from 'fuckmp-ui/message/composable'`。
 
-本地协同开发时，将 `fuckmp` 与 `fuckmp-ui` 并排放在同级目录（`../fuckmp-ui`）：在本仓库执行 `pnpm test:linked-ui` 即可自动构建最新编译器并联动运行 `fuckmp-ui` 的全套快照、运行时与展示页构建门禁，随后用微信开发者工具导入 `../fuckmp-ui/examples/ui-showcase/dist`。
+本地协同开发时，将 `fuckmp` 与 `fuckmp-ui` 并排放在同级目录（`../fuckmp-ui`）：在本仓库执行 `pnpm test:linked-ui` 即可自动构建最新编译器并联动运行 `fuckmp-ui` 的全套快照、运行时、文档与 116 路由展示小程序构建门禁，随后用微信开发者工具导入 `../fuckmp-ui/examples/ui-showcase/dist`。双仓均随包内置符合 `agentskills.io` 规范的 AI 编码代理技能（`npx skills add uxiew/fuckmp`、`npx skills add uxiew/fuckmp-ui`）。
 
 ## 支持到哪里
 
@@ -61,7 +61,7 @@ function increment() {
 | --- | --- |
 | 原生模板指令、事件、静态插槽；可静态解析的作用域插槽参数在编译期替换 | 不支持任意 JavaScript 模板表达式或动态插槽名；无法静态解析的作用域插槽会降级，不模拟 `Transition` 或 `KeepAlive`。 |
 | 响应式状态、可静态追踪的 watcher | 复杂动态来源不等价于 Vue watcher；不支持动态依赖注入。 |
-| `defineProps`、`defineEmits`、`defineModel` | 不用 `defineExpose` 或 `useTemplateRef` 访问 Vue 组件实例。 |
+| `defineProps`、`defineEmits`、`defineModel`、`useTemplateRef` | `useTemplateRef` 与静态模板 `ref` 原生映射到微信组件实例或 `SelectorQuery` 句柄（组件级 `defineExpose` 支持暴露同步／异步方法）；不提供浏览器 Vue 公开实例或页面级 `defineExpose`。 |
 
 不等价的能力可能被省略或替换，遇到编译警告请按[特性与限制](docs/features.md)调整写法。
 

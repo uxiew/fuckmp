@@ -15,7 +15,7 @@ metadata:
 
 - 新建、脚手架初始化或重构基于 `fuckmp` 的微信小程序工程
 - 编写 Vue 3 `<script setup lang="ts">` 页面、原生自定义组件（`fmp-mode="native"`）或零实例内联布局组件（`fmp-mode="inline"`）
-- 结合 `fuckmp-ui`（Naive UI 风格小程序组件库）组装表单、导航、数据展示与浮层页面
+- 结合 `fuckmp-ui`（114 款 Naive UI 风格小程序组件与 4 个编译期静态组合式函数）组装表单、导航、数据展示与浮层页面
 - 优化小程序 `setData` 跨线程频次、编写 `<script lang="wxs">` 视图层纯函数或修复 Skyline（`glass-easel`）渲染差异
 - 运行 `fuckmp build`、`wcc` / `wcsc` 与微信开发者工具 `wechatide` 自动化验收
 
@@ -38,7 +38,7 @@ metadata:
 ### 2. 选对组件编译模式以获取原生级性能
 
 - **常规业务与有状态交互组件（默认 / `fmp-mode="native"`）**：编译为独立微信 `Component({...})`。拥有独立响应式作用域、生命周期、事件和 `relations` 级联 `provide/inject`。
-- **高频无状态布局容器（`<template fmp-mode="inline">`）**：如 `NSpace`、`NGrid`、`NGi`、`NText`、`NDivider`。编译期直接在父模板原地展开为 `<view>` / `<text>`，零自定义组件实例开销、零宿主包裹节点（彻底消除 Flex/Grid 子项被 `<n-*>` 宿主节点隔断的问题）。
+- **高频无状态布局容器（`<template fmp-mode="inline">`）**：如 `NSpace`、`NFlex`、`NGrid`、`NGi`、`NLayout`、`NButtonGroup`、`NInputGroup`。编译期直接在父模板原地展开为 `<view>` / `<text>`，零自定义组件实例开销、零宿主包裹节点（彻底消除 Flex/Grid 子项被 `<n-*>` 宿主节点隔断的问题）。
 - **原生自定义组件宿主样式穿透（`:fmp-host-style`）**：当 `fmp-mode="native"` 组件需要在父级 Flex 容器中占满宽度或按 prop 计算宿主尺寸时，在 `<template fmp-mode="native" :fmp-host-style="props.block ? 'display: block; width: 100%;' : ''">` 声明；编译器在调用点静态折叠或降级为合法 WXML 表达式。
 
 ### 3. 控制 `setData` 粒度与下沉 WXS

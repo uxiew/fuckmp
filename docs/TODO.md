@@ -1,6 +1,6 @@
 # TODO / 当前支持状态
 
-更新时间：2026-12-29
+更新时间：2026-12-30
 
 本文保留内部开发记录。用户可用能力以[特性与限制](features.md)为准；独立 UI 组件包与展示页的维护已拆至独立仓库 `github:uxiew/fuckmp-ui`（本地同级目录可通过 `pnpm test:linked-ui` 联动校验）。
 
@@ -8,6 +8,7 @@
 
 ## 当前已验证
 
+- [x] `fuckmp-ui` Wave 4–6 全量可移植 Naive UI 对齐与双仓 Agent Skills 收口：覆盖上游 Naive UI 全部 92 个可移植组件目录（共 114 款组件、12 个 `fmp-mode="inline"` 零实例容器、4 个编译期静态组合式函数及 116 路由演示小程序），内置 `skills/fuckmp` 与 `fuckmp create` `AGENTS.md` 脚手架模板，全量产物通过 `wcc -d`、`wcsc -db` 及 WebView + Skyline（`glass-easel`）双引擎自动化验证。
 - [x] `fuckmp-ui` Wave 3 反向驱动编译器增强：支持 `fuckmp` 生态源码包（声明 `peerDependencies.fuckmp` 或 `exports` `fuckmp` 条件，含包内 re-export 与路径越界防护）导出静态 composable 并在页面/组件编译期零运行时开销展开，同时支持形参静态标量默认值与 `setTimeout`/`clearTimeout`/`Date` 等安全全局 API（未声明 `fuckmp` 兼容的通用第三方包继续在调用行报错阻断）；升级模板 JS 方法到 WXS 的自底向上 AST 降级器（`src/transformer/wxml-method-lowering.ts`），新增纯 ES5 无正则字面量的 `wxsH.slice`、`wxsH.join`、`wxsH.trim` 并支持链式调用（如 `items.slice(0, 2).join(' / ')`）；修复带连字符微信原生标签 `<picker-view v-model>` 的自定义组件误判，统一走原生 `value` + `bindchange` 双绑写回；覆盖 `tests/e2e/ui-coevolution-wave3.test.ts`。
 - [x] `fuckmp-ui` Wave 2 反向驱动编译器增强：原生 `relations` 三层及以上级联 `provide` / `inject`（如 `Form -> FormItem -> FormControl`）支持在 `refreshInjects` 与组件级 `setData` / `_setComputedData` 时同步带防环向下游广播；`provide(key, { ... })` 对象字面量成员原生支持内联 `toRef(props, 'key', default?)`、`props.key`、`computed(() => ...)`、`ref(...)`、`reactive(...)` 及 `toRef(reactive, 'key')` 自动提升与类型保真；`<script setup>` 顶层函数在生命周期/方法体内作为一等值（回调实参、对象简写属性等）传递时自动重写为 `this.<fn>.bind(this)`；连同泛型 `useTemplateRef<T>('formRef')` + `defineExpose({ validate, restoreValidation })` 跨实例同步/异步方法返回值在 `tests/e2e/ui-coevolution-wave2.test.ts` 中完成端到端回归覆盖。
 - [x] `fuckmp-ui` Wave 1 反向驱动编译器增强：动态数值范围 `v-for="n in count"`（`Number` prop / `ref<number>` / 数值型 `computed` / 算术表达式自动降级为 `1..N` 的 `wxsH.range`）、静态 `defineOptions({ name })` 编译期无告警擦除、原生自定义组件 `<template :fmp-host-style="...">` 声明式调用点宿主节点样式折叠/降级，以及 `defineProps<T>()` 跨多个相对类型模块的多跳 `import type` / re-export 联合类型递归展开；覆盖 `tests/e2e/ui-coevolution-wave1.test.ts`。
@@ -23,7 +24,7 @@
 - [x] 监听模式输出清理：删除 `.vue` 源文件时清理对应 `.js/.json/.wxml/.wxss/.js.map` 编译产物，并限定删除范围在输出目录内。
 - [x] 监听模式项目级刷新：新增、变更或删除 `.vue` 源文件后同步刷新 `app.json`、runtime injection 和项目配置，避免页面列表与运行时特性分析残留旧状态；`chokidar` 监听句柄统一挂载 `error` 告警保护，避免平台监听句柄受限时触发未捕获异常。
 - [x] 类型与静态检查基线：`pnpm type-check` 严格检查 `src/**/*`、`scripts/**/*`、`tsup.config.ts`、`vitest.config.ts`；`pnpm lint:check` 覆盖全工作区且非测试代码强制 `@typescript-eslint/no-explicit-any: error`。
-- [x] 测试与覆盖率基线：`pnpm test:run` 执行编译器全量 Vitest 套件（含 `tests/e2e/compiler-inprocess-features.test.ts`、`tests/compiler/options-and-utils.test.ts`、`tests/transformer/macro-and-generator-coverage.test.ts` 等），`src/**/*.ts` 的 V8 `lines`、`functions`、`statements`、`branches` 四项覆盖率均超 `80%` 门禁要求；`pnpm test:linked-ui` 自动联动同级独立仓库 `../fuckmp-ui` 运行 32 项快照、原生运行时与展示页集成测试。
+- [x] 测试与覆盖率基线：`pnpm test:run` 执行编译器全量 Vitest 套件（含 `tests/e2e/compiler-inprocess-features.test.ts`、`tests/compiler/options-and-utils.test.ts`、`tests/transformer/macro-and-generator-coverage.test.ts` 等），`src/**/*.ts` 的 V8 `lines`、`functions`、`statements`、`branches` 四项覆盖率均超 `80%` 门禁要求；`pnpm test:linked-ui` 自动联动同级独立仓库 `../fuckmp-ui` 运行全套 6 个测试套件（155 项快照、原生运行时、结构化文档、技能与 116 路由展示页集成测试）。
 - [x] 构建与包契约基线：`pnpm build` 与 `pnpm check:exports`（`publint` + `attw`）均通过，双仓版本统一收敛至预发布 Beta 轨道（`fuckmp@0.1.0-beta.1`、`fuckmp-ui@0.1.0-beta.1`，`publishConfig.tag = 'beta'`）。
 - [x] Sass 弃用告警：运行时代码使用 Dart Sass namespace import，测试 SCSS 使用 `sass:color` 模块函数。
 - [x] 旧运行时与孤立模块清理：已物理删除未接入主链路的 `src/plugins/*`、`src/runtime/*`、`src/optimization/*` 全部 46 个遗留/孤立源码文件，并由 `tests/quality/architecture-boundaries.test.ts` 锁定根入口与 CLI 的 100% 源码可达性。
