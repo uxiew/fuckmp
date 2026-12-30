@@ -29,3 +29,8 @@ goal-*/
 findings.md
 task_plan.md
 progress.md
+
+# VitePress 构建缓存与产物
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+

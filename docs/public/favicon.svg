@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="fmp-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#36ad6a"/>
+      <stop offset="52%" stop-color="#18a058"/>
+      <stop offset="100%" stop-color="#0c7a43"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#fmp-bg)"/>
+  <path d="M36 32H92L83 49H54V60H79L70 76H54V96H36V32Z" fill="#ffffff"/>
+  <path d="M84 68L98 82L84 96L76 88L82 82L76 76L84 68Z" fill="#b7f5d0"/>
+</svg>

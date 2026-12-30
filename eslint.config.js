@@ -80,6 +80,8 @@ export default [
       'node_modules/',
       'dist/',
       'coverage/',
+      'docs/.vitepress/dist/',
+      'docs/.vitepress/cache/',
       'tests/fixtures/',
       'tests/temp/',
       'examples/*/dist/',
