@@ -68,7 +68,7 @@ const nativeAttr = /^(?:class|style|id|data-[\w-]+|aria-[\w-]+|hidden|key)$/
 const nativeExpression = new Set([
   'ArrayExpression', 'BinaryExpression', 'BooleanLiteral', 'ConditionalExpression', 'Identifier',
   'LogicalExpression', 'MemberExpression', 'NullLiteral', 'NumericLiteral', 'ObjectExpression',
-  'ObjectProperty', 'StringLiteral', 'UnaryExpression'
+  'ObjectProperty', 'StringLiteral', 'TemplateElement', 'TemplateLiteral', 'UnaryExpression'
 ])
 
 export function normalizeInlineSfcTag(name: string): string {
@@ -321,6 +321,48 @@ function substitute(
           return replace(node.value, definition.aliases.get(node.value.name) ?? node.value.name, node.value.name + ': ')
         }
         return visit(node.value)
+      }
+      if (node.type === 'LogicalExpression' && node.operator === '??') {
+        const leftSub = substitute(source.slice(node.left.start!, node.left.end!), definition, value, names)
+        const rightSub = substitute(source.slice(node.right.start!, node.right.end!), definition, value, names)
+        if (leftSub === undefined || rightSub === undefined) return false
+        changes.push({
+          start: node.start!,
+          end: node.end!,
+          replacement: `((${leftSub}) != null ? (${leftSub}) : (${rightSub}))`
+        })
+        return true
+      }
+      if (node.type === 'TemplateLiteral') {
+        const parts: Array<{ isString: boolean; code: string }> = []
+        for (let i = 0; i < node.quasis.length; i++) {
+          const text = node.quasis[i]!.value.cooked ?? node.quasis[i]!.value.raw
+          if (text.length > 0) {
+            const escaped = text
+              .replace(/\\/g, '\\\\')
+              .replace(/'/g, "\\'")
+              .replace(/\r/g, '\\r')
+              .replace(/\n/g, '\\n')
+            parts.push({ isString: true, code: `'${escaped}'` })
+          }
+          if (i < node.expressions.length) {
+            const expr = node.expressions[i]!
+            const sub = substitute(source.slice(expr.start!, expr.end!), definition, value, names)
+            if (sub === undefined) return false
+            parts.push({ isString: false, code: `(${sub})` })
+          }
+        }
+        if (parts.length === 0) {
+          changes.push({ start: node.start!, end: node.end!, replacement: "''" })
+          return true
+        }
+        if (!parts[0]!.isString) parts.unshift({ isString: true, code: "''" })
+        changes.push({
+          start: node.start!,
+          end: node.end!,
+          replacement: `(${parts.map(p => p.code).join(' + ')})`
+        })
+        return true
       }
       const fields = node as unknown as Record<string, Node | Array<Node | null> | null | undefined>
       return (VISITOR_KEYS[node.type] ?? []).every(key => {

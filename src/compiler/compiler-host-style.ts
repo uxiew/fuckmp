@@ -37,7 +37,7 @@ export function extractTemplateHostStyleSpec(
   }
 
   if (rawSfcSource) {
-    const openTemplate = /<template\b([^>]*)>/.exec(rawSfcSource)?.[1]
+    const openTemplate = /<template\b((?:[^>"']|"[^"]*"|'[^']*')*)>/.exec(rawSfcSource)?.[1]
     const boundMatch = openTemplate
       ? /(?:^|\s)(?::|v-bind:)fmp-host-style\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(openTemplate)
       : null
@@ -76,9 +76,9 @@ export function resolveCallSiteHostStyle(
   if (!evaluated) return undefined
 
   if (evaluated.kind === 'static') {
-    return evaluated.value === null || evaluated.value === undefined || evaluated.value === false || evaluated.value === ''
-      ? undefined
-      : String(evaluated.value)
+    return typeof evaluated.value === 'string' && evaluated.value.trim() !== ''
+      ? evaluated.value
+      : undefined
   }
 
   return `{{${evaluated.code}}}`
@@ -129,23 +129,66 @@ function evaluateHostStyleAst(
     }
 
     case 'UnaryExpression': {
-      if (node.operator !== '!') return undefined
+      if (node.operator !== '!' && node.operator !== '-' && node.operator !== '+') return undefined
       const arg = evaluateHostStyleAst(node.argument, targetContext, siteAttrs, toWxmlExpr)
       if (!arg) return undefined
-      return arg.kind === 'static'
-        ? { kind: 'static', value: !arg.value }
-        : { kind: 'expr', code: `!(${arg.code})` }
+      if (arg.kind === 'static') {
+        if (node.operator === '!') return { kind: 'static', value: !arg.value }
+        const num = node.operator === '-' ? -Number(arg.value) : Number(arg.value)
+        return Number.isFinite(num) ? { kind: 'static', value: num } : undefined
+      }
+      return { kind: 'expr', code: `${node.operator}(${arg.code})` }
+    }
+
+    case 'TemplateLiteral': {
+      const evaluatedExprs: PropEvaluation[] = []
+      for (const expr of node.expressions) {
+        const evaluated = evaluateHostStyleAst(expr, targetContext, siteAttrs, toWxmlExpr)
+        if (!evaluated) return undefined
+        evaluatedExprs.push(evaluated)
+      }
+      if (evaluatedExprs.every(item => item.kind === 'static')) {
+        let combined = ''
+        for (let i = 0; i < node.quasis.length; i++) {
+          combined += node.quasis[i]!.value.cooked ?? node.quasis[i]!.value.raw
+          if (i < evaluatedExprs.length) {
+            const val = evaluatedExprs[i] as Extract<PropEvaluation, { kind: 'static' }>
+            combined += String(val.value ?? '')
+          }
+        }
+        return { kind: 'static', value: combined }
+      }
+      const parts: Array<{ isString: boolean; code: string }> = []
+      for (let i = 0; i < node.quasis.length; i++) {
+        const text = node.quasis[i]!.value.cooked ?? node.quasis[i]!.value.raw
+        if (text.length > 0) {
+          parts.push({ isString: true, code: toExprCode({ kind: 'static', value: text }) })
+        }
+        if (i < evaluatedExprs.length) {
+          const item = evaluatedExprs[i]!
+          if (item.kind === 'static') {
+            parts.push({ isString: true, code: toExprCode({ kind: 'static', value: String(item.value ?? '') }) })
+          } else {
+            parts.push({ isString: false, code: `(${item.code})` })
+          }
+        }
+      }
+      if (parts.length === 0) return { kind: 'static', value: '' }
+      if (!parts[0]!.isString) parts.unshift({ isString: true, code: "''" })
+      return { kind: 'expr', code: `(${parts.map(p => p.code).join(' + ')})` }
     }
 
     case 'BinaryExpression': {
       if (node.left.type === 'PrivateName') return undefined
+      if (!SUPPORTED_HOST_BINARY_OPS.has(node.operator)) return undefined
       const left = evaluateHostStyleAst(node.left, targetContext, siteAttrs, toWxmlExpr)
       const right = evaluateHostStyleAst(node.right, targetContext, siteAttrs, toWxmlExpr)
       if (!left || !right) return undefined
       if (left.kind === 'static' && right.kind === 'static') {
         return evaluateStaticBinary(node.operator, left.value, right.value)
       }
-      return { kind: 'expr', code: `(${toExprCode(left)} ${node.operator} ${toExprCode(right)})` }
+      const wxmlOp = node.operator === '===' ? '===' : node.operator === '!==' ? '!==' : node.operator
+      return { kind: 'expr', code: `(${toExprCode(left)} ${wxmlOp} ${toExprCode(right)})` }
     }
 
     case 'LogicalExpression': {
@@ -234,10 +277,18 @@ function isBooleanProp(prop: TransformProp | undefined): boolean {
   return prop.type === Boolean || prop.type === 'Boolean' || prop.declaredModelType === Boolean
 }
 
+const SUPPORTED_HOST_BINARY_OPS = new Set([
+  '===', '==', '!==', '!=', '+', '-', '*', '/', '%', '<', '<=', '>', '>='
+])
+
 function toExprCode(val: PropEvaluation): string {
   if (val.kind === 'expr') return val.code
   if (typeof val.value === 'string') {
-    return `'${val.value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+    return `'${val.value
+      .replace(/\\/g, '\\\\')
+      .replace(/'/g, "\\'")
+      .replace(/\r/g, '\\r')
+      .replace(/\n/g, '\\n')}'`
   }
   if (val.value === undefined || val.value === null) return 'null'
   return String(val.value)
@@ -255,15 +306,41 @@ function evaluateStaticBinary(
     case '!==':
     case '!=':
       return { kind: 'static', value: left !== right }
-    case '+':
-      return {
-        kind: 'static',
-        value: typeof left === 'string' || typeof right === 'string'
-          ? `${left ?? ''}${right ?? ''}`
-          : Number(left) + Number(right)
+    case '+': {
+      if (typeof left === 'string' || typeof right === 'string') {
+        return { kind: 'static', value: `${left ?? ''}${right ?? ''}` }
       }
-    case '*':
-      return { kind: 'static', value: Number(left) * Number(right) }
+      const sum = Number(left) + Number(right)
+      return Number.isFinite(sum) ? { kind: 'static', value: sum } : undefined
+    }
+    case '-': {
+      const diff = Number(left) - Number(right)
+      return Number.isFinite(diff) ? { kind: 'static', value: diff } : undefined
+    }
+    case '*': {
+      const prod = Number(left) * Number(right)
+      return Number.isFinite(prod) ? { kind: 'static', value: prod } : undefined
+    }
+    case '/': {
+      const divisor = Number(right)
+      if (divisor === 0) return undefined
+      const quot = Number(left) / divisor
+      return Number.isFinite(quot) ? { kind: 'static', value: quot } : undefined
+    }
+    case '%': {
+      const divisor = Number(right)
+      if (divisor === 0) return undefined
+      const rem = Number(left) % divisor
+      return Number.isFinite(rem) ? { kind: 'static', value: rem } : undefined
+    }
+    case '<':
+      return { kind: 'static', value: Number(left) < Number(right) }
+    case '<=':
+      return { kind: 'static', value: Number(left) <= Number(right) }
+    case '>':
+      return { kind: 'static', value: Number(left) > Number(right) }
+    case '>=':
+      return { kind: 'static', value: Number(left) >= Number(right) }
     default:
       return undefined
   }

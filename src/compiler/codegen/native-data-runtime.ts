@@ -196,7 +196,7 @@ function refreshNativeRawSnapshots(data, state, paths, computedSnapshots) {
   const projections = new WeakMap();
   const updates = new Map();
   function refresh(source, previous, parts) {
-    if (!projections.has(source)) projections.set(source, toNativeSetupData(source, new WeakSet(), true));
+    if (!projections.has(source)) projections.set(source, toNativeSetupData(source, undefined, true));
     const projected = projections.get(source);
     if (__fmpComposition.toRaw(previous) !== source && nativeStructuralEqual(previous, projected)) return;
     updates.set(nativeDataPath(parts), { parts, projected });
@@ -273,7 +273,7 @@ function scheduleNativeData(instance) {
       for (const [path, parts] of batch.paths) {
         const value = parts.reduce((entry, part) => entry?.[part.key], instance.data);
         let cyclic = false;
-        const projected = toNativeSetupData(value, new WeakSet(), true, () => { cyclic = true; }) ?? null;
+        const projected = toNativeSetupData(value, undefined, true, () => { cyclic = true; }) ?? null;
         if (cyclic) {
           const parent = parts.slice(0, -1).reduce((entry, part) => entry[part.key], instance.data);
           parent[parts[parts.length - 1].key] = projected;
@@ -352,16 +352,33 @@ function queueNativeWatchers(instance) {
   if (post && state.postDepth !== undefined) batch.postDepth = state.postDepth + 1;
 }
 
+const nativePathCache = new Map();
+
+function parseNativeDataPath(key) {
+  if (!key) return [];
+  if (key.indexOf('.') === -1 && key.indexOf('[') === -1) {
+    return [{ notation: key, key, indexed: false }];
+  }
+  let cached = nativePathCache.get(key);
+  if (!cached) {
+    cached = Array.from(key.matchAll(/\\[(\\d+)\\]|\\.?([^.[\\]]+)/g), ([notation, index, property]) =>
+      ({ notation, key: index ?? property, indexed: index !== undefined }));
+    if (nativePathCache.size >= 2048) nativePathCache.clear();
+    nativePathCache.set(key, cached);
+  }
+  return cached.slice();
+}
+
 function queueNativeData(instance, patch, callback, computed = false) {
   const state = nativeDataBatches.get(instance);
   if (state.disposed) return;
   const data = instance.data || (instance.data = {});
-  const batch = scheduleNativeData(instance);
+  let batch = null;
   const changes = [];
   for (const [key, value] of Object.entries(patch || {})) {
-    const parts = Array.from(key.matchAll(/\\[(\\d+)\\]|\\.?([^.[\\]]+)/g), ([notation, index, property]) =>
-      ({ notation, key: index ?? property, indexed: index !== undefined }));
+    const parts = parseNativeDataPath(key);
     if (!parts.length) continue;
+    batch ||= scheduleNativeData(instance);
     let parent = data;
     for (let i = 0; i < parts.length - 1; i++) {
       const part = parts[i].key;
@@ -378,9 +395,15 @@ function queueNativeData(instance, patch, callback, computed = false) {
       delete parent[field];
       parts.pop();
     } else {
-      Object.defineProperty(parent, field, { value: value === undefined ? null : value, writable: true,
-        enumerable: field !== 'length' || !Array.isArray(parent), configurable: field !== 'length' || !Array.isArray(parent) });
-      if (parts.length > 1 && field === 'length' && Array.isArray(parent)) parts.pop();
+      const normalized = value === undefined ? null : value;
+      const isArrayLength = field === 'length' && Array.isArray(parent);
+      if (field !== '__proto__' && !isArrayLength && nativeHasOwn(parent, field)) {
+        parent[field] = normalized;
+      } else {
+        Object.defineProperty(parent, field, { value: normalized, writable: true,
+          enumerable: !isArrayLength, configurable: !isArrayLength });
+      }
+      if (parts.length > 1 && isArrayLength) parts.pop();
     }
     const path = nativeDataPath(parts);
     if (computed) batch.computed.add(path);
@@ -395,7 +418,10 @@ function queueNativeData(instance, patch, callback, computed = false) {
     }
     mergeNativeDataPath(batch.paths, path, parts);
   }
-  if (typeof callback === 'function') batch.callbacks.push(callback);
+  if (typeof callback === 'function') {
+    batch ||= scheduleNativeData(instance);
+    batch.callbacks.push(callback);
+  }
   if (!computed && changes.length) {
     if (instance.__computedReady) instance._updateComputed(changes);
     instance._queueWatchers?.();

@@ -1,0 +1,6 @@
+interface:
+  display_name: "FuckMP Vue 3 小程序开发"
+  short_description: "用 Vue 3 Composition API 与 FuckMP 构建原生级性能微信小程序"
+  default_prompt: "使用 $fuckmp 开发、迁移或调试基于 Vue 3 与 FuckMP 编译器的小程序工程。"
+policy:
+  allow_implicit_invocation: true

@@ -150,27 +150,83 @@ function readStaticStyleScalar(node: Expression): string | number | undefined {
 function readStaticStyleValue(node: Expression): SetupStaticValue | undefined {
   const value = readStaticScriptValue(node)
   if (value !== undefined) return value
+  if (node.type === 'UnaryExpression') {
+    const arg = readStaticStyleValue(node.argument)
+    if (arg === undefined || typeof arg === 'object') return undefined
+    if (node.operator === '!') return !arg
+    if (node.operator === '-' || node.operator === '+') {
+      const num = node.operator === '-' ? -Number(arg) : Number(arg)
+      return Number.isFinite(num) ? num : undefined
+    }
+    return undefined
+  }
   if (node.type === 'ConditionalExpression') {
     const test = readStaticStyleValue(node.test)
     return test === undefined ? undefined : readStaticStyleValue(test ? node.consequent : node.alternate)
   }
-  if (node.type === 'LogicalExpression' && node.operator === '||') {
+  if (node.type === 'LogicalExpression') {
     const left = readStaticStyleValue(node.left)
-    return left === undefined ? undefined : left || readStaticStyleValue(node.right)
+    if (left === undefined) return undefined
+    if (node.operator === '||') return left ? left : readStaticStyleValue(node.right)
+    if (node.operator === '&&') return left ? readStaticStyleValue(node.right) : left
+    return left !== null ? left : readStaticStyleValue(node.right)
   }
-  if (node.type === 'BinaryExpression' && node.operator === '===' && isExpression(node.left)) {
+  if (node.type !== 'BinaryExpression' || !isExpression(node.left)) return undefined
+  if (node.operator === '===' || node.operator === '!==' || node.operator === '==' || node.operator === '!=') {
     const left = readStaticStyleValue(node.left)
     const right = readStaticStyleValue(node.right)
-    if (left === undefined || right === undefined || typeof left === 'object' || typeof right === 'object') return undefined
-    return left === right
+    if (
+      left === undefined ||
+      right === undefined ||
+      (left !== null && typeof left === 'object') ||
+      (right !== null && typeof right === 'object')
+    ) {
+      return undefined
+    }
+    if (node.operator === '===') return left === right
+    if (node.operator === '!==') return left !== right
+    return node.operator === '==' ? left == right : left != right
   }
-  if (node.type !== 'BinaryExpression' || node.operator !== '+' || !isExpression(node.left)) return undefined
   const left = readStaticStyleScalar(node.left)
   const right = readStaticStyleScalar(node.right)
   if (left === undefined || right === undefined) return undefined
-  if (typeof left === 'string' || typeof right === 'string') return String(left) + String(right)
-  const sum = left + right
-  return Number.isFinite(sum) ? sum : undefined
+  switch (node.operator) {
+    case '+': {
+      if (typeof left === 'string' || typeof right === 'string') return String(left) + String(right)
+      const sum = left + right
+      return Number.isFinite(sum) ? sum : undefined
+    }
+    case '-': {
+      const diff = Number(left) - Number(right)
+      return Number.isFinite(diff) ? diff : undefined
+    }
+    case '*': {
+      const prod = Number(left) * Number(right)
+      return Number.isFinite(prod) ? prod : undefined
+    }
+    case '/': {
+      const divisor = Number(right)
+      if (divisor === 0) return undefined
+      const quot = Number(left) / divisor
+      return Number.isFinite(quot) ? quot : undefined
+    }
+    case '%': {
+      const divisor = Number(right)
+      if (divisor === 0) return undefined
+      const rem = Number(left) % divisor
+      return Number.isFinite(rem) ? rem : undefined
+    }
+    case '<':
+      return Number(left) < Number(right)
+    case '<=':
+      return Number(left) <= Number(right)
+    case '>':
+      return Number(left) > Number(right)
+    case '>=':
+      return Number(left) >= Number(right)
+    default:
+      return undefined
+  }
 }
 
 function joinStyleSegments(segments: string[]): string {

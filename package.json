@@ -39,6 +39,7 @@
   },
   "files": [
     "dist",
+    "skills",
     "wxs.d.ts",
     "README.md",
     "LICENSE"

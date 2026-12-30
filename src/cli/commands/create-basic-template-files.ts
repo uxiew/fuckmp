@@ -25,7 +25,8 @@ export function createBasicTemplateFiles(features: CreateTemplateFeatures): Reco
     'src/components/HelloWorld.vue': createHelloWorldComponent(ext, styleExt),
     'vue3mp.config.js': createConfig(features),
     '.gitignore': createGitignore(),
-    'README.md': createReadme()
+    'README.md': createReadme(),
+    'AGENTS.md': createAgentsMd(features)
   }
 
   if (features.typescript) {
@@ -253,4 +254,29 @@ function createTSConfig(): string {
     include: ['src/**/*'],
     exclude: ['node_modules', 'dist']
   }, null, 2)
+}
+
+/**
+ * 创建 AGENTS.md（AI 编码代理协作规范）
+ */
+function createAgentsMd(features: CreateTemplateFeatures): string {
+  return `# {{PROJECT_NAME}} AI 协作指南
+
+本项目基于 \`fuckmp\` 将 Vue 3 单文件组件（\`<script setup${features.typescript ? ' lang="ts"' : ''}>\`）编译为微信小程序原生 \`Page\` / \`Component\` 产物（WXML / WXSS / JS / JSON），无虚拟 DOM 运行时。
+
+## 核心规则
+
+- **纯 ESM 与脚本约定**：保持 \`"type": "module"\`，使用 \`vue3mp.config.js\`（\`export default\`），优先使用 \`defineProps\`、\`defineEmits\`、\`defineModel\`、\`computed\` 与 \`watch\`。
+- **原生级性能红线**：小范围更新响应式状态以利用同拍 \`setData\` 路径合并；视图层高频几何或格式化逻辑可放入 \`<script lang="wxs" module="...">\`（纯 ES5，不用正则字面量）。
+- **UI 组件库接入**：安装 \`fuckmp-ui\` 后统一走深路径按需导入（如 \`import NButton from 'fuckmp-ui/button'\`），不从聚合根全量引入。
+- **WebView + Skyline 双引擎样式安全**：避免在 WXSS 中使用 \`currentColor\`、多层逗号分隔 \`box-shadow\`、\`inset: 0\`、\`pointer-events\` 或在非 \`<text>\` 节点上依赖 \`text-overflow: ellipsis\`。
+- **Agent Skills 同步**：安装 \`fuckmp\` 或 \`fuckmp-ui\` 后，可通过 \`npx skills add uxiew/fuckmp\` / \`npx skills add uxiew/fuckmp-ui\`（或读取 \`node_modules/fuckmp/skills/fuckmp/SKILL.md\`）加载完整编译与组件规范。
+
+## 常用验证命令
+
+\`\`\`bash
+pnpm build
+pnpm build:prod
+\`\`\`
+`
 }
