@@ -22,7 +22,7 @@ import {
 
 type SetupContext = Partial<Pick<TransformContext,
   'data' | 'methods' | 'computed' | 'watch' | 'lifecycle' | 'props' | 'emits' | 'reactiveVariables' | 'setupInitializers' | 'nativeWatcherEntries' |
-  'nativeFallthrough' | 'providedValues' | 'injectedValues' | 'nativeTemplateRefBindings' | 'expose' | 'sourcePath'
+  'nativeFallthrough' | 'providedValues' | 'injectedValues' | 'nativeTemplateRefBindings' | 'expose' | 'sourcePath' | 'hasNativeSlotPresence' | 'nativeSlots'
 >>
 
 /**
@@ -137,7 +137,8 @@ export class MiniProgramOptionsGenerator {
       // Vue 组件属性
       properties: Object.fromEntries(Object.entries<{ type: string; value: unknown }>(
         createPropertyOptions({ ...context.props, ...context.nativeFallthrough?.props,
-          ...(templateResult?.hasNativeSlotFallback && { [slotPresenceProperty]: { type: Object, default: {} } })
+          ...((templateResult?.hasNativeSlotFallback || context.hasNativeSlotPresence || context.nativeSlots?.keys.size) &&
+            { [slotPresenceProperty]: { type: Object, default: {} } })
         })
       ).map(([name, prop]) => [name, {
         type: new ExecutableOptionValue(prop.type),

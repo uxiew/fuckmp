@@ -179,6 +179,7 @@ export interface TransformContext {
   nativeHostStyle?: NativeHostStyleSpec
   nativeFallthrough?: { props: Record<string, TransformProp>; methods: Record<string, string>; externalClasses: string[] }
   nativeAttrs?: import('@/parser/script-native-attrs.js').NativeAttrsReads
+  nativeSlots?: import('@/parser/script-native-attrs.js').NativeSlotsReads
   hasNativeSlotPresence?: boolean
   /** 原生目标下降级的 defineSlots 类型宏 */
   defineSlots?: Record<string, unknown>

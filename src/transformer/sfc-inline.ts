@@ -62,7 +62,7 @@ function moduleNames(context: TransformContext, definition: InlineSfc): Readonly
   scope.names.set(definition, names)
   return names
 }
-const plainTags = new Set('view text div span p h1 h2 h3 section article main header footer block image img scroll-view icon slot button'.split(' '))
+const plainTags = new Set('view text div span p h1 h2 h3 h4 h5 h6 ul ol li hr a navigator section article main header footer block image img scroll-view icon slot button'.split(' '))
 const identifier = /^[A-Za-z_$][\w$]*$/
 const nativeAttr = /^(?:class|style|id|data-[\w-]+|aria-[\w-]+|hidden|key)$/
 const nativeExpression = new Set([
@@ -129,7 +129,7 @@ export function inlineTemplateIssue(definition: InlineSfc): InlineTemplateIssue 
     return undefined
   }
   function validExpression(exp: VueTemplateExpression | undefined) {
-    return Boolean(exp && substitute(exp.loc.source, definition, () => 'null') !== undefined)
+    return Boolean(exp && substitute(exp.loc.source, definition, () => 'null', undefined, () => 'false') !== undefined)
   }
 }
 
@@ -145,8 +145,7 @@ export function inlineSfcCallIssue(node: VueTemplateElement, definition: InlineS
     if (name === undefined) return false
     if (findProp(definition, name) !== undefined) return true
     if (!nativeAttr.test(name)) return false
-    return definition.root.props.every(existing => propName(existing) !== name || name === 'style' ||
-      name === 'class' && (existing.type === 6 || prop.type === 6))
+    return definition.root.props.every(existing => propName(existing) !== name || name === 'style' || name === 'class')
   }
   const unsupported = node.props.find(prop => !supportedProp(prop))
   if (unsupported) return { line: unsupported.loc.start.line, reason: unsupported.loc.source }
@@ -190,10 +189,16 @@ export function expandInlineSfc(
     return typeof fallback === 'string' ? renderWxmlString(fallback, result, context) : JSON.stringify(fallback)
   }
   const slots = collectSuppliedSlots(node.children)
+  const slotExpression = (slotName: string): string => {
+    const supplied = slots.get(slotName)
+    if (!supplied?.length) return 'false'
+    if (supplied.some(entry => !entry.condition)) return 'true'
+    return '(' + supplied.map(entry => '(' + entry.condition!.loc.source + ')').join(' || ') + ')'
+  }
   return element(definition.root, true)
 
   function expression(exp: VueTemplateExpression): VueTemplateExpression {
-    const source = substitute(exp.loc.source, definition, value, names)!
+    const source = substitute(exp.loc.source, definition, value, names, slotExpression)!
     return { ...exp, ...(exp.type === 4 && { content: source }), loc: { ...exp.loc, source } }
   }
   function child(item: VueTemplateChild): VueTemplateChild[] {
@@ -242,6 +247,23 @@ export function expandInlineSfc(
           exp: { type: 4, isStatic: false, content: source, constType: 0, loc: { ...attr.loc, source } }
         })
       } else if (attr.type === 6 && attr.name === 'class') append(attr.name, attr.value?.content ?? '')
+      else if (attr.type === 7 && propName(attr) === 'class') {
+        const own = props.filter((prop): prop is Extract<VueTemplateProp, { type: 7 }> => prop.type === 7 && propName(prop) === 'class')
+        if (own.length === 0) {
+          props.push(attr)
+          continue
+        }
+        const source = '[' + [...own, attr].map(prop => prop.exp?.loc.source ?? "''").join(', ') + ']'
+        const index = props.findIndex(prop => prop.type === 7 && propName(prop) === 'class')
+        for (let i = props.length - 1; i >= 0; i--) {
+          if (props[i]!.type === 7 && propName(props[i]!) === 'class') props.splice(i, 1)
+        }
+        props.splice(index, 0, {
+          type: 7, name: 'bind', rawName: ':class', modifiers: [], loc: attr.loc,
+          arg: { type: 4, isStatic: true, content: 'class', constType: 3, loc: attr.loc },
+          exp: { type: 4, isStatic: false, content: source, constType: 0, loc: { ...attr.loc, source } }
+        })
+      }
       else props.push(attr)
     }
     const expanded = { ...item, props, children: item.children.flatMap(child) }
@@ -276,7 +298,8 @@ function isWxsInlineHandler(
 }
 
 function substitute(
-  source: string, definition: InlineSfc, value: (prop: string) => string, names?: ReadonlyMap<string, string>
+  source: string, definition: InlineSfc, value: (prop: string) => string, names?: ReadonlyMap<string, string>,
+  slotValue?: (slotName: string) => string
 ): string | undefined {
   try {
     const ast = parseExpression(source)
@@ -298,6 +321,13 @@ function substitute(
       }
       if (!nativeExpression.has(node.type)) return false
       if (node.type === 'MemberExpression') {
+        if (slotValue && node.object.type === 'Identifier' && node.object.name === '$slots') {
+          const slotKey = !node.computed && node.property.type === 'Identifier' ? node.property.name
+            : node.property.type === 'StringLiteral' ? node.property.value : undefined
+          if (!slotKey) return false
+          changes.push({ start: node.start!, end: node.end!, replacement: '(' + slotValue(slotKey) + ')' })
+          return true
+        }
         if (node.object.type === 'Identifier' && definition.namespaces.has(node.object.name)) {
           const prop = !node.computed && node.property.type === 'Identifier' ? node.property.name
             : node.property.type === 'StringLiteral' ? node.property.value : undefined
@@ -323,8 +353,8 @@ function substitute(
         return visit(node.value)
       }
       if (node.type === 'LogicalExpression' && node.operator === '??') {
-        const leftSub = substitute(source.slice(node.left.start!, node.left.end!), definition, value, names)
-        const rightSub = substitute(source.slice(node.right.start!, node.right.end!), definition, value, names)
+        const leftSub = substitute(source.slice(node.left.start!, node.left.end!), definition, value, names, slotValue)
+        const rightSub = substitute(source.slice(node.right.start!, node.right.end!), definition, value, names, slotValue)
         if (leftSub === undefined || rightSub === undefined) return false
         changes.push({
           start: node.start!,
@@ -347,7 +377,7 @@ function substitute(
           }
           if (i < node.expressions.length) {
             const expr = node.expressions[i]!
-            const sub = substitute(source.slice(expr.start!, expr.end!), definition, value, names)
+            const sub = substitute(source.slice(expr.start!, expr.end!), definition, value, names, slotValue)
             if (sub === undefined) return false
             parts.push({ isString: false, code: `(${sub})` })
           }

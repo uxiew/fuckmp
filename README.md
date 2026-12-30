@@ -51,9 +51,9 @@ function increment() {
 
 ## UI 组件与展示页
 
-`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`，当前同处 `0.1.0-beta.x` 预发布阶段）是独立维护的 Vue 3 SFC 源码包，提供 **114 款**对标 Naive UI 视觉与过渡动效的小程序组件（覆盖上游 Naive UI 全部 92 个可移植组件目录，含 12 个 `fmp-mode="inline"` 零实例布局容器与 4 个编译期静态组合式函数 `useMessage`、`useDialog`、`useNotification`、`useLoadingBar`），支持微信 WebView 与 Skyline（`glass-easel`）双渲染引擎。组件与组合式函数从各自的公开子路径按需导入，例如 `import NButton from 'fuckmp-ui/button'`、`import { useMessage } from 'fuckmp-ui/message/composable'`。
+`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`，当前同处 `0.1.0-beta.x` 预发布阶段）是独立维护的 Vue 3 SFC 源码包，提供 **129 款**对标 Naive UI 视觉与过渡动效的小程序组件（覆盖上游 Naive UI 全部 92 个可移植组件目录及多导出子组件，含 24 个 `fmp-mode="inline"` 零实例布局／排版容器、5 个编译期静态组合式函数 `useMessage`、`useDialog`、`useNotification`、`useLoadingBar`、`useModal` 以及面向 AI 的 `llms.txt` / `llms-full.txt` 索引），支持微信 WebView 与 Skyline（`glass-easel`）双渲染引擎。组件与组合式函数从各自的公开子路径按需导入，例如 `import NButton from 'fuckmp-ui/button'`、`import { useModal } from 'fuckmp-ui/modal/composable'`。
 
-本地协同开发时，将 `fuckmp` 与 `fuckmp-ui` 并排放在同级目录（`../fuckmp-ui`）：在本仓库执行 `pnpm test:linked-ui` 即可自动构建最新编译器并联动运行 `fuckmp-ui` 的全套快照、运行时、文档与 116 路由展示小程序构建门禁，随后用微信开发者工具导入 `../fuckmp-ui/examples/ui-showcase/dist`。双仓均随包内置符合 `agentskills.io` 规范的 AI 编码代理技能（`npx skills add uxiew/fuckmp`、`npx skills add uxiew/fuckmp-ui`）。
+本地协同开发时，将 `fuckmp` 与 `fuckmp-ui` 并排放在同级目录（`../fuckmp-ui`）：在本仓库执行 `pnpm test:linked-ui` 即可自动构建最新编译器并联动运行 `fuckmp-ui` 的全套快照、运行时、文档、`llms.txt` 与 131 路由展示小程序构建门禁，随后用微信开发者工具导入 `../fuckmp-ui/examples/ui-showcase/dist`。双仓均随包内置符合 `agentskills.io` 规范的 AI 编码代理技能（`npx skills add uxiew/fuckmp`、`npx skills add uxiew/fuckmp-ui`）。
 
 ## 支持到哪里
 

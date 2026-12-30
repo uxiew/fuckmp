@@ -3,7 +3,7 @@ import type { NodePath } from '@babel/traverse'
 import { generateCode, parseScript, traverseAST } from '@/utils/ast-utils.js'
 import type { TransformContext } from '@/types/index.js'
 import type { VariableInfo } from '@/parser/script-parser.js'
-import { nativeAttrProperty } from '@/utils/native-attrs.js'
+import { nativeAttrProperty, slotPresenceProperty } from '@/utils/native-attrs.js'
 import { NATIVE_INJECT_PROPERTY } from '@/parser/script-provide-inject-utils.js'
 import { isProjectedProps, isStaticPropsMemberObject, staticPropsMemberKey } from '@/parser/script-native-props.js'
 
@@ -41,7 +41,11 @@ function projectSetupComputed(getter: string, props: string[]): string {
 
 export function applyComputedDependencies(context: TransformContext, variables: Map<string, VariableInfo>): void {
   const direct = new Map<string, { paths: Set<string>; computed: Set<string>; unknown: boolean; dynamicInject: boolean }>()
-  const props = [...Object.keys(context.props), ...Array.from(context.nativeAttrs?.keys ?? [], nativeAttrProperty)]
+  const props = [
+    ...Object.keys(context.props),
+    ...Array.from(context.nativeAttrs?.keys ?? [], nativeAttrProperty),
+    ...(context.hasNativeSlotPresence || context.nativeSlots?.keys.size ? [slotPresenceProperty] : [])
+  ]
   const declaredProps = Object.keys(context.props).filter(prop => prop !== NATIVE_INJECT_PROPERTY)
   const observedProps = new Set<string>()
   for (const [name, computed] of Object.entries(context.computed)) {

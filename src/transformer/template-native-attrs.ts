@@ -9,10 +9,12 @@ import type { TransformContext } from '@/types/index.js'
 export function applyNativeAttrsToTemplate(source: string, context?: TransformContext, line?: number): string {
   if (!context) return source
   const attrs = context.nativeAttrs
+  const slots = context.nativeSlots
   const hasAttrsBinding = Boolean(attrs && Array.from(attrs.bindings).some(name => source.includes(name)))
+  const hasSlotsBinding = Boolean(slots && Array.from(slots.bindings).some(name => source.includes(name)))
   const hasDollarAttrs = source.includes('$attrs')
   const hasDollarSlots = source.includes('$slots')
-  if (!hasAttrsBinding && !hasDollarAttrs && !hasDollarSlots) return source
+  if (!hasAttrsBinding && !hasSlotsBinding && !hasDollarAttrs && !hasDollarSlots) return source
   let expression: t.Expression
   try {
     expression = parseExpression(source)
@@ -49,7 +51,9 @@ export function applyNativeAttrsToTemplate(source: string, context?: TransformCo
         }
         return
       }
-      if (name === '$slots') {
+      const isDollarSlots = name === '$slots'
+      const isUseSlots = Boolean(slots?.bindings.has(name))
+      if (isDollarSlots || isUseSlots) {
         const parent = path.parentPath
         const memberPath = (parent.isMemberExpression() || parent.isOptionalMemberExpression()) && parent.node.object === path.node
           ? parent : undefined
@@ -63,11 +67,13 @@ export function applyNativeAttrsToTemplate(source: string, context?: TransformCo
         if (start == null || end == null) return
         if (!context.isPage && key && !isCall && !isNestedMember) {
           context.hasNativeSlotPresence = true
+          if (isUseSlots) slots?.keys.add(key)
           edits.push({ start, end, replacement: `${slotPresenceProperty}.${slotPresenceKey(key)}` })
         } else {
+          const api = isDollarSlots ? '$slots' : 'useSlots'
           const capability = context.isPage
-            ? '$slots 仅在组件中可用，页面没有父组件插槽'
-            : '$slots 仅支持静态插槽存在性判断（如 $slots.footer），不支持调用插槽函数、动态键或读取 $slots 对象'
+            ? `${api} 仅在组件中可用，页面没有父组件插槽`
+            : `${api} 仅支持静态插槽存在性判断（如 ${isDollarSlots ? '$slots.footer' : 'slots.footer'}），不支持调用插槽函数、动态键或读取插槽对象`
           recordUnsupportedTemplateFeatures(context, { capability, ...(line !== undefined && { line }) })
           edits.push({ start, end, replacement: 'null' })
         }

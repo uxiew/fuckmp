@@ -1,19 +1,16 @@
 import { parseExpression } from '@babel/parser'
 import * as t from '@babel/types'
 import { getSimpleVueExpression, type VueTemplateChild, type VueTemplateElement, type VueTemplateExpression, type VueTemplateNode } from '@/parser/vue-template-ast.js'
-import { readAttrsMember } from '@/parser/script-native-attrs.js'
+import { collectScriptUseSlotsInfo, readAttrsMember } from '@/parser/script-native-attrs.js'
 import type { TransformContext } from '@/types/index.js'
 import { traverseAST } from '@/utils/index.js'
+import { slotPresenceKey, slotPresenceProperty } from '@/utils/native-attrs.js'
 import { recordUnsupportedTemplateFeatures } from '@/utils/unsupported-template-utils.js'
 import { nativeSfcFallbackSlots } from './sfc-native-events.js'
 import type { TemplateTransformResult } from './template-transformer.js'
 import { extractWxmlTemplateExpression } from './vue-template-node-utils.js'
 
-export const slotPresenceProperty = 'fmpSlotPresence'
-
-export function slotPresenceKey(name: string): string {
-  return 's_' + Buffer.from(name).toString('hex')
-}
+export { slotPresenceKey, slotPresenceProperty }
 
 export function staticSlotOutletName(node: VueTemplateElement): string | undefined {
   if (node.props.some(prop => prop.type === 7 && prop.name === 'bind' &&
@@ -102,8 +99,10 @@ export function renderStaticSlotTemplate(
   return gate ? `<block${gate}>${children}</block>` : children
 }
 
-export function collectSlotFallbackNames(root: VueTemplateNode | undefined): ReadonlySet<string> {
-  const names = new Set<string>()
+export function collectSlotFallbackNames(root: VueTemplateNode | undefined, scriptContent?: string): ReadonlySet<string> {
+  const scriptSlots = collectScriptUseSlotsInfo(scriptContent)
+  const names = new Set<string>(scriptSlots.keys)
+  const slotBindings = scriptSlots.bindings
   if (root) visit(root)
   return names
 
@@ -114,19 +113,19 @@ export function collectSlotFallbackNames(root: VueTemplateNode | undefined): Rea
         if (name !== undefined) names.add(name)
       }
       for (const prop of node.props ?? []) {
-        if (prop.type === 7 && prop.exp) collectStaticSlotReads(readVueExpressionSource(prop.exp), names)
+        if (prop.type === 7 && prop.exp) collectStaticSlotReads(readVueExpressionSource(prop.exp), names, slotBindings)
       }
     }
     if (node.type === 5 && node.content) {
-      collectStaticSlotReads(readVueExpressionSource(node.content), names)
+      collectStaticSlotReads(readVueExpressionSource(node.content), names, slotBindings)
     }
     if (node.type === 8) {
-      if (node.loc?.source) collectStaticSlotReads(node.loc.source, names)
+      if (node.loc?.source) collectStaticSlotReads(node.loc.source, names, slotBindings)
       node.children?.forEach(child => { if (typeof child === 'object') visit(child as VueTemplateNode) })
     }
     if (node.type === 12 && node.content) visit(node.content)
-    if (node.type === 10 && node.condition) collectStaticSlotReads(readVueExpressionSource(node.condition), names)
-    if (node.type === 11 && node.source) collectStaticSlotReads(readVueExpressionSource(node.source), names)
+    if (node.type === 10 && node.condition) collectStaticSlotReads(readVueExpressionSource(node.condition), names, slotBindings)
+    if (node.type === 11 && node.source) collectStaticSlotReads(readVueExpressionSource(node.source), names, slotBindings)
     if (node.type === 0 || node.type === 1 || node.type === 10 || node.type === 11) node.children.forEach(visit)
     if (node.type === 9) node.branches.forEach(visit)
   }
@@ -136,8 +135,9 @@ function readVueExpressionSource(exp: VueTemplateExpression): string {
   return ('content' in exp && typeof exp.content === 'string' && exp.content) ? exp.content : exp.loc?.source ?? ''
 }
 
-function collectStaticSlotReads(source: string, names: Set<string>): void {
-  if (!source.includes('$slots')) return
+function collectStaticSlotReads(source: string, names: Set<string>, slotBindings?: ReadonlySet<string>): void {
+  const hasBinding = Boolean(slotBindings?.size && Array.from(slotBindings).some(binding => source.includes(binding)))
+  if (!source.includes('$slots') && !hasBinding) return
   let expression: t.Expression
   try {
     expression = parseExpression(source)
@@ -146,7 +146,8 @@ function collectStaticSlotReads(source: string, names: Set<string>): void {
   }
   traverseAST(t.file(t.program([t.expressionStatement(expression)])), {
     ReferencedIdentifier(path) {
-      if (path.node.name !== '$slots' || path.scope.hasBinding('$slots')) return
+      const idName = path.node.name
+      if ((idName !== '$slots' && !slotBindings?.has(idName)) || path.scope.hasBinding(idName)) return
       const parent = path.parentPath
       if (!(parent.isMemberExpression() || parent.isOptionalMemberExpression()) || parent.node.object !== path.node) return
       const grandParent = parent.parentPath

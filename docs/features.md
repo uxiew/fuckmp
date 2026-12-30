@@ -32,11 +32,12 @@ FuckMP 面向微信小程序，而不是浏览器。在 Vue 3.5 基线上，优�
 | 响应式工具 | 支持顶层 `shallowReactive` 和 `customRef` 初始化，以及 `shallowRef` / `triggerRef`、`toRef` / `toRefs`、`readonly` / `shallowReadonly`、`unref`、`toValue`、`isRef`、`markRaw`、`toRaw`、`nextTick` 的原生映射；`effectScope` 会在构建时拒绝。 |
 | `watch` / `watchEffect` | 静态可追踪的 ref、reactive、getter 和多源数组支持原生映射；支持可静态解析的 `immediate` / `deep` / `once`、effect 变体和 `onWatcherCleanup`。通过数据依赖变更与组件 `observers` 触发，并在卸载时清理；动态源、动态配置及无法分析的依赖降级，不补轮询。 |
 | 静态 composable | 可静态展开同一 SFC、相对路径 JS / TS 模块以及声明了 `fuckmp` 生态兼容（`peerDependencies.fuckmp` 或 `exports` 含 `fuckmp` 条件）的源码包所导出的状态、带静态标量默认值的形参、同步方法、定时器清理、顶层 watcher 和受支持的生命周期；支持静态初值的模块级共享状态，不等同于执行任意通用第三方 Web composable。 |
-| 生命周期与 ID | 受支持的生命周期映射到微信钩子，如页面 `onMounted` 对应 `onReady`，组件对应 `ready`。`useId` 生成原生数据 ID。 |
+| 生命周期与 ID | 受支持的生命周期映射到微信钩子，如页面 `onMounted` 对应 `onReady`，组件对应 `ready`。`useId` 按去宿主前缀的可移植路径哈希生成跨目录稳定的原生数据 ID。 |
 | 页面查询参数 | 生成页面在传给 `onLoad` 和 `this.options` 前对普通查询的字符串值做一次百分号解码，详见[页面查询参数解码](migration-guide.md#页面查询参数解码)。 |
 | `defineProps` / `withDefaults` | 转为 `Component.properties`，支持可解析的内联、本地和相对路径导入类型，以及静态默认值、静态数组／对象工厂和响应式 props 解构。 |
 | `defineEmits` | 提取声明事件并映射到 `this.triggerEvent`；Vue 监听器直接拿到单个 payload。原生标签的事件监听器仍收到事件对象。类型声明支持可解析的调用签名、具名元组和相对导入类型。 |
 | `defineModel` / `v-model` | 默认或静态具名模型映射为属性、`update:*` 事件及写回。组件模型支持元组解构修饰符及内联同步 `get` / `set`；微信原生输入控件仍按原生规则处理 `.trim`、`.number`；不支持动态模型名。 |
+| `useSlots` | 组件顶层 `const slots = useSlots()` 支持在 `<script setup>`（如 `computed`、方法）与 `<template>` 中按静态键读取插槽传入状态（如 `Boolean(slots.header)`、`slots['header-extra']`），与 `$slots.<name>` 共用编译期 `fmpSlotPresence` 布尔属性绑定，零 VDOM 开销消除空插槽包裹节点；调用 `slots.x()` 渲染 VNode、动态键、整对象传递或在页面中调用会在源码行诊断告警。 |
 | `defineExpose`、`defineOptions`、`defineSlots` | `defineOptions` 静态支持 `name`（非空字符串字面量编译期擦除）与 `inheritAttrs: boolean`；其余选项与页面级 `defineExpose`、`defineSlots` 明确降级或擦除，不生成 Vue 实例、选项合并或 slots 对象代理。脚本中读取 `defineSlots` 返回值会在构建时报错。 |
 | 普通模板 ref、`useTemplateRef` | 静态引用返回微信原生组件或 SelectorQuery 句柄；不提供 Vue 公开实例或 DOM。 |
 
@@ -74,7 +75,7 @@ Node.js 中从包根入口 `fuckmp` 导入 `FuckMPCompiler`（即 `Vue3Miniprogr
 
 ## UI 组件库与展示页
 
-`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`）是独立维护的 SFC 源码包，当前提供 114 款组件与 116 路由演示小程序。通过 `fuckmp-ui/<组件名>` 按需导入，公开类型位于对应的 `/types` 子路径，命令式静态组合式函数位于 `/composable` 子路径（`useMessage`、`useDialog`、`useNotification`、`useLoadingBar`）。视觉与过渡动效对齐 Naive UI 默认主题（支持 `NConfigProvider` 主题切换），其中 `NSpace`、`NFlex`、`NGrid`/`NGi`、`NLayout` 系列、`NButtonGroup`、`NInputGroup` 系列与 `NBlockquote` 共 12 个无状态容器走 `fmp-mode="inline"` 零实例内联，其余组件保留原生组件边界。
+`fuckmp-ui`（独立仓库 `github:uxiew/fuckmp-ui`）是独立维护的 SFC 源码包，当前提供 129 款组件、面向 AI 的 `llms.txt` / `llms-full.txt` 语料与 131 路由演示小程序。通过 `fuckmp-ui/<组件名>` 按需导入，公开类型位于对应的 `/types` 子路径，命令式静态组合式函数位于 `/composable` 子路径（`useMessage`、`useDialog`、`useNotification`、`useLoadingBar`、`useModal`）。视觉与过渡动效对齐 Naive UI 默认主题（支持 `NConfigProvider` `theme` 与 `themeOverrides.common` 主题令牌覆盖），其中 `NSpace`、`NFlex`、`NGrid`/`NGi`、`NLayout` 系列、`NButtonGroup`、`NInputGroup` 系列、`NBlockquote` 及 `NH1`..`NH6`、`NP`、`NA`、`NHr`、`NUl`、`NOl`、`NLi` 排版组件共 24 个无状态容器走 `fmp-mode="inline"` 零实例内联（支持动态 `:class` 合并与内联模板 `$slots` 编译期折叠），其余组件保留原生组件边界。
 
 展示页与组件开发指南位于 `uxiew/fuckmp-ui` 仓库内（本地同级联调可通过 `pnpm test:linked-ui` 一键构建并校验）。它与编译器另有的[内置虚拟入口 `fuckmp/ui`](ui-component-contract.md)不是同一套组件。
 

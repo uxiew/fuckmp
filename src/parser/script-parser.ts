@@ -20,7 +20,7 @@ import { lowerPlatformBoundaries } from './script-platform-boundaries.js'
 import { extractWxsImports, type WxsDeclaration } from './wxs-declarations.js'
 import { lowerCompositionApiHelpers, type CompositionApiWarning } from './script-composition-api-utils.js'
 import { lowerMacroReferences, validateNativeToRefsSpread } from './script-native-macro-utils.js'
-import { lowerStaticUseAttrs, type NativeAttrsReads } from './script-native-attrs.js'
+import { lowerStaticUseAttrs, lowerStaticUseSlots, type NativeAttrsReads, type NativeSlotsReads } from './script-native-attrs.js'
 import { collectSetupInitializers } from './script-setup-initializers.js'
 import { lowerSetupModuleImports, type SetupModuleImports, type SkipSetupModuleImport } from './script-setup-modules.js'
 import type { SetupInitializer, SetupStaticValue } from '@/types/compiler.js'
@@ -60,6 +60,7 @@ export interface ScriptParseResult {
   setupStatements?: Array<{ description: string; macroName?: string; line?: number }>
   compositionWarnings?: CompositionApiWarning[]
   nativeAttrs?: NativeAttrsReads
+  nativeSlots?: NativeSlotsReads
   nativeWatchers?: NativeWatcherSpec[]
   nativeProvides?: NativeProvideSpec[]
   nativeInjects?: NativeInjectSpec[]
@@ -170,8 +171,9 @@ export class ScriptParser {
       const shallowReactive = lowerNativeCompositionBoundaries(ast, filename)
       const shallowRefs = new WeakSet<CallExpression>()
       const attrs = lowerStaticUseAttrs(ast, filename, isPage)
+      const slots = lowerStaticUseSlots(ast, filename, isPage, attrs.supported)
       validateNativeToRefsSpread(ast, filename)
-      const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings,
+      const compositionWarnings = [...lowerPlatformBoundaries(ast, filename), ...attrs.warnings, ...slots.warnings,
         ...lowerCompositionApiHelpers(ast, shallowRefs, filename, attrs.supported)]
       validateWatcherCalls(ast, filename)
       const writableSetup = new Set<string>()
@@ -197,6 +199,7 @@ export class ScriptParser {
         ...(composableSources.length > 0 && { composableSources }),
         ...(compositionWarnings.length > 0 && { compositionWarnings }),
         ...(attrs.nativeAttrs.bindings.size > 0 && { nativeAttrs: attrs.nativeAttrs }),
+        ...(slots.nativeSlots.bindings.size > 0 && { nativeSlots: slots.nativeSlots }),
         ...(nativeWatchers.length > 0 && { nativeWatchers }),
         ...(nativeProvides.length > 0 && { nativeProvides }),
         ...(nativeInjects.length > 0 && { nativeInjects })

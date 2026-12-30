@@ -14,8 +14,8 @@ metadata:
 ## 何时使用
 
 - 新建、脚手架初始化或重构基于 `fuckmp` 的微信小程序工程
-- 编写 Vue 3 `<script setup lang="ts">` 页面、原生自定义组件（`fmp-mode="native"`）或零实例内联布局组件（`fmp-mode="inline"`）
-- 结合 `fuckmp-ui`（114 款 Naive UI 风格小程序组件与 4 个编译期静态组合式函数）组装表单、导航、数据展示与浮层页面
+- 编写 Vue 3 `<script setup lang="ts">` 页面、原生自定义组件（`fmp-mode="native"`）或零实例内联布局／排版组件（`fmp-mode="inline"`）
+- 结合 `fuckmp-ui`（129 款 Naive UI 风格小程序组件与 5 个编译期静态组合式函数 `useMessage`、`useDialog`、`useNotification`、`useLoadingBar`、`useModal`）组装表单、导航、数据展示与浮层页面
 - 优化小程序 `setData` 跨线程频次、编写 `<script lang="wxs">` 视图层纯函数或修复 Skyline（`glass-easel`）渲染差异
 - 运行 `fuckmp build`、`wcc` / `wcsc` 与微信开发者工具 `wechatide` 自动化验收
 

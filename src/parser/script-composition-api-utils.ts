@@ -25,7 +25,7 @@ const UNSUPPORTED_COMPOSITION_APIS: Record<string, string> = {
   getCurrentScope: 'getCurrentScope 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   onScopeDispose: 'onScopeDispose 依赖 Vue effect 作用域运行时，原生目标不支持，已降级忽略',
   getCurrentInstance: 'getCurrentInstance 依赖 Vue 运行时组件实例，原生小程序无等价实例对象，已降级忽略',
-  useSlots: 'useSlots 依赖运行时 VNode slots 对象，原生小程序仅支持模板静态 <slot>，已降级忽略',
+  useSlots: '仅支持组件中 const slots = useSlots() 后静态插槽存在性判断（如 slots.footer），不支持调用插槽函数、动态键或读取 slots 对象',
   useAttrs: '仅支持组件中 const attrs = useAttrs() 后静态读取 class/style/id/title/role/aria-*/data-*；不提供运行时 attrs 对象',
   isReactive: 'isReactive 依赖 Vue 响应式代理标记，原生薄桥未提供完整标记，已降级忽略',
   isReadonly: 'isReadonly 依赖 Vue 只读代理标记，原生薄桥未提供完整标记，已降级忽略',
@@ -136,7 +136,7 @@ export function lowerCompositionApiHelpers(ast: t.File, shallowRefs: WeakSet<t.C
         }
       }
       if (apiName in UNSUPPORTED_COMPOSITION_APIS) {
-        if (apiName === 'useAttrs' && staticAttrs?.has(path.node)) return
+        if ((apiName === 'useAttrs' || apiName === 'useSlots') && staticAttrs?.has(path.node)) return
         const msg = UNSUPPORTED_COMPOSITION_APIS[apiName]
         if (msg) {
           warnings.push({

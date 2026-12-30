@@ -85,10 +85,22 @@ export function getUseIdEntries(useIds: Record<string, unknown>): UseIdEntry[] {
 }
 
 /**
+ * 剥离本机或临时目录绝对前缀，保证不同构建根目录生成一致的 useId 哈希。
+ */
+function normalizePortableIdSource(filename: string): string {
+  const slashPath = filename.replace(/\\/g, '/')
+  const nmIdx = slashPath.lastIndexOf('/node_modules/')
+  if (nmIdx !== -1) return slashPath.slice(nmIdx + '/node_modules/'.length)
+  const srcIdx = slashPath.lastIndexOf('/src/')
+  if (srcIdx !== -1) return slashPath.slice(srcIdx + 1)
+  return slashPath
+}
+
+/**
  * 创建稳定的原生 id 前缀。
  */
 function createStableUseIdBase(filename: string, variableName: string): string {
-  const hash = hashString(`${filename}:${variableName}`)
+  const hash = hashString(`${normalizePortableIdSource(filename)}:${variableName}`)
   const safeName = variableName.replace(/[^a-zA-Z0-9_-]/g, '-')
 
   return `vue3wx-${hash}-${safeName}`

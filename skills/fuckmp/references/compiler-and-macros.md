@@ -14,8 +14,8 @@
 
 - **Props 声明**：支持 `defineProps<Props>()`（支持同文件与跨文件 `interface` / `type` 联合字面量解析）、`withDefaults(defineProps<Props>(), { ... })` 以及响应式 Props 解构（`const { size = 'medium', disabled = false } = defineProps<Props>()`）。
 - **事件与双向绑定**：支持 `defineEmits<{ change: [value: string] }>()` 与多通道 `defineModel<T>()` / `defineModel<boolean>('show', { default: false })`。调用侧写作 `v-model` 或 `v-model:show`，编译为微信自定义事件（如 `bind:updateModelValue` / `bind:updateShow`）与最小路径回写。
-- **实例与 DOM 查询**：支持 `defineOptions({ name: '...' })`（编译期安全擦除）、`defineExpose({ play, validate })` 以及 `useTemplateRef('barEl')`（配合 `wx.createSelectorQuery().in(instance)` 测量真实节点宽高与偏移）。
-- **响应式与生命周期**：支持 `ref`、`shallowRef`、`reactive`、`computed`、`watch`、`watchEffect`、`toRef`、`toRefs`；支持 Vue 生命周期（`onMounted`、`onUnmounted`）以及从 `fuckmp` 导入的小程序原生生命周期与静态组合式工具。
+- **实例、插槽检测与 DOM 查询**：支持 `defineOptions({ name: '...' })`（编译期安全擦除）、组件级静态 `const slots = useSlots()`（按静态键 `slots.header` / `slots['header-extra']` 检测父级插槽传入状态，零 VDOM 消除空包裹容器）、`defineExpose({ play, validate })`、跨目录可移植 `useId()` 以及 `useTemplateRef('barEl')`（配合 `wx.createSelectorQuery().in(instance)` 测量真实节点宽高与偏移）。
+- **响应式与生命周期**：支持 `ref`、`shallowRef`、`reactive`、`computed`、`watch`、`watchEffect`、`toRef`、`toRefs`；支持 Vue 生命周期（`onMounted`、`onUnmounted`）以及从 `fuckmp` 或兼容生态包（如 `fuckmp-ui/*/composable`）导入的小程序原生生命周期与静态组合式工具。
 
 ```vue
 <template fmp-mode="native" :fmp-host-style="props.block ? 'display: block; width: 100%;' : ''">
@@ -50,9 +50,9 @@ function toggle() {
    - 生成独立微信 `Component` 四件套，并在父级 JSON `usingComponents` 自动按需注册。
    - 微信小程序中每个自定义组件默认保留 `<my-comp>` 宿主节点。若父级是 `display: flex; flex-direction: column; align-items: flex-start` 或多列栅格，宿主节点可能收缩；使用 `<template fmp-mode="native" fmp-host-style="...">` 或 `:fmp-host-style="..."` 让编译器将宿主样式下沉到调用点 `<my-comp style="...">`（支持 `+`、`-`、`*`、`/`、`%`、比较运算、三元表达式与模板字面量静态折叠和动态 ES5 拼接）。
 2. **`fmp-mode="inline"`（编译期零实例内联 SFC）**：
-   - 适用于纯展示与布局容器（如 `NSpace`、`NFlex`、`NGrid`、`NGi`、`NLayout`、`NButtonGroup`、`NInputGroup`）。
-   - 模板内仅使用基础原生节点（`view`、`text`、`image`、`scroll-view`、`icon`、`button`、`slot`、`block`）及纯 prop/WXS 表达式，不含 `v-for` 或有状态 JS 方法。
-   - 编译期直接在父级 WXML 原地展开并收集去重样式，不产生自定义组件实例与宿主包裹节点。
+   - 适用于纯展示、布局与排版容器（如 `NSpace`、`NFlex`、`NGrid`、`NGi`、`NLayout`、`NButtonGroup`、`NInputGroup`、`NH1`..`NH6`、`NP`、`NA`、`NHr`、`NUl`、`NOl`、`NLi`）。
+   - 模板内仅使用基础原生节点或 HTML 排版语义标签（`view`、`text`、`image`、`scroll-view`、`icon`、`button`、`navigator`、`h1..h6`、`p`、`a`、`hr`、`ul`、`ol`、`li`、`slot`、`block`）及纯 prop/WXS/`$slots.<name>` 表达式，不含 `v-for` 或有状态 JS 方法。
+   - 编译期直接在父级 WXML 原地展开、自动合并调用侧与组件侧动态 `:class`、折叠 `$slots.<name>` 条件并收集去重样式，不产生自定义组件实例与宿主包裹节点。
 
 ## 表单双向绑定与原生标签
 

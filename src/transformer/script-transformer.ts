@@ -112,6 +112,10 @@ export class ScriptTransformer {
       // 处理导入
       this.processImports(parseResult, context)
       if (parseResult.nativeAttrs) context.nativeAttrs = parseResult.nativeAttrs
+      if (parseResult.nativeSlots) {
+        context.nativeSlots = parseResult.nativeSlots
+        if (parseResult.nativeSlots.keys.size) context.hasNativeSlotPresence = true
+      }
 
       // 处理宏调用
       this.processMacros(parseResult, context)

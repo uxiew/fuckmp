@@ -52,7 +52,7 @@ tests/
 
 - TS + SCSS 基础模板：[脚手架编译测试](../tests/cli/create-templates.test.ts)。
 - 宏与模型：[类型 props](../tests/e2e/define-props-type-based.test.ts)、[类型 emits](../tests/e2e/typed-emits.test.ts)、[原生 v-model](../tests/e2e/native-v-model.test.ts)、[默认值](../tests/e2e/with-defaults-props.test.ts)、[props 解构](../tests/e2e/reactive-props-destructure.test.ts)。
-- 原生映射：[插槽与依赖注入](../tests/e2e/slots-provide-inject-boundary.test.ts)、[组合式 API](../tests/e2e/composition-api-native.test.ts)、[useId](../tests/e2e/use-id-native.test.ts)、[进程内核心特性与模块解析](../tests/e2e/compiler-inprocess-features.test.ts)。
+- 原生映射：[插槽与依赖注入](../tests/e2e/slots-provide-inject-boundary.test.ts)、[组合式 API](../tests/e2e/composition-api-native.test.ts)、[useId](../tests/e2e/use-id-native.test.ts)、[UI 与 llms.txt 反向驱动增强](../tests/e2e/ui-coevolution-llms.test.ts)、[进程内核心特性与模块解析](../tests/e2e/compiler-inprocess-features.test.ts)。
 - 降级边界：[模板](../tests/e2e/unsupported-template-boundary.test.ts)、[watcher](../tests/e2e/watcher-degrade.test.ts)、[defineExpose](../tests/e2e/define-expose-degrade.test.ts)、[defineOptions](../tests/e2e/define-options-degrade.test.ts)、[defineSlots](../tests/e2e/define-slots-degrade.test.ts)、[模板 ref 原生映射与降级](../tests/e2e/use-template-ref-native.test.ts)。
 - 编译器基建与监听：[监听与依赖恢复](../tests/compiler/compiler-watch-utils.test.ts)、[选项/缓存/路径与诊断工具](../tests/compiler/options-and-utils.test.ts)、[宏处理器与配置生成](../tests/transformer/macro-and-generator-coverage.test.ts)。
 - 可选冒烟与真机自动化：[DevTools](#自动化冒烟测试)（执行 `tsx scripts/real-miniprogram-devtools-smoke.ts`）、[miniprogram-automator 真机交互](../tests/e2e/real-device.test.ts)（`FUCKMP_REAL_DEVICE_TESTS=1`，自动先编译 `examples/real-miniprogram`）和 [npm 打包安装](#npm-包发布验收)，默认均安全跳过。
@@ -83,7 +83,7 @@ wechatide -c <clientName> automation_page_action --project <编译产物绝对�
 wechatide -c <clientName> get_simulator_console --project <编译产物绝对路径> --command "grep -i error"
 ```
 
-注意：微信开发者工具 2.x 自动化不支持空 AppID 或 `touristappid`，联调时需在临时副本或环境变量中使用接口测试号 AppID（切勿将真实 AppID 提交入库）。同级 `../fuckmp-ui` 仓库同时提供 `FUCKMP_UI_DEVTOOLS_E2E=1 FUCKMP_UI_DEVTOOLS_APPID=<测试号> pnpm test:devtools` 一键完成 `wcc`/`wcsc`、WebView 全量 116 路由与搜索／分类／进退栈交互及 Skyline（`glass-easel`）双引擎端到端验证。
+注意：微信开发者工具 2.x 自动化不支持空 AppID 或 `touristappid`，联调时需在临时副本或环境变量中使用接口测试号 AppID（切勿将真实 AppID 提交入库）。同级 `../fuckmp-ui` 仓库同时提供 `FUCKMP_UI_DEVTOOLS_E2E=1 FUCKMP_UI_DEVTOOLS_APPID=<测试号> pnpm test:devtools` 一键完成 `wcc`/`wcsc`、WebView 全量 131 路由与搜索／分类／进退栈交互及 Skyline（`glass-easel`）双引擎端到端验证。
 
 自动化冒烟只检查打开流程；逐项 UI、交互与原样产物复验见[微信开发者工具验收](acceptance/devtools-acceptance.md)。
 

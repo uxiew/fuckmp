@@ -1,6 +1,6 @@
 # Native-first Runtime Boundary
 
-更新时间：2026-12-29
+更新时间：2026-12-30
 
 ## 决策
 
@@ -170,9 +170,11 @@ Vue scoped slots 依赖 `v-slot`/`#` 接收子组件传出的 slot props，dynam
 
 顶层 `const name = customRef(factory)` 每实例执行一次工厂；`track()` 供原生监听器记录依赖，`trigger()` 通过 `setData` 发布当前值。其它调用形态在构建时报错。
 
-`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`useSlots`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。
+组件顶层 `const slots = useSlots()` 支持在 `<script setup>`（如 `computed`、方法）与 `<template>` 中按静态属性名读取插槽是否由父级传入（如 `slots.header`、`slots['header-extra']`），与模板 `$slots.<name>` 共用编译期生成的 `fmpSlotPresence` 属性与 `observers.fmpSlotPresence`，不生成运行时 VNode 渲染器或 slots 代理；对 `slots.header()` 函数调用、动态键、整对象传递或在页面中调用 `useSlots()` 会输出带源码行号的诊断告警。
 
-验证测试：`tests/e2e/composition-api-native.test.ts`。
+`getCurrentScope`、`onScopeDispose`、`getCurrentInstance`、`isReactive`、`isReadonly`、`onErrorCaptured`、`onRenderTracked`、`onRenderTriggered`、`onServerPrefetch` 以及非静态解构 `toRefs` / 动态键 `toRef` 依赖完整 Vue 运行时语义，当前保持**显式编译警告**且不污染原生 `data`。
+
+验证测试：`tests/e2e/composition-api-native.test.ts`、`tests/e2e/ui-coevolution-llms.test.ts`。
 
 ### SFC attrs、class 和 style
 

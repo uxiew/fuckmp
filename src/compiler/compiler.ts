@@ -499,7 +499,7 @@ export class Vue3MiniprogramCompiler {
       const script = await parseSfcScript(this.scriptParser, parsed, parsed.script, target, compilerInput)
       emits = (await this.scriptTransformer.transformScript(script, target, false)).context?.emits
     }
-    const fallbackSlots = collectSlotFallbackNames(parsed.descriptor.template?.ast)
+    const fallbackSlots = collectSlotFallbackNames(parsed.descriptor.template?.ast, parsed.script?.setup ? parsed.script.content : undefined)
     const result = { mode, ...(definition && { definition }), ...(emits && { emits }), ...(issue && { issue }), fallbackSlots, generic: isGenericSfc(parsed) }
     this.inlineCandidates.set(key, result)
     return result
